@@ -205,4 +205,29 @@ describe('Database', () => {
         const all = await dbInstance.getAllBusinesses();
         expect(all.length).toBe(0);
     });
+
+    test('init after close creates fresh connection not stale promise', async () => {
+        // GIVEN the database has been initialized
+        const dbFirst = await dbInstance.init();
+        expect(dbFirst).toBeTruthy();
+
+        // AND then close() is called
+        dbInstance.close();
+
+        // WHEN init() is called again after close
+        const dbSecond = await dbInstance.init();
+
+        // THEN a fresh initialization occurs with a new initPromise
+        // AND the returned db handle is valid and usable
+        expect(dbSecond).toBeTruthy();
+
+        // AND operations on the returned database succeed
+        const business = createTestBusiness({ title: 'Post-Close Test' });
+        const savedKey = await dbInstance.saveBusiness(business);
+        expect(savedKey).toBe(business.googleMapsUrl);
+
+        const retrieved = await dbInstance.getBusiness(business.googleMapsUrl);
+        expect(retrieved).toBeTruthy();
+        expect(retrieved.title).toBe('Post-Close Test');
+    });
 });
