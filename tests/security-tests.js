@@ -499,6 +499,63 @@ runner.describe('Stress Tests', () => {
 });
 
 // =====================================================
+// M2-SEC1: MESSAGE ORIGIN VALIDATION TESTS
+// Step 03-02: Sender origin validation for defense-in-depth
+// Test Budget: 3 behaviors x 2 = 6 max unit tests. Using 5 tests.
+// =====================================================
+
+runner.describe('M2-SEC1: Message Handler Validates Sender Origin', () => {
+
+    // Behavior 1: sender.id validated against extension's own ID
+    // Valid sender.id passes through
+    runner.test('Should accept messages from own extension ID', async () => {
+        const { validateMessageSender } = await import('../background/message-validator.js');
+        const ownExtensionId = 'my-extension-id';
+        const sender = { id: ownExtensionId };
+        const result = validateMessageSender(sender, 'ping', ownExtensionId);
+        assert(result.allowed === true, 'Messages from own extension should be allowed');
+    });
+
+    // Behavior 1 (rejection path): invalid sender.id is rejected
+    runner.test('Should reject messages from foreign extension ID', async () => {
+        const { validateMessageSender } = await import('../background/message-validator.js');
+        const ownExtensionId = 'my-extension-id';
+        const sender = { id: 'foreign-extension-id' };
+        const result = validateMessageSender(sender, 'ping', ownExtensionId);
+        assert(result.allowed === false, 'Messages from foreign extension should be rejected');
+        assert(result.reason.includes('sender'), 'Rejection reason should mention sender');
+    });
+
+    // Behavior 2: messages from unexpected sender contexts rejected with warning
+    runner.test('Should reject messages with no sender ID', async () => {
+        const { validateMessageSender } = await import('../background/message-validator.js');
+        const ownExtensionId = 'my-extension-id';
+        const sender = {};  // no id
+        const result = validateMessageSender(sender, 'ping', ownExtensionId);
+        assert(result.allowed === false, 'Messages with no sender ID should be rejected');
+        assert(result.reason.length > 0, 'Should provide rejection reason for logging');
+    });
+
+    // Behavior 3: destructive actions require sender.tab to be undefined (extension page origin)
+    runner.test('Should reject destructive action factory_reset from tab context', async () => {
+        const { validateMessageSender } = await import('../background/message-validator.js');
+        const ownExtensionId = 'my-extension-id';
+        const sender = { id: ownExtensionId, tab: { id: 123, url: 'https://example.com' } };
+        const result = validateMessageSender(sender, 'factory_reset', ownExtensionId);
+        assert(result.allowed === false, 'factory_reset from tab context should be rejected');
+        assert(result.reason.includes('extension page'), 'Should mention extension page requirement');
+    });
+
+    runner.test('Should reject destructive action clear_data from tab context', async () => {
+        const { validateMessageSender } = await import('../background/message-validator.js');
+        const ownExtensionId = 'my-extension-id';
+        const sender = { id: ownExtensionId, tab: { id: 456, url: 'https://evil.com' } };
+        const result = validateMessageSender(sender, 'clear_data', ownExtensionId);
+        assert(result.allowed === false, 'clear_data from tab context should be rejected');
+    });
+});
+
+// =====================================================
 // RUN ALL TESTS
 // =====================================================
 

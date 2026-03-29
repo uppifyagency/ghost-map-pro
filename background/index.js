@@ -73,6 +73,7 @@ import { initializeSystemMonitor, stopSystemMonitor, getSystemMonitor } from '..
 import { getAutoScaler } from '../lib/AutoScaler.js';
 import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
+import { validateMessageSender } from './message-validator.js';
 
 
 // ... (rest of file)
@@ -426,6 +427,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
  */
 async function handleMessage(message, sender) {
     const { action, payload } = message;
+
+    // M2-SEC1: Defense-in-depth sender origin validation
+    const senderCheck = validateMessageSender(sender, action, chrome.runtime.id);
+    if (!senderCheck.allowed) {
+        logger.warn(`[MSG-SECURITY] ${senderCheck.reason} | action=${action}`);
+        return { error: senderCheck.reason, status: 'rejected' };
+    }
 
     try {
         switch (action) {
