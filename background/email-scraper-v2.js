@@ -30,6 +30,8 @@ import { getNavigationHooks } from '../lib/NavigationHooks.js';
 import { getAutoScaler } from '../lib/AutoScaler.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
 import { scrapeWithTab, shouldRetryWithTab } from './TabScraperFallback.js';
+import { container } from '../lib/ServiceContainer.js';
+import { robotsCompliance } from '../lib/RobotsCompliance.js';
 
 // Initialize singletons at module load (Crawlee-inspired)
 // BUG-006 FIX: Use same configuration as area-search.js to ensure singleton is shared
@@ -59,9 +61,25 @@ const systemMonitor = getSystemMonitor();
 
 // Register SessionPool with Statistics for integrated reporting
 setSessionPoolForStats(sessionPool);
-logger.info('[EmailScraper] 🔗 SessionPool registered with Statistics for integrated reporting');
-logger.info(`[EmailScraper] 🪝 Navigation Hooks enabled with ${navigationHooks.postHooks.length} post-hooks`);
-logger.info(`[EmailScraper] 🎚️ AutoScaler ready: ${autoScaler.toString()}`);
+logger.info('[EmailScraper] SessionPool registered with Statistics for integrated reporting');
+logger.info(`[EmailScraper] Navigation Hooks enabled with ${navigationHooks.postHooks.length} post-hooks`);
+logger.info(`[EmailScraper] AutoScaler ready: ${autoScaler.toString()}`);
+
+// M8-MISS1: Register email scraper dependencies in ServiceContainer
+// These are available via container.get() for cross-module resolution
+if (!container.has('sessionPool')) {
+    container.register('sessionPool', sessionPool);
+}
+if (!container.has('statistics')) {
+    container.register('statistics', statistics);
+}
+if (!container.has('navigationHooks')) {
+    container.register('navigationHooks', navigationHooks);
+}
+if (!container.has('robotsCompliance')) {
+    container.register('robotsCompliance', robotsCompliance);
+}
+logger.info('[EmailScraper] Dependencies registered in ServiceContainer');
 
 // =============================================================================
 // MEMORY SAFETY LIMITS - BLOCK-M3 FIX: Use CONFIG instead of hardcoded values
@@ -896,6 +914,17 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
     const controller = new AbortController();
     const FETCH_TIMEOUT = CONFIG.rateLimits.emailScraping.timeout || 8000;
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
+
+    // M8-MISS2: Check robots.txt compliance before fetching
+    const robotsChecker = container.has('robotsCompliance')
+        ? container.get('robotsCompliance')
+        : robotsCompliance;
+    const isAllowed = await robotsChecker.isAllowed(url);
+    if (!isAllowed) {
+        clearTimeout(timeoutId);
+        logger.info(`[ROBOTS] Blocked by robots.txt: ${url}`);
+        throw new Error('ROBOTS_TXT_DISALLOWED');
+    }
 
     // Get session-aware headers with coherent fingerprint
     const { headers, sessionId } = await getSessionHeaders();
