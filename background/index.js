@@ -1095,6 +1095,7 @@ function yieldToMainThread() {
  */
 function stopEmailScraping() {
     jobQueue.pause();
+    stopKeepAlive();
     logger.info('Email scraping paused');
     return { status: 'paused' };
 }
