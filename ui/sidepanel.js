@@ -1619,13 +1619,6 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             });
             break;
 
-        // BLOCK-7 FIX (MED-016): Removed duplicate case 'emailScrapeComplete'/'email_scrape_complete'
-        // These are now consolidated into 'email_scraping_finished' handler below (line ~1511)
-        case 'emailScrapeComplete':
-        case 'email_scrape_complete':
-            // Fallthrough to email_scraping_finished handler
-            break;
-
         case 'websiteExtractionComplete':
         case 'website_extraction_complete':
             state.isExtractingWebsites = false;

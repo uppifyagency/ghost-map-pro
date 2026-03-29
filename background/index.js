@@ -1551,57 +1551,6 @@ function categorizeFailures(businesses) {
 }
 
 /**
- * Retry failed businesses from database
- * This resets their emailScraped flag so they can be re-scraped
- */
-async function retryFailedBusinessesFromDB() {
-    try {
-        // Get failed businesses from DB
-        const failedBusinesses = await getFailedBusinessesFromDB();
-
-        if (failedBusinesses.length === 0) {
-            logger.info('No failed businesses to retry');
-            return { status: 'no_targets', count: 0 };
-        }
-
-        logger.info(`Retrying ${failedBusinesses.length} failed businesses`);
-
-        // Reset their emailScraped flag and clear error
-        let resetCount = 0;
-        for (const business of failedBusinesses) {
-            try {
-                await updateBusiness({
-                    ...business,
-                    emailScraped: false,  // Reset so it can be re-queued
-                    scrapeError: null,    // Clear previous error
-                    email: null,          // Clear any partial data
-                    retryCount: (business.retryCount || 0) + 1  // Track retry attempts
-                });
-                resetCount++;
-            } catch (err) {
-                logger.error(`Failed to reset business ${business.title}:`, err);
-            }
-        }
-
-        logger.info(`Reset ${resetCount} businesses for retry`);
-
-        // Now start email scraping - it will pick up these businesses
-        // because their emailScraped is now false
-        const result = await startEmailScraping();
-
-        return {
-            status: 'retrying',
-            count: resetCount,
-            scrapingResult: result
-        };
-
-    } catch (error) {
-        logger.error('Failed to retry businesses:', error);
-        return { status: 'error', error: error.message };
-    }
-}
-
-/**
  * Factory Reset - Complete wipe of all data
  * Returns the extension to fresh install state
  */

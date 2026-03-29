@@ -364,15 +364,6 @@ export class DOMObserver {
                 }
             }
 
-            // Category fallback
-            if (!business.category) {
-                const categoryElement = container.querySelector('[jsaction*="category"]') ||
-                    container.querySelector('.fontBodySmall');
-                if (categoryElement) {
-                    business.category = categoryElement.innerText.trim();
-                }
-            }
-
             // ========== ITALIAN B2B FEATURE: Extract Opening Hours ==========
             // Hours appear in list view as: "Chiuso · Apre mar alle ore 09:30"
             // Or: "Aperto · Chiude alle ore 19:30"

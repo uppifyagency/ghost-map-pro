@@ -26,7 +26,7 @@ import { setupOffscreenDocument } from './offscreen-manager.js'; // HIGH FIX #5
 import { getSessionPool, initializeSessionPool } from '../lib/SessionPool.js';
 import { getStatistics, setSessionPoolForStats } from '../lib/Statistics.js';
 import { getNavigationHooks } from '../lib/NavigationHooks.js';
-import { createBusinessContext, createPageContext, getContextPool } from '../lib/RequestContext.js';
+// M3-MISS1: Removed unused createBusinessContext, createPageContext, getContextPool imports
 import { getAutoScaler } from '../lib/AutoScaler.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
 import { scrapeWithTab, shouldRetryWithTab } from './TabScraperFallback.js';
@@ -45,15 +45,13 @@ const sessionPool = getSessionPool({
 });
 
 const statistics = getStatistics({
-    logIntervalSecs: 120,  // Log every 2 minutes
-    persistIntervalMs: 60000  // Persist every minute
+    logIntervalSecs: 120  // Log every 2 minutes
 });
 
 // CRAWLEE PHASE 2: Navigation Hooks
 const navigationHooks = getNavigationHooks();
 
-// CRAWLEE PHASE 2: Request Context Pool
-const contextPool = getContextPool();
+// M3-MISS1: Removed unused contextPool initialization
 
 // CRAWLEE PHASE 3: AutoScaler and SystemMonitor (singletons, initialized in index.js)
 const autoScaler = getAutoScaler();
@@ -1832,10 +1830,7 @@ export function resetStatistics() {
  * @returns {Promise<void>}
  */
 export async function persistState() {
-    await Promise.all([
-        sessionPool.persist(),
-        statistics.persist()
-    ]);
+    await sessionPool.persist();
     logger.info('[STATE] Crawler state persisted');
 }
 
@@ -1844,10 +1839,7 @@ export async function persistState() {
  * @returns {Promise<void>}
  */
 export async function restoreState() {
-    await Promise.all([
-        sessionPool.restore(),
-        statistics.restore()
-    ]);
+    await sessionPool.restore();
     logger.info('[STATE] Crawler state restored');
 }
 
