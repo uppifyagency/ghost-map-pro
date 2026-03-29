@@ -157,8 +157,16 @@ async function initialize() {
         await loadSettings();
         logger.info('Settings loaded successfully');
 
-        // CRAWLEE PHASE 2.2: Initialize SessionPool with persistence
+        // M8-CONFLICT FIX: Centralized authoritative SessionPool config
+        // This is the SINGLE SOURCE OF TRUTH for SessionPool configuration.
+        // All other modules (email-scraper-v2.js, area-search.js) must call
+        // getSessionPool() WITHOUT config options. Conflicting values will
+        // trigger a warning and be ignored.
         const sessionPool = await initializeSessionPool({
+            maxPoolSize: 20,
+            maxUsageCount: 30,
+            maxErrorScore: 5,           // Authoritative: 5 (not 3 from area-search)
+            maxAgeSecs: 1800,           // 30 minutes
             autoPersistIntervalMs: 60000,  // Persist every 60 seconds
             restoreFromStorage: true       // Restore from previous session
         });
@@ -182,7 +190,11 @@ async function initialize() {
         });
         logger.info('SystemMonitor started');
 
-        // CRAWLEE PHASE 3.2: Initialize AutoScaler
+        // M8-CONFLICT FIX: Centralized authoritative AutoScaler config
+        // This is the SINGLE SOURCE OF TRUTH for AutoScaler configuration.
+        // All other modules (jobQueue.js, email-scraper-v2.js) must call
+        // getAutoScaler() WITHOUT config options. Conflicting values
+        // (e.g., jobQueue min:2/max:8) will trigger a warning and be ignored.
         const autoScaler = getAutoScaler({
             minConcurrency: 1,
             maxConcurrency: CONFIG.rateLimits.emailScraping.maxConcurrent || 5,
