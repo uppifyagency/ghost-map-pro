@@ -16,6 +16,11 @@ import { Mutex } from '../lib/mutex.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
 
 export class JobQueue {
+    // M4-MISS1: Maximum size for failedJobs array to prevent unbounded growth
+    static MAX_FAILED_JOBS = 500;
+    // M4-MISS2: Stale domain token threshold (1 hour)
+    static DOMAIN_TOKEN_STALE_MS = 60 * 60 * 1000;
+
     constructor(options = {}) {
         this.queue = [];
         this.activeJobs = new Set();
@@ -105,6 +110,9 @@ export class JobQueue {
         // Prevents TOCTOU race where add() -> start() -> _processQueue() hits
         // the isLocked guard and the new job is silently dropped
         this._jobsAddedDuringProcessing = false;
+
+        // M4-MISS2: Periodic cleanup of stale domainTokens (every 10 minutes)
+        this._domainTokenCleanupInterval = setInterval(() => this.cleanupStaleDomainTokens(), 10 * 60 * 1000);
 
         logger.info(`[JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=${this.sameDomainDelayMs}ms, backoffMax=${this.backoffMax}ms`);
         logger.info(`[JobQueue] 🎚️ AutoScaler enabled: min=${2}, max=${8}, initial=${initialConcurrent}`);
@@ -461,6 +469,7 @@ export class JobQueue {
                             failedAt: Date.now(),
                             reason: 'domain_rate_limited'
                         });
+                        this._enforceFailedJobsCap();
                         logger.warn(`[QUEUE] Domain ${job.domain} exceeded retry budget, skipping job ${job.id}`);
                         continue;
                     }
@@ -611,6 +620,7 @@ export class JobQueue {
                     error: errorMessage,
                     failedAt: Date.now()
                 });
+                this._enforceFailedJobsCap();
 
                 logger.error(`Job ${job.id} failed permanently after ${job.retries + 1} attempts`);
 
@@ -740,6 +750,36 @@ export class JobQueue {
         }
 
         return false;
+    }
+
+    /**
+     * M4-MISS1: Enforce maximum size cap on failedJobs array
+     * Prunes oldest entries when cap is exceeded
+     */
+    _enforceFailedJobsCap() {
+        if (this.failedJobs.length > JobQueue.MAX_FAILED_JOBS) {
+            const excess = this.failedJobs.length - JobQueue.MAX_FAILED_JOBS;
+            this.failedJobs.splice(0, excess);
+            logger.debug(`[QUEUE] Pruned ${excess} oldest failed jobs (cap: ${JobQueue.MAX_FAILED_JOBS})`);
+        }
+    }
+
+    /**
+     * M4-MISS2: Clean up stale domainTokens entries
+     * Removes entries not accessed for over 1 hour to prevent unbounded Map growth
+     */
+    cleanupStaleDomainTokens() {
+        const now = Date.now();
+        let cleanedCount = 0;
+        for (const [domain, bucket] of this.domainTokens.entries()) {
+            if (now - bucket.lastRefill > JobQueue.DOMAIN_TOKEN_STALE_MS) {
+                this.domainTokens.delete(domain);
+                cleanedCount++;
+            }
+        }
+        if (cleanedCount > 0) {
+            logger.debug(`[QUEUE] Cleaned up ${cleanedCount} stale domain token entries`);
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════
@@ -1135,6 +1175,12 @@ export class JobQueue {
 
         // BGW-H2 FIX: Clear pending timers first
         this._clearPendingTimers();
+
+        // M4-MISS2: Clear domainTokens cleanup interval
+        if (this._domainTokenCleanupInterval) {
+            clearInterval(this._domainTokenCleanupInterval);
+            this._domainTokenCleanupInterval = null;
+        }
 
         // Stop auto-save
         this.stopAutoSave();

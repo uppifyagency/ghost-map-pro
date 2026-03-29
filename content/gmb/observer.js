@@ -354,9 +354,11 @@ export class DOMObserver {
                 }
             }
 
+            // M1-PERF1: Cache container.innerText to avoid double reflow
+            const containerText = container.innerText || '';
+
             // Phone fallback
             if (!business.phone) {
-                const containerText = container.innerText || '';
                 const extractedPhone = this.extractPhone(containerText);
                 if (extractedPhone) {
                     business.phone = extractedPhone;
@@ -368,7 +370,6 @@ export class DOMObserver {
             // Hours appear in list view as: "Chiuso · Apre mar alle ore 09:30"
             // Or: "Aperto · Chiude alle ore 19:30"
             // Or: "Aperto 24 ore"
-            const containerText = container.innerText || '';
             const hoursPatterns = [
                 // Italian: "Chiuso · Apre [day] alle ore HH:MM"
                 /(?:Chiuso|Aperto)\s*[·•]\s*(?:Apre|Chiude)\s+(?:\w+\s+)?alle\s+ore\s+(\d{1,2}[:.]\d{2})/i,
@@ -404,7 +405,7 @@ export class DOMObserver {
             // rawText is only useful for debugging extraction issues in development
             // ═══════════════════════════════════════════════════════════════════════════════
             if (CONFIG.isDevelopment === true) {
-                business.rawText = container.innerText.substring(0, 500);
+                business.rawText = containerText.substring(0, 500);
             }
 
             // Step 03-03: Sanitize all string fields before messaging

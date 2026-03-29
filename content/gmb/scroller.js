@@ -15,10 +15,47 @@
 import { logger } from '../../lib/utils.js';
 
 export class HumanScroller {
+    // M5-DETECT6: Scroll speed limits to match human behavior
+    static MIN_SCROLL_EVENTS_PER_SECOND = 1;
+    static MAX_SCROLL_EVENTS_PER_SECOND = 3;
+
     constructor(containerSelector) {
         this.containerSelector = containerSelector;
         this.isScrolling = false;
+        this._scrollEventTimestamps = [];
+        this.minScrollEventsPerSecond = HumanScroller.MIN_SCROLL_EVENTS_PER_SECOND;
+        this.maxScrollEventsPerSecond = HumanScroller.MAX_SCROLL_EVENTS_PER_SECOND;
         logger.info('Scroller initialized (manual mode - not used)');
+    }
+
+    /**
+     * M5-DETECT6: Record a scroll event and check if it should be throttled
+     * Enforces max 3 scroll events per second to match human behavior
+     * @returns {boolean} true if allowed, false if throttled
+     */
+    recordScrollEvent() {
+        const now = Date.now();
+        // Remove timestamps older than 1 second
+        this._scrollEventTimestamps = this._scrollEventTimestamps.filter(
+            t => now - t < 1000
+        );
+        // Throttle if exceeding max events per second
+        if (this._scrollEventTimestamps.length >= this.maxScrollEventsPerSecond) {
+            return false;
+        }
+        this._scrollEventTimestamps.push(now);
+        return true;
+    }
+
+    /**
+     * Get the configured scroll speed bounds
+     * @returns {{ minEventsPerSecond: number, maxEventsPerSecond: number }}
+     */
+    getScrollSpeedBounds() {
+        return {
+            minEventsPerSecond: this.minScrollEventsPerSecond,
+            maxEventsPerSecond: this.maxScrollEventsPerSecond
+        };
     }
 
     /**
