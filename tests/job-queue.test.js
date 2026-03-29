@@ -237,6 +237,54 @@ describe('JobQueue', () => {
         expect(highIdx).toBeLessThan(low2Idx);
     });
 
+    test('jobs added during mutex-held processing are not dropped', async () => {
+        // Scenario: A job is added while processQueue holds the mutex.
+        // The newly added job MUST trigger a subsequent processQueue invocation
+        // and MUST NOT be silently dropped due to the isLocked early-return guard.
+        //
+        // Strategy: The first job completes, making the queue empty. Then a
+        // macrotask (setTimeout 0) inside the first job adds a NEW job.
+        // This new job is added after the first job completes but while
+        // _processQueue may still hold the mutex. The add() call triggers
+        // start() -> _processQueue() which may hit the isLocked guard.
+        // The fix ensures a re-trigger after mutex release picks it up.
+        const testQueue = new JobQueue({
+            concurrency: 1,
+            testMode: true
+        });
+        testQueue.pause();
+
+        const executionOrder = [];
+
+        // First job: schedules a new job to be added via macrotask
+        // after this job completes (simulating the TOCTOU window)
+        const firstJob = async () => {
+            executionOrder.push('first');
+            // Schedule add for AFTER this job returns, during processQueue's
+            // cleanup phase when the mutex may still be held
+            setTimeout(() => {
+                const lateJob = async () => {
+                    executionOrder.push('late');
+                };
+                testQueue.add(lateJob, { priority: 1 });
+            }, 0);
+        };
+
+        testQueue.add(firstJob, { priority: 5 });
+        testQueue.start();
+
+        // Wait long enough for both jobs to complete.
+        // Without the fix, the late job would be silently dropped
+        // because add() -> start() -> _processQueue() hits isLocked guard
+        // and the finally block may not re-trigger (queue was empty when checked).
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        // Both jobs must have executed
+        expect(executionOrder).toContain('first');
+        expect(executionOrder).toContain('late');
+        expect(executionOrder.length).toBe(2);
+    });
+
     // ...
     test('should retry failed jobs', async () => {
         const failingJob = async () => {

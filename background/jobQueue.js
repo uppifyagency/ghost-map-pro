@@ -98,6 +98,11 @@ export class JobQueue {
         // BGW-H2 FIX: Timer registry to prevent orphaned timers
         this._pendingTimers = new Set();
 
+        // M4-BUG1 FIX: Flag to track jobs added while processQueue holds the mutex
+        // Prevents TOCTOU race where add() -> start() -> _processQueue() hits
+        // the isLocked guard and the new job is silently dropped
+        this._jobsAddedDuringProcessing = false;
+
         logger.info(`[JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=${this.sameDomainDelayMs}ms, backoffMax=${this.backoffMax}ms`);
         logger.info(`[JobQueue] 🎚️ AutoScaler enabled: min=${2}, max=${8}, initial=${initialConcurrent}`);
     }
@@ -139,6 +144,14 @@ export class JobQueue {
         this.queue.sort((a, b) => b.priority - a.priority);
 
         logger.debug(`Job ${job.id} added to queue (priority: ${job.priority})`);
+
+        // M4-BUG1 FIX: If processing is active (mutex held), set dirty flag
+        // so _processQueue re-triggers after releasing the mutex.
+        // This prevents the TOCTOU race where start() -> _processQueue()
+        // hits the isLocked guard and the job is silently dropped.
+        if (this.isProcessing || this.mutex.isLocked()) {
+            this._jobsAddedDuringProcessing = true;
+        }
 
         // Start processing if not already processing
         if (!this.isProcessing && !this.isPaused) {
@@ -205,6 +218,7 @@ export class JobQueue {
     async stop() {
         this.isPaused = true;
         this.isProcessing = false;
+        this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on stop
 
         // BGW-H2 FIX: Clear all pending timers
         this._clearPendingTimers();
@@ -258,6 +272,7 @@ export class JobQueue {
      */
     clear() {
         this.queue = [];
+        this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on clear
         logger.info('Job queue cleared');
     }
 
@@ -446,10 +461,18 @@ export class JobQueue {
             } finally {
                 this.isProcessing = false;
 
-                // Schedule restart if needed (HIGH FIX #4: check isProcessing before restarting)
-                if (this.queue.length > 0 && !this.isPaused && !this.circuitOpen) {
-                    // Restart immediately if we have jobs and are not paused
-                    // Use a minimal timeout to allow stack to clear
+                // M4-BUG1 FIX: Check dirty flag OR queue length to decide re-trigger.
+                // The _jobsAddedDuringProcessing flag catches jobs added while the
+                // mutex was held (TOCTOU race), even if the while loop had already
+                // decided to exit before the job was pushed to the queue.
+                const needsRetrigger = this._jobsAddedDuringProcessing ||
+                    (this.queue.length > 0 && !this.isPaused && !this.circuitOpen);
+
+                // Reset the flag before re-triggering to avoid infinite loops
+                this._jobsAddedDuringProcessing = false;
+
+                if (needsRetrigger && !this.isPaused && !this.circuitOpen) {
+                    // Use a minimal timeout to allow stack to clear and mutex to release
                     setTimeout(() => {
                         if (!this.isProcessing && this.queue.length > 0) {
                             this._processQueue();
