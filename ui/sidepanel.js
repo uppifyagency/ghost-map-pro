@@ -281,6 +281,32 @@ async function initialize() {
 }
 
 // ============================================
+// M7-RACE1 FIX: Debounce utility for click handlers
+// Prevents race conditions from rapid button clicking.
+// First click executes immediately; subsequent clicks within
+// the debounce window (500ms) are ignored.
+// ============================================
+const DEBOUNCE_MS = 500;
+
+function createDebouncedClickHandler(handler, btn) {
+    let debounceActive = false;
+    return function debouncedHandler() {
+        if (debounceActive) {
+            return;
+        }
+        debounceActive = true;
+        btn.disabled = true;
+
+        Promise.resolve(handler()).finally(() => {
+            setTimeout(() => {
+                debounceActive = false;
+                btn.disabled = false;
+            }, DEBOUNCE_MS);
+        });
+    };
+}
+
+// ============================================
 // EVENT LISTENERS
 // ============================================
 function setupEventListeners() {
@@ -294,9 +320,9 @@ function setupEventListeners() {
         });
     });
 
-    // Phase 1: Discover
-    elements.startBtn.addEventListener('click', startScraping);
-    elements.stopBtn.addEventListener('click', stopScraping);
+    // Phase 1: Discover (M7-RACE1: debounced to prevent rapid-click race conditions)
+    elements.startBtn.addEventListener('click', createDebouncedClickHandler(startScraping, elements.startBtn));
+    elements.stopBtn.addEventListener('click', createDebouncedClickHandler(stopScraping, elements.stopBtn));
     elements.extractWebsitesBtn.addEventListener('click', startWebsiteExtraction);
     elements.pauseWebsiteBtn.addEventListener('click', pauseWebsiteExtraction);
     elements.areaSearchBtn.addEventListener('click', openAreaSearch);
