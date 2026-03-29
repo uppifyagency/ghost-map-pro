@@ -281,6 +281,34 @@
       "s": "EXECUTED",
       "d": "PASS",
       "t": "2026-03-29T17:18:39Z"
+    },
+    {
+      "sid": "02-04",
+      "p": "PREPARE",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-03-29T17:19:57Z"
+    },
+    {
+      "sid": "02-04",
+      "p": "RED_ACCEPTANCE",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-03-29T17:21:42Z"
+    },
+    {
+      "sid": "02-04",
+      "p": "RED_UNIT",
+      "s": "SKIPPED",
+      "d": "NOT_APPLICABLE: acceptance tests already cover both behaviors through public API within budget (2 tests for 1 behavior x 2)",
+      "t": "2026-03-29T17:21:50Z"
+    },
+    {
+      "sid": "02-04",
+      "p": "GREEN",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-03-29T17:24:00Z"
     }
   ]
 }
