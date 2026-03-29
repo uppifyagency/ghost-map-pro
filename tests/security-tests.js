@@ -556,6 +556,152 @@ runner.describe('M2-SEC1: Message Handler Validates Sender Origin', () => {
 });
 
 // =====================================================
+// M2-SEC2: CONTENT SCRIPT INJECTION SAFETY HARDENING
+// Step 03-03: Sanitize DOM-extracted data and prevent prototype pollution
+// Test Budget: 3 behaviors x 2 = 6 max unit tests. Using 6 tests.
+// =====================================================
+
+runner.describe('M2-SEC2: Content Script Data Extraction Prevents Prototype Pollution', () => {
+
+    // Behavior 1: String sanitization strips dangerous content from DOM-extracted values
+    runner.test('Should sanitize DOM-extracted strings by stripping HTML tags and control chars', async () => {
+        const { sanitizeString } = await import('../lib/sanitize.js');
+
+        // HTML script injection
+        const maliciousTitle = 'Pizza Place<script>alert("xss")</script>';
+        assert(sanitizeString(maliciousTitle) === 'Pizza Placealert("xss")',
+            'Should strip HTML tags from extracted title');
+
+        // HTML with nested tags
+        const nestedHtml = '<b>Bold</b> and <img src=x onerror=alert(1)>normal';
+        const sanitized = sanitizeString(nestedHtml);
+        assert(!sanitized.includes('<'), 'Should strip all HTML tags');
+        assert(!sanitized.includes('>'), 'Should strip all closing brackets');
+
+        // Control characters
+        const withControl = 'Business\x00Name\x08Here';
+        assert(!sanitizeString(withControl).includes('\x00'), 'Should strip null bytes');
+        assert(!sanitizeString(withControl).includes('\x08'), 'Should strip backspace chars');
+    });
+
+    // Behavior 1 (edge cases): Sanitize preserves legitimate business data
+    runner.test('Should preserve legitimate business text including unicode and special chars', async () => {
+        const { sanitizeString } = await import('../lib/sanitize.js');
+
+        // Italian business names with accents
+        assert(sanitizeString('Trattoria da Luigì & Figli') === 'Trattoria da Luigì & Figli',
+            'Should preserve unicode accents and ampersand');
+
+        // Rating text with dots
+        assert(sanitizeString('4.5') === '4.5', 'Should preserve decimal numbers');
+
+        // Address with commas
+        assert(sanitizeString('Via Roma 42, 00100 Roma') === 'Via Roma 42, 00100 Roma',
+            'Should preserve commas and numbers in addresses');
+
+        // Null/undefined handling
+        assert(sanitizeString(null) === '', 'Should return empty string for null');
+        assert(sanitizeString(undefined) === '', 'Should return empty string for undefined');
+        assert(sanitizeString('') === '', 'Should return empty string for empty input');
+    });
+
+    // Behavior 2: safeMerge strips __proto__ and constructor keys from source object
+    // Note: JSON.parse creates real own-property __proto__ keys (the actual attack vector
+    // since chrome messages are deserialized from JSON). Object literals treat __proto__
+    // as a prototype setter, not an own property.
+    runner.test('Should strip __proto__ and constructor keys from merged objects', async () => {
+        const { safeMerge } = await import('../lib/sanitize.js');
+
+        const target = { businessLink: 'a[href]' };
+        // JSON.parse creates own-property __proto__ -- the real attack vector
+        const maliciousSource = JSON.parse('{"title":"h1.newClass","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"polluted":true}}');
+
+        const result = safeMerge(target, maliciousSource);
+
+        // Should have legitimate key
+        assert(result.title === 'h1.newClass', 'Should merge legitimate selector keys');
+        assert(result.businessLink === 'a[href]', 'Should preserve target keys');
+
+        // Should NOT have dangerous keys
+        assert(!Object.prototype.hasOwnProperty.call(result, '__proto__'), '__proto__ key should be stripped');
+        assert(!Object.prototype.hasOwnProperty.call(result, 'constructor'), 'constructor key should be stripped');
+        assert(!Object.prototype.hasOwnProperty.call(result, 'prototype'), 'prototype key should be stripped');
+
+        // Verify Object prototype is NOT polluted
+        const cleanObj = {};
+        assert(cleanObj.polluted === undefined, 'Object prototype should not be polluted');
+    });
+
+    // Behavior 2 (nested): safeMerge strips dangerous keys at nested levels
+    runner.test('Should strip dangerous keys from nested objects recursively', async () => {
+        const { safeMerge } = await import('../lib/sanitize.js');
+
+        const target = {};
+        // JSON.parse for realistic attack vector
+        const maliciousNested = JSON.parse('{"selectors":{"title":"h1","__proto__":{"polluted":true}}}');
+
+        const result = safeMerge(target, maliciousNested);
+
+        assert(result.selectors.title === 'h1', 'Should merge nested legitimate keys');
+        assert(!Object.prototype.hasOwnProperty.call(result.selectors, '__proto__'), 'Nested __proto__ should be stripped');
+
+        // Verify no pollution
+        const cleanObj = {};
+        assert(cleanObj.polluted === undefined, 'Nested pollution should be prevented');
+    });
+
+    // Behavior 3: sanitizeBusinessData sanitizes all string fields of extracted business
+    runner.test('Should sanitize all string fields in business data object', async () => {
+        const { sanitizeBusinessData } = await import('../lib/sanitize.js');
+
+        const dirtyBusiness = {
+            googleMapsUrl: 'https://maps.google.com/place/test',
+            title: 'Restaurant<script>steal()</script>',
+            category: '<img onerror=alert(1)>Italian',
+            address: 'Via Roma\x00 42',
+            phone: '+39 06 1234567',
+            website: 'https://example.com',
+            rating: 4.5,
+            reviews: 120,
+            timestamp: 1700000000000,
+            emailScraped: false
+        };
+
+        const sanitized = sanitizeBusinessData(dirtyBusiness);
+
+        // String fields are sanitized
+        assert(sanitized.title === 'Restaurantsteal()', 'Title should be sanitized');
+        assert(sanitized.category === 'Italian', 'Category should be sanitized');
+        assert(!sanitized.address.includes('\x00'), 'Address null bytes stripped');
+
+        // Non-string fields preserved as-is
+        assert(sanitized.rating === 4.5, 'Rating number preserved');
+        assert(sanitized.reviews === 120, 'Reviews number preserved');
+        assert(sanitized.timestamp === 1700000000000, 'Timestamp preserved');
+        assert(sanitized.emailScraped === false, 'Boolean preserved');
+        assert(sanitized.googleMapsUrl === 'https://maps.google.com/place/test', 'URL preserved');
+    });
+
+    // Behavior 3 (prototype via business data): __proto__ keys in business data are stripped
+    runner.test('Should strip prototype pollution keys from business data object', async () => {
+        const { sanitizeBusinessData } = await import('../lib/sanitize.js');
+
+        // JSON.parse for realistic attack vector
+        const maliciousBusiness = JSON.parse('{"title":"Normal Business","__proto__":{"isAdmin":true},"constructor":{"prototype":{"isAdmin":true}}}');
+
+        const sanitized = sanitizeBusinessData(maliciousBusiness);
+
+        assert(sanitized.title === 'Normal Business', 'Legitimate field preserved');
+        assert(!Object.prototype.hasOwnProperty.call(sanitized, '__proto__'), '__proto__ stripped from business data');
+        assert(!Object.prototype.hasOwnProperty.call(sanitized, 'constructor'), 'constructor stripped from business data');
+
+        // Verify no pollution
+        const cleanObj = {};
+        assert(cleanObj.isAdmin === undefined, 'Object prototype not polluted via business data');
+    });
+});
+
+// =====================================================
 // RUN ALL TESTS
 // =====================================================
 

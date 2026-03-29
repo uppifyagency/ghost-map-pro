@@ -74,6 +74,8 @@ import { getAutoScaler } from '../lib/AutoScaler.js';
 import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
 import { validateMessageSender } from './message-validator.js';
+// Step 03-03: Safe merge to prevent prototype pollution on selector config
+import { safeMerge } from '../lib/sanitize.js';
 
 
 // ... (rest of file)
@@ -468,7 +470,8 @@ async function handleMessage(message, sender) {
                     }
                 }
                 if (message.config && message.config.selectors) {
-                    Object.assign(CONFIG.selectors, message.config.selectors);
+                    // Step 03-03: Use safeMerge to prevent prototype pollution (M2-SEC2)
+                    safeMerge(CONFIG.selectors, message.config.selectors);
                     logger.info(`Selectors updated: ${JSON.stringify(message.config.selectors)}`);
                 }
                 break;

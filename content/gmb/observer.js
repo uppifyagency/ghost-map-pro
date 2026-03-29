@@ -17,6 +17,8 @@ import { logger, debounce, isInViewport, isValidPhone } from '../../lib/utils.js
 import { SelectorEngine } from '../../lib/SelectorEngine.js';
 // BUG #12 FIX: Use centralized phone normalization
 import { normalizePhone } from '../../lib/phone-normalizer.js';
+// Step 03-03: Sanitize DOM-extracted data before messaging
+import { sanitizeBusinessData } from '../../lib/sanitize.js';
 
 /**
  * Simple LRU Cache to prevent memory leaks
@@ -414,8 +416,11 @@ export class DOMObserver {
                 business.rawText = container.innerText.substring(0, 500);
             }
 
-            logger.info('Extracted business:', business.title, business.website ? `(${business.website})` : '(no website)');
-            return business;
+            // Step 03-03: Sanitize all string fields before messaging
+            const safeBusiness = sanitizeBusinessData(business);
+
+            logger.info('Extracted business:', safeBusiness.title, safeBusiness.website ? `(${safeBusiness.website})` : '(no website)');
+            return safeBusiness;
 
         } catch (error) {
             logger.error('Business extraction error:', error);
