@@ -76,6 +76,9 @@ import { robotsCompliance } from '../lib/RobotsCompliance.js';
 import { validateMessageSender } from './message-validator.js';
 // Step 03-03: Safe merge to prevent prototype pollution on selector config
 import { safeMerge } from '../lib/sanitize.js';
+// Step 03-04: Coordinated infrastructure shutdown
+import { shutdownInfrastructure } from '../lib/infrastructure.js';
+import { stopCleanupTimer as stopCircuitBreakerTimer } from '../lib/CircuitBreaker.js';
 
 
 // ... (rest of file)
@@ -1046,10 +1049,19 @@ async function startEmailScraping() {
 async function addJobsInBatches(validTargets, invalidTargets) {
     const BATCH_SIZE = 10;  // Process 10 at a time
 
+    // M2-RACE1 FIX: Reset cancellation token before starting batch additions
+    jobQueue.resetCancellation();
+
     let addedCount = 0;
 
     // Process valid targets in batches
     for (let i = 0; i < validTargets.length; i += BATCH_SIZE) {
+        // M2-RACE1 FIX: Check cancellation token between batches
+        if (jobQueue.isCancellationRequested()) {
+            logger.info(`[BATCH] Cancellation requested after ${addedCount} jobs, stopping batch additions`);
+            break;
+        }
+
         const batch = validTargets.slice(i, i + BATCH_SIZE);
 
         // Add this batch
@@ -1068,7 +1080,7 @@ async function addJobsInBatches(validTargets, invalidTargets) {
             }
         });
 
-        // ⚡ YIELD to main thread - prevents freeze
+        // YIELD to main thread - prevents freeze
         if (i + BATCH_SIZE < validTargets.length) {
             await yieldToMainThread();
         }
@@ -1076,6 +1088,12 @@ async function addJobsInBatches(validTargets, invalidTargets) {
 
     // Mark invalid URLs as processed (also in batches)
     for (let i = 0; i < invalidTargets.length; i += BATCH_SIZE) {
+        // M2-RACE1 FIX: Also respect cancellation for invalid target processing
+        if (jobQueue.isCancellationRequested()) {
+            logger.info(`[BATCH] Cancellation requested, stopping invalid target processing`);
+            break;
+        }
+
         const batch = invalidTargets.slice(i, i + BATCH_SIZE);
 
         for (const business of batch) {
@@ -1093,7 +1111,7 @@ async function addJobsInBatches(validTargets, invalidTargets) {
         }
     }
 
-    logger.info(`✅ All ${addedCount} jobs queued successfully`);
+    logger.info(`All ${addedCount} jobs queued successfully`);
 
     // Broadcast completion of queuing
     broadcastMessage({
@@ -1117,6 +1135,8 @@ function yieldToMainThread() {
  * Stop email scraping
  */
 function stopEmailScraping() {
+    // M2-RACE1 FIX: Request cancellation so addJobsInBatches stops between batches
+    jobQueue.requestCancellation();
     jobQueue.pause();
     stopKeepAlive();
     logger.info('Email scraping paused');
@@ -1946,14 +1966,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onSuspend?.addListener?.(async () => {
     logger.info('[SHUTDOWN] Service worker suspending, persisting state...');
     try {
-        // CRAWLEE PHASE 3.1: Stop system monitor
-        stopSystemMonitor();
-
-        // CRAWLEE PHASE 3.3: Save job queue
-        await jobQueue.shutdown();
-
-        // CRAWLEE PHASE 2.2: Shutdown session pool
-        await shutdownSessionPool();
+        // M8-MISS3 FIX: Coordinated shutdown in dependency order
+        await shutdownInfrastructure({
+            jobQueue,
+            systemMonitor: getSystemMonitor(),
+            autoScaler: getAutoScaler(),
+            circuitBreaker: { stopCleanupTimer: stopCircuitBreakerTimer },
+            sessionPool: { shutdown: shutdownSessionPool }
+        });
 
         logger.info('[SHUTDOWN] All state persisted successfully');
     } catch (error) {

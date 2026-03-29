@@ -98,6 +98,9 @@ export class JobQueue {
         // BGW-H2 FIX: Timer registry to prevent orphaned timers
         this._pendingTimers = new Set();
 
+        // M2-RACE1 FIX: Cancellation token for addJobsInBatches
+        this._cancellationRequested = false;
+
         // M4-BUG1 FIX: Flag to track jobs added while processQueue holds the mutex
         // Prevents TOCTOU race where add() -> start() -> _processQueue() hits
         // the isLocked guard and the new job is silently dropped
@@ -163,6 +166,8 @@ export class JobQueue {
 
     /**
      * Start processing queue
+     * M4-RACE2 FIX: Set isProcessing synchronously to prevent double-start
+     * from concurrent resume() + add() calls
      */
     async start() {
         if (this.isProcessing) {
@@ -170,9 +175,13 @@ export class JobQueue {
             return;
         }
 
-        // NOTE: isProcessing is set by _processQueue, NOT here
-        // Setting it here would conflict with _processQueue's internal check
+        // M4-RACE2 FIX: Set isProcessing SYNCHRONOUSLY here to act as an
+        // atomic guard. Previously this was only set inside _processQueue
+        // after acquiring the mutex, allowing a race window where both
+        // resume() and add() could pass the guard before either set the flag.
+        this.isProcessing = true;
         this.isPaused = false;
+        this._cancellationRequested = false; // M2-RACE1: Reset cancellation on start
         logger.info('Job queue started');
 
         this._processQueue();
@@ -219,6 +228,7 @@ export class JobQueue {
         this.isPaused = true;
         this.isProcessing = false;
         this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on stop
+        this._cancellationRequested = true; // M2-RACE1: Signal addJobsInBatches to stop
 
         // BGW-H2 FIX: Clear all pending timers
         this._clearPendingTimers();
@@ -229,6 +239,30 @@ export class JobQueue {
         }
 
         logger.info('Job queue stopped');
+    }
+
+    /**
+     * M2-RACE1 FIX: Request cancellation of batch additions
+     * Called externally to signal addJobsInBatches to stop adding jobs.
+     */
+    requestCancellation() {
+        this._cancellationRequested = true;
+        logger.info('[JobQueue] Cancellation requested');
+    }
+
+    /**
+     * M2-RACE1 FIX: Check if cancellation was requested
+     * @returns {boolean}
+     */
+    isCancellationRequested() {
+        return this._cancellationRequested;
+    }
+
+    /**
+     * M2-RACE1 FIX: Reset the cancellation token (call when starting new batch)
+     */
+    resetCancellation() {
+        this._cancellationRequested = false;
     }
 
     /**
@@ -1096,6 +1130,9 @@ export class JobQueue {
      * @returns {Promise<void>}
      */
     async shutdown() {
+        // M4-MISS3 FIX: Stop active job processing first
+        await this.stop();
+
         // BGW-H2 FIX: Clear pending timers first
         this._clearPendingTimers();
 
