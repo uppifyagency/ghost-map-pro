@@ -159,6 +159,84 @@ describe('JobQueue', () => {
         const failedJobs = queue.getFailedJobs();
         expect(failedJobs.length).toBeGreaterThan(0);
     });
+    test('rate-limited jobs retain priority ordering after re-queue', async () => {
+        // Create a queue with very low domain rate limit to force rate-limiting
+        const testQueue = new JobQueue({
+            concurrency: 1,
+            testMode: true
+        });
+        // Set domain rate limit to 1 so the first request exhausts the token
+        testQueue.domainRateLimit = 1;
+        testQueue.pause();
+
+        const executionOrder = [];
+
+        // First, add a "setup" job for limited.com to exhaust the domain token
+        const exhaustTokenJob = async () => {
+            executionOrder.push('exhaust');
+        };
+        testQueue.add(exhaustTokenJob, { priority: 100, domain: 'limited.com' });
+
+        // Add a high-priority job for the same domain (will be rate-limited after token exhausted)
+        const highPriorityJob = async () => {
+            executionOrder.push('high-priority');
+        };
+        testQueue.add(highPriorityJob, { priority: 10, domain: 'limited.com' });
+
+        // Add lower-priority jobs for a different domain (should NOT run before high-priority)
+        const lowPriorityJob1 = async () => {
+            executionOrder.push('low-priority-1');
+        };
+        const lowPriorityJob2 = async () => {
+            executionOrder.push('low-priority-2');
+        };
+        testQueue.add(lowPriorityJob1, { priority: 1, domain: 'open.com' });
+        testQueue.add(lowPriorityJob2, { priority: 2, domain: 'other.com' });
+
+        // Start processing
+        testQueue.start();
+
+        // Wait long enough for domain tokens to refill and all jobs to complete
+        // Domain tokens refill at domainRateLimit per minute, so after ~12 seconds
+        // 1 token should have refilled (1 * 12000/60000 = 0.2 tokens)
+        // We need to wait long enough. With domainRateLimit=1, after 60s we get 1 token.
+        // For test speed, we check the queue ordering: after the exhaust job runs,
+        // the high-priority job for limited.com gets rate-limited and re-queued.
+        // The BUG: it gets pushed to the END, so low-priority jobs run first.
+        // The FIX: re-sort after push, so high-priority job stays ahead.
+
+        // Wait for initial processing burst
+        await new Promise(resolve => setTimeout(resolve, 300));
+
+        // At this point, 'exhaust' should have run (priority 100, has token).
+        // Then high-priority (priority 10, limited.com) is next but domain token is exhausted.
+        // It gets pushed back. Without the fix, low-priority jobs run next.
+        // With the fix, the high-priority job stays ahead in queue.
+
+        // Force domain token refill by manipulating the token bucket
+        // (simulating passage of time so the rate-limited job can proceed)
+        const bucket = testQueue.domainTokens.get('limited.com');
+        if (bucket) {
+            bucket.tokens = 1; // Manually refill
+        }
+
+        // Wait for remaining processing
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // The exhaust job runs first (highest priority 100)
+        expect(executionOrder[0]).toBe('exhaust');
+
+        // After the fix: high-priority (10) should run before low-priority-2 (2) and low-priority-1 (1)
+        // Find indices
+        const highIdx = executionOrder.indexOf('high-priority');
+        const low1Idx = executionOrder.indexOf('low-priority-1');
+        const low2Idx = executionOrder.indexOf('low-priority-2');
+
+        // High-priority job must execute before ALL lower-priority jobs
+        expect(highIdx).toBeLessThan(low1Idx);
+        expect(highIdx).toBeLessThan(low2Idx);
+    });
+
     // ...
     test('should retry failed jobs', async () => {
         const failingJob = async () => {

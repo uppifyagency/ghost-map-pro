@@ -418,8 +418,10 @@ export class JobQueue {
 
                     // Check domain rate limit
                     if (job.domain && !this._acquireDomainToken(job.domain)) {
-                        // Rate limited for this domain, push to back of queue
+                        // Rate limited for this domain, push back into queue
                         this.queue.push(job);
+                        // M4-FLAW1 FIX: Re-sort by priority so high-priority jobs stay ahead
+                        this.queue.sort((a, b) => b.priority - a.priority);
                         await sleep(50); // Small delay to prevent tight loop if all jobs are limited
                         continue;
                     }
