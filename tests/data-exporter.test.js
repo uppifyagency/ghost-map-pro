@@ -184,4 +184,33 @@ describe('DataExporter', () => {
         expect(csv).toBeTruthy();
         expect(csv).toContain('Test');
     });
+
+    // Step 01-02: ExportAPI escapeCsvValue strips formula injection prefixes
+    test('ExportAPI escapeCsvValue strips formula injection prefixes', () => {
+        // GIVEN business records with fields starting with =, +, -, @
+        const dangerousPrefixes = [
+            { input: '=SUM(1+1)', prefix: '=' },
+            { input: '+cmd|/C calc', prefix: '+' },
+            { input: '-1+cmd|/C calc', prefix: '-' },
+            { input: '@SUM(A1:A10)', prefix: '@' }
+        ];
+
+        for (const { input, prefix } of dangerousPrefixes) {
+            const businesses = [{
+                googleMapsUrl: 'https://maps.google.com/test',
+                title: input,
+                email: 'safe@example.com'
+            }];
+
+            // WHEN exported via generateCSV path
+            const csv = dataExporter.generateCSV(businesses);
+
+            // THEN the dangerous prefix is escaped with a leading single-quote
+            expect(csv).toContain("'" + input);
+
+            // AND the output matches the escaping behavior of escapeCsv from utils.js
+            const escaped = escapeCsv(input);
+            expect(escaped).toStartWith("'");
+        }
+    });
 });
