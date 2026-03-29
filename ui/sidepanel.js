@@ -1130,6 +1130,11 @@ async function resetAll() {
         state.isExtractingEmails = false;
         state.emailProgress = { current: 0, total: 0, percent: 0 };
 
+        // FIX: Reset website extraction state (M7-MISS7)
+        state.isExtractingWebsites = false;
+        state.isWebsiteExtractionPaused = false;
+        state.websiteProgress = { current: 0, total: 0, percent: 0 };
+
         // Update UI
         elements.heroNumber.textContent = '0';
         elements.emailCount.textContent = '0';
@@ -1143,6 +1148,29 @@ async function resetAll() {
         elements.emailProgressLabel.textContent = 'Ready to extract';
         elements.emailCurrentItem.style.display = 'none';
         updateEmailExtractionUI(false);
+
+        // FIX: Reset website progress bar UI (M7-MISS7)
+        if (elements.websiteProgressSection) {
+            elements.websiteProgressSection.style.display = 'none';
+        }
+        if (elements.websiteProgressBar) {
+            elements.websiteProgressBar.style.width = '0%';
+        }
+        if (elements.websiteProgressPercent) {
+            elements.websiteProgressPercent.textContent = '0%';
+        }
+        if (elements.websiteProgressStats) {
+            elements.websiteProgressStats.textContent = '0 / 0';
+        }
+        if (elements.websiteProgressMessage) {
+            elements.websiteProgressMessage.textContent = '';
+        }
+
+        // FIX: Clear website badge (M7-MISS7)
+        if (elements.missingWebsiteBadge) {
+            elements.missingWebsiteBadge.style.display = 'none';
+            elements.missingWebsiteBadge.textContent = '0';
+        }
 
         // Hide export transition
         if (elements.exportTransition) {
