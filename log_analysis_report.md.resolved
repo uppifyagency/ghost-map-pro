@@ -1,0 +1,95 @@
+# 🔧 Bug Fix Report - Live Log Analysis
+
+**Date:** 2025-12-15  
+**Engineer:** David Kim, Senior Debug Engineer
+
+---
+
+## Issues Identified
+
+| ID | Priority | Issue | Status |
+|----|----------|-------|--------|
+| LOG-001 | P1 | Tab fallback triggered on empty fetch (not error) | 🔴 Fix |
+| LOG-002 | P2 | Missing error logging for empty HTML responses | 🔴 Fix |
+| LOG-003 | ✅ | Circuit breaker working correctly | Verified |
+| LOG-004 | ✅ | SPA detection working correctly | Verified |
+| LOG-005 | P2 | "[RETRY]" log without preceding "[ERROR]" | 🔴 Fix |
+
+---
+
+## 🔴 P1: Tab Fallback on Empty Fetch
+
+### Evidence
+```
+[PAGE 1/5] Fetching: http://cromawedding.it/
+[FETCH] Downloading HTML...
+[STEP 1] Transforming URL to HTML: http://cromawedding.it/
+[RETRY] Will try next page...
+```
+
+**Missing logs:** `[HTML] Downloaded X KB`, `[ERROR]`
+
+### Root Cause
+[fetchWebsiteHTML()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#635-824) returns empty string or throws error without message, arriving at catch block but `pageError.message` is empty so log appears incomplete.
+
+### Affected Code
+```javascript
+// Line 1155 - triggers but message may be empty
+logger.warn(`✗ [ERROR] Failed to fetch ${currentPage}: ${pageError.message}`);
+```
+
+### Fix
+```javascript
+// Improve error logging with fallback
+const errorMsg = pageError?.message || pageError?.toString() || 'Unknown error';
+logger.warn(`✗ [ERROR] Failed to fetch ${currentPage}: ${errorMsg}`);
+```
+
+---
+
+## 🔴 P2: Empty HTML Should Set Error
+
+### Root Cause
+[fetchWebsiteHTML()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#635-824) returns successfully with empty HTML, not caught as error.
+
+### Evidence
+For cromawedding.it, `[FETCH] Downloading HTML...` log appears but no `[HTML] Downloaded` log, suggesting fetch returned before completing or returned empty.
+
+### Fix
+In [fetchWebsiteHTML()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#635-824), add empty HTML check:
+```javascript
+if (!html || html.length < 100) {
+    throw new Error('Empty or minimal HTML response');
+}
+```
+
+---
+
+## ✅ Verified Working: HIGH-003 Fix
+
+### Evidence
+```
+[TAB FALLBACK] ⏭️ Skipping - domain www.mg-eventi.com is circuit-open
+```
+
+Circuit breaker correctly preventing tab fallback on blocked domains.
+
+---
+
+## ✅ Verified Working: SPA Detection
+
+### Evidence
+```
+[DUPLICATE] Same content hash as previous page (1/2)
+[DUPLICATE] Same content hash as previous page (2/2)
+[SPA DETECTED] Site appears to be SPA/redirect - stopping page traversal
+```
+
+HIGH-002 fix correctly detecting SPAs.
+
+---
+
+## Recommended Fixes
+
+1. **LOG-001/002:** Add empty HTML validation in [fetchWebsiteHTML()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#635-824)
+2. **LOG-005:** Improve error message fallback in catch block

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TREND_GHOST</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="sidepanel.css">
+</head>
+
+<body>
+    <div class="app">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <span class="logo-icon">📈</span>
+                <span class="logo-text">TREND_GHOST</span>
+            </div>
+            <span class="version">v1.0 RC</span>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <!-- Hero Stats -->
+            <section class="hero-card">
+                <div class="stat-row">
+                    <div class="stat">
+                        <span class="stat-value" id="businessCount">0</span>
+                        <span class="stat-label">Businesses</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-value" id="categoryCount">0</span>
+                        <span class="stat-label">Categories</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-value" id="snapshotCount">0</span>
+                        <span class="stat-label">Snapshots</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Phase 1: Scrape -->
+            <section class="card">
+                <h2 class="card-title">🔍 Scrape Google Maps</h2>
+                <p class="card-desc">Open Google Maps, search for businesses, then start scraping</p>
+
+                <div class="button-row">
+                    <button class="btn btn-primary" id="btnStart">
+                        ▶ Start Scraping
+                    </button>
+                    <button class="btn btn-secondary" id="btnStop" disabled>
+                        ⏹ Stop
+                    </button>
+                </div>
+
+                <div class="progress-info" id="progressInfo" style="display: none;">
+                    <span class="progress-text">Found: <strong id="foundCount">0</strong></span>
+                </div>
+            </section>
+
+            <!-- Phase 2: Export Snapshot -->
+            <section class="card">
+                <h2 class="card-title">📸 Export Snapshot</h2>
+                <p class="card-desc">Save current database as a cryptographically signed snapshot file</p>
+
+                <div class="form-group">
+                    <label>City</label>
+                    <input type="text" id="inputCity" placeholder="e.g. Milano">
+                </div>
+                <div class="form-group">
+                    <label>Keyword</label>
+                    <input type="text" id="inputKeyword" placeholder="e.g. ristoranti">
+                </div>
+
+                <div class="button-row">
+                    <button class="btn btn-primary" id="btnExport" disabled>
+                        📸 Snapshot
+                    </button>
+                    <button class="btn btn-secondary" id="btnSaveToTimeline" disabled>
+                        💾 Save to Timeline
+                    </button>
+                </div>
+
+                <!-- Export Format Dropdown -->
+                <div class="export-dropdown" style="margin-top: 12px;">
+                    <label>Export Format</label>
+                    <div class="button-row">
+                        <select id="exportFormat" class="form-select">
+                            <option value="json">Heatmap JSON</option>
+                            <option value="geojson">GeoJSON (QGIS)</option>
+                            <option value="csv">CSV (Excel)</option>
+                            <option value="kepler">Kepler.gl</option>
+                        </select>
+                        <button class="btn btn-secondary" id="btnExportFormat" disabled>
+                            📥 Export
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Phase 3: Area Grid Search -->
+            <section class="card special">
+                <h2 class="card-title">🗺️ Area Grid Search <span class="badge">PRO</span></h2>
+                <p class="card-desc">Scan entire region using parallel popup windows</p>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>City Center</label>
+                        <input type="text" id="inputAreaCity" placeholder="Milano">
+                    </div>
+                    <div class="form-group">
+                        <label>Radius (km)</label>
+                        <input type="number" id="inputRadius" value="10" min="1" max="50">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Keyword</label>
+                        <input type="text" id="inputAreaKeyword" placeholder="ristoranti">
+                    </div>
+                    <div class="form-group">
+                        <label>Windows</label>
+                        <input type="number" id="inputParallel" value="4" min="1" max="6">
+                    </div>
+                </div>
+
+                <div class="button-row">
+                    <button class="btn btn-accent" id="btnAreaSearch">
+                        🚀 Start Grid Search
+                    </button>
+                    <button class="btn btn-secondary" id="btnStopArea" disabled>
+                        ⏹ Stop
+                    </button>
+                </div>
+
+                <div class="progress-section" id="areaProgress" style="display: none;">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="areaProgressFill"></div>
+                    </div>
+                    <div class="progress-info">
+                        <span id="areaProgressText">0 / 0 searches</span>
+                        <span id="areaProgressETA">—</span>
+                    </div>
+                    <div class="progress-stats" id="areaProgressStats"></div>
+                </div>
+            </section>
+
+            <!-- Phase 4: Timeline -->
+            <section class="card">
+                <h2 class="card-title">📅 Snapshot Timeline</h2>
+                <p class="card-desc">Manage saved snapshots for trend analysis</p>
+
+                <div class="snapshot-list" id="snapshotList">
+                    <div class="empty-state" id="timelineEmpty">
+                        No saved snapshots. Save current data to timeline first.
+                    </div>
+                </div>
+
+                <div class="button-row" style="margin-top: 12px;">
+                    <button class="btn btn-secondary" id="btnRefreshTimeline">
+                        🔄 Refresh
+                    </button>
+                    <button class="btn btn-secondary" id="btnCompareTimeline" disabled>
+                        🔬 Compare Selected
+                    </button>
+                </div>
+            </section>
+
+            <!-- Phase 5: Compare Snapshots -->
+            <section class="card">
+                <h2 class="card-title">🔬 Compare Snapshots</h2>
+                <p class="card-desc">Upload two snapshots to generate Market Pulse report</p>
+
+                <div class="upload-row">
+                    <div class="upload-box" id="uploadBefore">
+                        <input type="file" id="inputBefore" accept=".md,.ghost.md" hidden>
+                        <span class="upload-label">📂 Before</span>
+                        <span class="upload-status" id="statusBefore">No file</span>
+                    </div>
+                    <div class="upload-box" id="uploadAfter">
+                        <input type="file" id="inputAfter" accept=".md,.ghost.md" hidden>
+                        <span class="upload-label">📂 After</span>
+                        <span class="upload-status" id="statusAfter">No file</span>
+                    </div>
+                </div>
+
+                <button class="btn btn-accent" id="btnCompare" disabled>
+                    🔬 Generate Market Pulse Report
+                </button>
+            </section>
+
+            <!-- Actions -->
+            <section class="card">
+                <button class="btn btn-ghost" id="btnClear">
+                    🗑️ Clear All Data
+                </button>
+            </section>
+        </main>
+
+        <!-- Toast Container -->
+        <div class="toast-container" id="toastContainer"></div>
+    </div>
+
+    <script src="sidepanel.js" type="module"></script>
+</body>
+
+</html>

@@ -1,0 +1,174 @@
+{
+  "roadmap": {
+    "project_id": "stabilization-v9",
+    "created_at": "2026-03-29T16:27:05Z",
+    "total_steps": 17,
+    "phases": 4
+  },
+  "phases": [
+    {
+      "id": "01",
+      "name": "Low-Risk P1 Fixes",
+      "steps": [
+        {
+          "id": "01-01",
+          "name": "M2-BUG5: stopKeepAlive missing from stopEmailScraping",
+          "criteria": "GIVEN the user clicks Stop during email scraping WHEN stopEmailScraping executes THEN stopKeepAlive is called AND the keep-alive alarm stops firing within 1 second AND no further alarm events are logged after stop",
+          "test_file": "tests/email-scraper.test.js",
+          "scenario_name": "stopEmailScraping calls stopKeepAlive and halts alarm"
+        },
+        {
+          "id": "01-02",
+          "name": "M6-SEC1: CSV formula injection prevention in ExportAPI",
+          "criteria": "GIVEN a business record contains a field starting with '=', '+', '-', or '@' WHEN exported via ExportAPI CSV path THEN the dangerous prefix is escaped with a leading single-quote AND the output matches the escaping behavior of data-exporter.js escapeCsv",
+          "test_file": "tests/data-exporter.test.js",
+          "scenario_name": "ExportAPI escapeCsvValue strips formula injection prefixes"
+        },
+        {
+          "id": "01-03",
+          "name": "M4-FLAW1: Rate-limited jobs lose priority ordering",
+          "criteria": "GIVEN a high-priority job is rate-limited and re-queued WHEN the job is pushed back into the queue THEN the queue is re-sorted by priority AND the high-priority job is processed before lower-priority jobs that were added later",
+          "test_file": "tests/job-queue.test.js",
+          "scenario_name": "rate-limited jobs retain priority ordering after re-queue"
+        },
+        {
+          "id": "01-04",
+          "name": "M7-RACE1: UI start/stop button debounce",
+          "criteria": "GIVEN the user rapidly clicks the start or stop button multiple times within 500ms WHEN the click events fire THEN only one chrome.runtime.sendMessage is dispatched AND subsequent clicks within the debounce window are ignored AND the button shows a disabled state during the debounce period",
+          "test_file": "tests/sidepanel.test.js",
+          "scenario_name": "start and stop buttons debounce rapid clicks"
+        },
+        {
+          "id": "01-05",
+          "name": "M7-MISS7: resetAll omits website extraction state",
+          "criteria": "GIVEN the user triggers a full reset via resetAll WHEN the reset completes THEN isExtractingWebsites is set to false AND the website extraction progress bar is hidden AND the website badge count is cleared to zero",
+          "test_file": "tests/sidepanel.test.js",
+          "scenario_name": "resetAll clears website extraction state and UI"
+        }
+      ]
+    },
+    {
+      "id": "02",
+      "name": "Medium-Risk P1 Fixes",
+      "steps": [
+        {
+          "id": "02-01",
+          "name": "M6-FLAW2: Italian 06/07 landline vs French mobile normalization",
+          "criteria": "GIVEN a 10-digit number starting with 06 or 07 without a country prefix WHEN phone normalization runs with Italian context THEN Italian Rome/landline patterns are evaluated before French mobile patterns AND '0612345678' with Italian context normalizes to '+39 06 12345678' not '+33612345678' AND French mobile numbers in French context still normalize to +33 correctly",
+          "test_file": "tests/test_phone_normalization.js",
+          "scenario_name": "Italian 06-prefixed landlines not misclassified as French mobile"
+        },
+        {
+          "id": "02-02",
+          "name": "M2-SYNC: parser.js config sync with lib/config.js",
+          "criteria": "GIVEN lib/config.js contains the authoritative email blacklist, social platform list, and TLD list WHEN offscreen/parser.js is loaded THEN it imports or references the same config values from lib/config.js AND no duplicated config blocks exist in parser.js AND the 'Last synced' comment is removed",
+          "test_file": "tests/config-sync.test.js",
+          "scenario_name": "parser.js uses config values from lib/config.js without duplication"
+        },
+        {
+          "id": "02-03",
+          "name": "M4-BUG1: TOCTOU mutex race in job queue processQueue",
+          "criteria": "GIVEN a new job is added while processQueue holds the mutex WHEN the current processQueue loop is about to exit THEN the newly added job triggers a subsequent processQueue invocation AND no job is silently dropped due to the isLocked early-return guard",
+          "test_file": "tests/job-queue.test.js",
+          "scenario_name": "jobs added during mutex-held processing are not dropped"
+        },
+        {
+          "id": "02-04",
+          "name": "M8-BUG5: CircuitBreaker permanent block after half-open exhaustion",
+          "criteria": "GIVEN a circuit is in half-open state AND both test attempts fail WHEN the half-open attempts are exhausted THEN the circuit transitions back to open state with an extended cooldown period AND the circuit automatically retries after the extended cooldown AND no domain remains permanently blocked until the 1-hour eviction",
+          "test_file": "tests/circuit-breaker.test.js",
+          "scenario_name": "half-open exhaustion triggers extended cooldown not permanent block"
+        },
+        {
+          "id": "02-05",
+          "name": "M6-MISS3: Stale initPromise after close()",
+          "criteria": "GIVEN the database has been initialized and then close() is called WHEN init() is called again after close THEN a fresh initialization occurs with a new initPromise AND the returned db handle is valid and usable AND operations on the reopened database succeed",
+          "test_file": "tests/db.test.js",
+          "scenario_name": "init after close creates fresh connection not stale promise"
+        }
+      ]
+    },
+    {
+      "id": "03",
+      "name": "Security and Race Condition Hardening",
+      "steps": [
+        {
+          "id": "03-01",
+          "name": "M8-CONFLICT1/2: Singleton config race conditions",
+          "criteria": "GIVEN SessionPool and AutoScaler are singleton instances configured by multiple modules WHEN the extension initializes THEN all singleton configuration is centralized in background/index.js initialization THEN consumers call getters without passing config options AND conflicting maxErrorScore (3 vs 5) and concurrency (1-5 vs 2-8) values are resolved to a single authoritative source AND a warning is logged if a second caller attempts to pass different config",
+          "test_file": "tests/singleton-config.test.js",
+          "scenario_name": "singleton config is centralized and warns on conflicting options"
+        },
+        {
+          "id": "03-02",
+          "name": "M2-SEC1: Message origin validation for defense-in-depth",
+          "criteria": "GIVEN the background message handler receives a chrome.runtime.onMessage event WHEN the message is processed THEN the sender.id is validated against the extension's own ID AND messages from unexpected sender contexts are rejected with a logged warning AND destructive actions (factory_reset, clear_all) require sender.tab to be undefined (extension page origin)",
+          "test_file": "tests/security-tests.js",
+          "scenario_name": "message handler validates sender origin for destructive actions"
+        },
+        {
+          "id": "03-03",
+          "name": "M1-SEC: Content script injection safety hardening",
+          "criteria": "GIVEN content scripts process data from the Google Maps DOM WHEN extracting business fields THEN all extracted string values are sanitized before being sent via chrome.runtime.sendMessage AND Object.assign calls that merge external data use a sanitized copy that strips __proto__ and constructor keys AND prototype pollution via M2-SEC2 selector config merge is prevented",
+          "test_file": "tests/security-tests.js",
+          "scenario_name": "content script data extraction prevents prototype pollution"
+        },
+        {
+          "id": "03-04",
+          "name": "M4/M7/M8 remaining race conditions",
+          "criteria": "GIVEN concurrent operations occur across job queue, UI, and infrastructure modules WHEN race conditions are triggered THEN M4-RACE2 resume-vs-add double-start is prevented by atomic isProcessing guard THEN M2-RACE1 addJobsInBatches respects cancellation token on stop AND M4-MISS3 shutdown calls stop to halt active jobs AND M8-MISS3 coordinated shutdown sequence stops all infrastructure timers in dependency order",
+          "test_file": "tests/race-condition.test.js",
+          "scenario_name": "concurrent operations across modules do not cause state desync"
+        }
+      ]
+    },
+    {
+      "id": "04",
+      "name": "Dead Code Removal and Performance",
+      "steps": [
+        {
+          "id": "04-01",
+          "name": "Remove confirmed dead code across 8 modules",
+          "criteria": "GIVEN approximately 1500 lines of confirmed dead code exist across modules WHEN dead code removal is complete THEN M1-BUG8 dead category fallback is removed from observer.js AND M2-DEAD1 retryFailedBusinessesFromDB is removed from index.js AND M3-MISS1 unused RequestContext and NavigationHooks imports are removed from email-scraper-v2.js AND M7-BUG3 dead emailScrapeComplete case labels are removed from sidepanel.js AND M8-BUG6 write-only Statistics persist/restore cycle is either wired in or removed AND all existing tests continue to pass",
+          "test_file": "tests/bugfix_test.js",
+          "scenario_name": "dead code removal does not break existing functionality"
+        },
+        {
+          "id": "04-02",
+          "name": "M8-MISS1/MISS2: Wire in ServiceContainer and RobotsCompliance",
+          "criteria": "GIVEN ServiceContainer is populated but never queried and RobotsCompliance.isAllowed has zero callers WHEN wiring is complete THEN ServiceContainer.get is used by at least the email scraper to resolve dependencies AND RobotsCompliance.isAllowed is called before fetch requests in the email scraping pipeline AND the RobotsCompliance regex translator escapes special regex characters to prevent ReDoS (M8-SEC1) AND robots.txt disallow rules are respected for scraped domains",
+          "test_file": "tests/infrastructure.test.js",
+          "scenario_name": "ServiceContainer resolves dependencies and RobotsCompliance gates fetch requests"
+        },
+        {
+          "id": "04-03",
+          "name": "Performance optimizations: scroll speed, fingerprint, memory",
+          "criteria": "GIVEN multiple performance findings exist across modules WHEN optimizations are applied THEN M5-DETECT6 scroll speed is reduced to 1-3 events per second to match human behavior AND M5-DETECT1 FingerprintGenerator Chrome version ranges are updated to current versions AND M1-PERF1 container.innerText is cached in a local variable to avoid double reflow AND M4-MISS1 failedJobs array has a maximum size cap with oldest entries pruned AND M4-MISS2 domainTokens Map has periodic cleanup of stale entries AND all existing tests continue to pass",
+          "test_file": "tests/performance.test.js",
+          "scenario_name": "scroll speed is human-like and memory structures are bounded"
+        }
+      ]
+    }
+  ],
+  "implementation_scope": {
+    "source_directories": [
+      "background/",
+      "lib/",
+      "offscreen/",
+      "ui/",
+      "content/gmb/"
+    ],
+    "test_directories": [
+      "tests/"
+    ],
+    "excluded_patterns": [
+      "node_modules/**",
+      "*.min.js"
+    ]
+  },
+  "validation": {
+    "status": "pending",
+    "reviewer": "solution-architect-reviewer",
+    "approved_at": "pending"
+  }
+}

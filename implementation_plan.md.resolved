@@ -1,0 +1,92 @@
+# Implementation Plan: NSA Bug Fix Cycle (5.2 & 5.3)
+
+This plan addresses Critical (P1) and High (P2) priority flaws identified in the system architecture.
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Refactoring to Layered Architecture with DI**: This is a significant change. To avoid breaking existing singleton patterns abruptly, I will introduce a `ServiceContainer` pattern that allows gradual migration.
+> **Parallel Page Fetching**: This will increase resource usage. I will implement strict concurrency limits to prevent browser crashes.
+
+## Proposed Changes
+
+### 1. JobQueue: Fix Race Condition (FLAW-005)
+
+**File:** [background/jobQueue.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/jobQueue.js)
+
+- **Problem:** The [_processQueue](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/jobQueue.js#244-396) method has potential race conditions where multiple async calls might bypass safeguards before `activeJobs` is updated.
+- **Solution:** Implement a strict [Mutex](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/db.js#64-112) lock around the critical section of [_processQueue](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/jobQueue.js#244-396).
+- **Changes:**
+    - Import [Mutex](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/db.js#64-112) (defined in [lib/utils.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/utils.js) or `lib/mutex.js`).
+    - Wrap the concurrency check and job extraction in `await mutex.runExclusive(async () => { ... })`.
+
+### 2. Database: Data Retention Policy (FLAW-011)
+
+**File:** [lib/db.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/db.js)
+
+- **Problem:** Database grows indefinitely.
+- **Solution:** Implement `cleanOldData(retentionPeriodMs)` method.
+- **Changes:**
+    - Add [cleanup()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/jobQueue.js#578-590) method to [Database](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/db.js#201-968) class.
+    - Delete records older than `CONFIG.retention.days`.
+    - Create a background scheduler in [background/index.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/index.js) to run this daily.
+
+### 3. SessionPool: Memory Limits & LRU (FLAW-007)
+
+**File:** [lib/SessionPool.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/SessionPool.js)
+
+- **Problem:** `Map` insertion order is not enough for efficient LRU when updates happen. No memory limit check.
+- **Solution:**
+    - Use a dedicated `LRUCache` structure or re-insert keys on access to refresh order (Map preserves insertion order).
+    - Estimate memory usage of sessions (headers + cookies) and enforce `maxBytes`.
+- **Changes:**
+    - Modify [getSession](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/SessionPool.js#92-140) to move the accessed session to the end of the Map (most recently used).
+    - Add `_enforceMemoryLimit()` to evict LRU sessions when usage > `MAX_MEMORY`.
+
+### 4. Architecture: Layered DI Refactor
+
+**Files:** New `lib/ServiceContainer.js`, update [background/index.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/index.js)
+
+- **Problem:** Tight coupling with singletons.
+- **Solution:**
+    - Create `ServiceContainer` to register and resolve dependencies.
+    - Update main entry points to bootstrap services via container.
+
+### 5. User-Agent Rotation (FLAW-003)
+
+**File:** [lib/FingerprintGenerator.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/FingerprintGenerator.js)
+
+- **Problem:** Profile list is static and limited.
+- **Solution:**
+    - Expand `FINGERPRINT_PROFILES` with more recent Chrome/Firefox/Edge versions (v120-v130).
+    - Add randomness to screen resolution and other fingerprint attributes.
+
+### 6. Parallel Page Fetching (FLAW-008)
+
+**File:** [background/website-extractor.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/website-extractor.js) (and potentially new `lib/ParallelFetcher.js`)
+
+- **Problem:** Sequential `await` in loops.
+- **Solution:**
+    - Use `p-limit` or a custom concurrency semaphore to run multiple extractions in parallel.
+    - Re-implement [extractMissingWebsites](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/website-extractor.js#90-197) to use `Promise.allSettled` with a concurrency limit.
+
+### 7. Robots.txt Compliance (FLAW-010)
+
+**File:** New `lib/RobotsCompliance.js`
+
+- **Problem:** Scraper ignores `robots.txt`.
+- **Solution:**
+    - Create a service that fetches `http://domain.com/robots.txt`.
+    - Parse Allow/Disallow rules.
+    - Check before scraping. (Make this optional via config as some user request might override).
+
+## Verification Plan
+
+### Automated Tests
+- **JobQueue**: Create a test that spams `queue.add` and asserts `activeJobs` never exceeds concurrency.
+- **SessionPool**: specific test for LRU eviction.
+- **Robots**: Test against a mock `robots.txt` endpoint.
+
+### Manual Verification
+- **Log Validation**: Check logs (via `logview`) to visually confirm "JobQueue Mutex acquired", "Cleaning up DB", etc.
+- **Performance**: Monitor memory usage in Chrome Task Manager during heavy scraping.

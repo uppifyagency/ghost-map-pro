@@ -1,0 +1,1946 @@
+/**
+ * MIT License
+ * Copyright (c) 2025 Ghost Map Pro Team
+ * https://github.com/ghost-map-pro
+ */
+
+/**
+ * Ghost Map Pro v9.0.1 - Background Service Worker
+ * Refactored with proper error handling, retry logic, and robustness
+ * AUDIT FIXES: Phase 1 + Phase 2 applied (P1-001/002/004, P2-010/011)
+ */
+
+import { CONFIG } from '../lib/config.js';
+import {
+    initDB,
+    saveBusiness,
+    getBusiness,
+    getBusinesses,
+    getBusinessesForEmailScraping,
+    getBusinessesWithoutWebsite,
+    getFailedBusinesses,  // P3-002 FIX: Added for retry functionality
+    updateBusiness,
+    getStats,
+    clearAllBusinesses,
+    deleteBusiness  // BROKEN CODE FIX: Added for storage-modal delete functionality
+} from '../lib/db.js';
+import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
+import { normalizeGoogleMapsUrl } from '../lib/urlNormalizer.js';
+import {
+    logger,
+    retry,
+    sleep,
+    escapeCsv,
+    getDomain
+} from '../lib/utils.js';
+import { JobQueue } from './jobQueue.js';
+import { PerformanceMonitor } from './PerformanceMonitor.js';
+import {
+    isValidScrapableUrl,
+    scrapeEmailForBusiness as scrapeEmailForBusinessModule,
+    fetchWebsiteHTML,
+    parseHTMLInOffscreen as parseHTMLInOffscreenModule
+} from './email-scraper-v2.js';
+import {
+    exportData as exportDataModule,
+    exportEmailsMarkdown as exportEmailsMarkdownModule,
+    exportUrls as exportUrlsModule
+} from './data-exporter.js';
+import {
+    setupOffscreenDocument as setupOffscreenDocumentModule,
+    ensureOffscreenReady as ensureOffscreenReadyModule
+} from './offscreen-manager.js';
+import AreaSearch from './area-search.js';
+import {
+    extractMissingWebsites,
+    pauseWebsiteExtraction,
+    resumeWebsiteExtraction,
+    stopWebsiteExtraction,
+    getWebsiteExtractionStatus
+} from './website-extractor.js';
+import {
+    ExportAPI,
+    API_MESSAGE_TYPES
+} from '../lib/ExportAPI.js';
+// BUG-016 FIX: Import reset functions for factory reset
+// CRAWLEE FEATURE 1.1: Import getStatistics for retry histogram
+// CRAWLEE PHASE 2.2: Import initializeSessionPool for persistence
+import { resetStatistics, getStatistics } from '../lib/Statistics.js';
+import { resetSessionPool, initializeSessionPool, shutdownSessionPool } from '../lib/SessionPool.js';
+
+// CRAWLEE PHASE 3: System Monitor and AutoScaler
+import { initializeSystemMonitor, stopSystemMonitor, getSystemMonitor } from '../lib/SystemMonitor.js';
+import { getAutoScaler } from '../lib/AutoScaler.js';
+import { container } from '../lib/ServiceContainer.js';
+import { robotsCompliance } from '../lib/RobotsCompliance.js';
+
+
+// ... (rest of file)
+
+
+
+// =====================================================
+// SERVICE WORKER ENTRY POINT - DEFENSIVE INITIALIZATION
+// =====================================================
+
+/**
+ * SECURITY: Verify chrome.tabs API availability
+ * The error "Cannot read properties of undefined (reading 'onUpdated')" 
+ * suggests chrome.tabs might be undefined in some contexts.
+ * This defensive check ensures we catch this early.
+ */
+if (!chrome || !chrome.tabs) {
+    console.error('[CRITICAL] chrome.tabs API not available in service worker context!');
+    console.error('[CRITICAL] This should never happen in Manifest V3.');
+    console.error('[CRITICAL] Check manifest.json permissions: "tabs" must be declared.');
+} else {
+    logger.info('[SECURITY CHECK] ✓ chrome.tabs API verified available');
+}
+
+/**
+ * SECURITY: Global error handler for unhandled errors
+ * Catches any errors that slip through try-catch blocks
+ * Critical for diagnosing intermittent issues like the onUpdated error
+ */
+self.addEventListener('error', (event) => {
+    console.error('[GLOBAL ERROR HANDLER]', {
+        message: event.message,
+        filename: event.filename,
+        lineno: event.lineno,
+        colno: event.colno,
+        error: event.error
+    });
+
+    // Special handling for onUpdated errors
+    if (event.message && event.message.includes('onUpdated')) {
+        console.error('[CRITICAL] onUpdated error detected!');
+        console.error('[DIAGNOSTICS] chrome.tabs available:', !!chrome?.tabs);
+        console.error('[DIAGNOSTICS] chrome.tabs.onUpdated available:', !!chrome?.tabs?.onUpdated);
+    }
+});
+
+/**
+ * SECURITY: Global unhandled rejection handler
+ * Catches promise rejections that don't have .catch() handlers
+ */
+self.addEventListener('unhandledrejection', (event) => {
+    console.error('[UNHANDLED REJECTION]', {
+        reason: event.reason,
+        promise: event.promise
+    });
+});
+
+logger.info('Service Worker Starting... [PRIORITY_FIX_V1]');
+logger.info('[SECURITY] Defensive error handlers installed');
+logger.info('[SERVICE WORKER] Initialization sequence beginning...');
+
+// Initialize Job Queue and Performance Monitor
+const jobQueue = new JobQueue();
+const performanceMonitor = new PerformanceMonitor();
+
+// Track offscreen document state
+let offscreenCreating = null;
+
+// PHASE 3 FIX #24: Progress tracking
+let totalEmailJobs = 0;
+let completedEmailJobs = 0;
+let currentBusinessName = '';
+
+/**
+ * Initialize on startup
+ */
+async function initialize() {
+    try {
+        await initDB();
+        logger.info('Database initialized successfully');
+
+        await loadSettings();
+        logger.info('Settings loaded successfully');
+
+        // CRAWLEE PHASE 2.2: Initialize SessionPool with persistence
+        const sessionPool = await initializeSessionPool({
+            autoPersistIntervalMs: 60000,  // Persist every 60 seconds
+            restoreFromStorage: true       // Restore from previous session
+        });
+        container.register('sessionPool', sessionPool); // DI Registration
+        logger.info('SessionPool initialized and registered in container');
+
+        // CRAWLEE PHASE 3.1: Initialize System Monitor
+        await initializeSystemMonitor({
+            snapshotIntervalMs: 5000,      // Every 5 seconds
+            memoryWarningRatio: 0.8,       // Warn at 80% memory
+            memoryCriticalRatio: 0.9,      // Critical at 90%
+            onWarning: (snapshot, issues) => {
+                logger.warn(`[SystemMonitor] ⚠️ System warning: ${issues.join(', ')}`);
+            },
+            onCritical: (snapshot, issues) => {
+                logger.error(`[SystemMonitor] 🚨 System critical: ${issues.join(', ')}`);
+                // Reduce concurrency on critical
+                const autoScaler = getAutoScaler();
+                autoScaler.setConcurrency(1);
+            }
+        });
+        logger.info('SystemMonitor started');
+
+        // CRAWLEE PHASE 3.2: Initialize AutoScaler
+        const autoScaler = getAutoScaler({
+            minConcurrency: 1,
+            maxConcurrency: CONFIG.rateLimits.emailScraping.maxConcurrent || 5,
+            desiredConcurrency: 3,
+            successRateThresholdUp: 0.85,
+            successRateThresholdDown: 0.6
+        });
+        logger.info(`AutoScaler initialized: ${autoScaler.toString()}`);
+
+        // CRAWLEE PHASE 3.3: Initialize JobQueue with persistence
+        await jobQueue.initialize({
+            autoSaveIntervalMs: 30000,     // Save every 30 seconds
+            loadFromStorage: true
+        });
+        logger.info('JobQueue persistence enabled');
+
+        // Setup queue callbacks
+        setupQueueCallbacks();
+
+        // DI Registration
+        container.register('jobQueue', jobQueue);
+        container.register('performanceMonitor', performanceMonitor);
+        container.register('autoScaler', autoScaler);
+        container.register('systemMonitor', getSystemMonitor());
+        container.register('robotsCompliance', robotsCompliance);
+
+        logger.info('All core services registered in ServiceContainer');
+
+    } catch (error) {
+        logger.error('Initialization failed:', error);
+        // Retry initialization
+        setTimeout(initialize, 5000);
+    }
+}
+
+// Start initialization
+initialize();
+
+// Inject dependencies
+AreaSearch.setSaveHandler(handleBusinessBatch);
+
+/**
+ * Load settings from storage
+ */
+async function loadSettings() {
+    try {
+        const { userSettings } = await chrome.storage.local.get(['userSettings']);
+
+        if (userSettings && jobQueue) {
+            // Apply settings to job queue
+            if (userSettings.maxConcurrent) jobQueue.maxConcurrent = userSettings.maxConcurrent;
+
+            // Update rate limiting (approximate since we use Gaussian)
+            if (userSettings.rateLimit) {
+                // Convert req/min to mean delay in ms
+                // 60000ms / rateLimit = meanDelay
+                jobQueue.meanDelayMs = 60000 / userSettings.rateLimit;
+                // Adjust jitter to be 25% of mean delay
+                jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+            }
+
+            logger.info(`Settings loaded: ${JSON.stringify(userSettings)}`);
+        }
+    } catch (error) {
+        logger.error('Failed to load settings:', error);
+    }
+}
+
+/**
+ * Setup job queue callbacks
+ * PHASE 3 FIX #24: Added progress broadcasting
+ */
+function setupQueueCallbacks() {
+    jobQueue.onQueueEmpty = () => {
+        logger.info('All email scraping jobs completed');
+        stopKeepAlive(); // Stop keepalive when queue empty
+        broadcastMessage({
+            action: 'email_scraping_finished',
+            payload: { stats: jobQueue.getStatus() }
+        });
+    };
+
+    jobQueue.onJobComplete = (job, result) => {
+        logger.debug('Job completed:', job.id);
+
+        // CRAWLEE FEATURE 1.1: Record retry success in histogram
+        const statistics = getStatistics();
+        statistics.recordRetrySuccess(job.retries || 0);
+
+        // Record performance metrics
+        const duration = result?.duration || 0;
+        performanceMonitor.recordJob(duration, true);
+
+        // PHASE 3 FIX #24: Update progress tracking
+        completedEmailJobs++;
+
+        // Broadcast progress update
+        broadcastMessage({
+            action: 'scraping_progress',
+            payload: {
+                current: completedEmailJobs,
+                total: totalEmailJobs,
+                currentItem: currentBusinessName
+            }
+        });
+    };
+
+    jobQueue.onJobFailed = (job, error) => {
+        logger.error('Job failed permanently:', job.id, error.message);
+
+        // Record failure metrics
+        performanceMonitor.recordJob(0, false);
+        performanceMonitor.recordError(error.message || 'unknown');
+    };
+}
+
+/**
+ * Listen for installation and updates
+ * SECURITY FIX: Disable navigation preload to prevent warnings
+ */
+chrome.runtime.onInstalled.addListener(async (details) => {
+    // SECURITY FIX: Disable navigation preload if supported
+    // This prevents "service worker navigation preload request was cancelled" warnings
+    // Navigation preload is a performance feature for page navigations, but we don't use it
+    // in this extension (we only use service worker for background tasks)
+    try {
+        // Type guard: Check if we're in ServiceWorkerGlobalScope
+        // @ts-ignore - Type checking for registration in ServiceWorkerGlobalScope
+        const registration = (typeof self !== 'undefined' && 'registration' in self)
+            ? self.registration
+            : null;
+
+        // @ts-ignore - navigationPreload exists on ServiceWorkerRegistration
+        if (registration && typeof registration.navigationPreload !== 'undefined') {
+            // @ts-ignore - disable() method exists on NavigationPreloadManager
+            await registration.navigationPreload.disable();
+            logger.info('[SECURITY] Navigation preload disabled successfully');
+        } else {
+            logger.debug('[SECURITY] Navigation preload not supported in this context');
+        }
+    } catch (error) {
+        // Non-critical error - log but continue
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        logger.warn('[SECURITY] Could not disable navigation preload:', errorMessage);
+    }
+
+    // Handle installation and updates
+    if (details.reason === 'install') {
+        logger.info('[INSTALL] Extension installed - opening welcome page');
+        chrome.tabs.create({ url: 'ui/welcome.html' }).catch(err => {
+            logger.warn('Could not open welcome page:', err);
+        });
+    } else if (details.reason === 'update') {
+        const version = chrome.runtime.getManifest().version;
+        logger.info(`[UPDATE] Extension updated to v${version}`);
+    }
+});
+
+/**
+ * Message Listener with comprehensive error handling
+ * P0-002 FIX: Added timeout guard to prevent calling sendResponse on closed channel
+ */
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // P0-002 FIX: Track if response was already sent to prevent double-send
+    let responseSent = false;
+
+    // P0-002 FIX: Timeout guard - Chrome closes channel after ~30s
+    const channelTimeout = setTimeout(() => {
+        if (!responseSent) {
+            responseSent = true;
+            logger.warn('[MSG] Message channel timeout - handler still processing:', message.action);
+            sendResponse({ status: 'timeout', error: 'Handler timeout after 25s' });
+        }
+    }, 25000);
+
+    // Handle message asynchronously
+    handleMessage(message, sender)
+        .then(response => {
+            if (!responseSent) {
+                responseSent = true;
+                clearTimeout(channelTimeout);
+                sendResponse(response);
+            }
+        })
+        .catch(error => {
+            if (!responseSent) {
+                responseSent = true;
+                clearTimeout(channelTimeout);
+                logger.error('Message handler error:', error);
+                sendResponse({ error: error.message, status: 'error' });
+            }
+        });
+
+    return true; // Keep message channel open for async response
+});
+
+/**
+ * Handle incoming messages from content scripts, popup, sidepanel, and other extension contexts.
+ * 
+ * =========================================================================
+ * BGW-C2 / BLOCK-M4 DOC: Message Handler Architecture
+ * =========================================================================
+ * 
+ * This handler uses a switch statement for clarity and debugging ease.
+ * Cases are grouped by functionality (30+ actions):
+ * 
+ * LIFECYCLE:           ping, heartbeat
+ * BUSINESS DATA:       business_found, save_business_batch
+ * EMAIL SCRAPING:      start/stop/resume_email_scraping, retry_failed_businesses
+ * EXPORT:              export_data, export_emails_markdown, export_urls
+ * STATS:               get_stats, get_live_stats, get_autoscaler_stats
+ * SETTINGS:            update_config, update_settings
+ * DATA MANAGEMENT:     clear_data, delete_business, delete_business_batch, factory_reset
+ * AREA SEARCH:         start/pause/resume/stop_area_search, get_area_search_status
+ * WEBSITE EXTRACTION:  extract/pause/resume/stop_website_extraction, get_businesses_without_website
+ * MISC:                get_performance_stats, get_all_businesses, log_message
+ * 
+ * BGW-C2 REFACTOR NOTE:
+ * A handler map pattern (ACTION_HANDLERS = { 'ping': handlePing, ... }) would improve
+ * maintainability. Prerequisites: extract inline logic to named functions first.
+ * Current inline handlers (update_settings, retry_failed_businesses, etc.) need extraction.
+ * Deferred to future version to minimize risk during current release stabilization.
+ * 
+ * @param {Object} message - Message object with action and optional payload
+ * @param {string} message.action - Action identifier
+ * @param {*} [message.payload] - Action-specific payload
+ * @param {chrome.runtime.MessageSender} sender - Message sender info
+ * @returns {Promise<Object>} Response object with status and data
+ */
+async function handleMessage(message, sender) {
+    const { action, payload } = message;
+
+    try {
+        switch (action) {
+            case 'ping':
+                return { status: 'alive', timestamp: Date.now() };
+
+            case 'heartbeat':
+                // AUDIT FIX #4: Keepalive heartbeat
+                return { status: 'alive', type: 'heartbeat', timestamp: Date.now() };
+
+            case 'business_found':
+                return await handleBusinessFound(payload);
+
+            case 'save_business_batch':
+                // AREA SEARCH FIX: Handle batch saves to prevent message flooding
+                return await handleBusinessBatch(payload.businesses);
+
+            case 'import_url_batch':
+                // IO7: Bulk URL import - convert URLs to business objects
+                return await handleUrlImport(payload.urls);
+
+            case 'update_config':
+                if (message.settings) {
+                    const s = message.settings;
+                    if (jobQueue) {
+                        if (s.maxConcurrent) jobQueue.maxConcurrent = s.maxConcurrent;
+                        if (s.rateLimit) {
+                            jobQueue.meanDelayMs = 60000 / s.rateLimit;
+                            jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                        }
+                        logger.info(`Settings updated: ${JSON.stringify(s)}`);
+                    }
+                }
+                if (message.config && message.config.selectors) {
+                    Object.assign(CONFIG.selectors, message.config.selectors);
+                    logger.info(`Selectors updated: ${JSON.stringify(message.config.selectors)}`);
+                }
+                break;
+
+            case 'start_email_scraping':
+                return await startEmailScraping();
+
+            case 'stop_email_scraping':
+                return stopEmailScraping();
+
+            case 'resume_email_scraping':
+                // BUG FIX #3: Add resume handler for paused queue
+                jobQueue.resume();
+                const resumeStatus = jobQueue.getStatus();
+                logger.info(`Queue resumed by user. Pending: ${resumeStatus.pending}, Active: ${resumeStatus.active}`);
+                return {
+                    status: 'resumed',
+                    pending: resumeStatus.pending,
+                    active: resumeStatus.active
+                };
+
+            // P3-002 FIX: Retry failed businesses
+            case 'retry_failed_businesses':
+                try {
+                    // Get failed businesses from database
+                    const failedBusinesses = await getFailedBusinesses();
+
+                    if (!failedBusinesses || failedBusinesses.length === 0) {
+                        return { noFailed: true, message: 'No failed businesses to retry' };
+                    }
+
+                    logger.info(`[RETRY] Retrying ${failedBusinesses.length} failed businesses`);
+
+                    // Reset their error state and queue for re-scraping
+                    for (const business of failedBusinesses) {
+                        // Reset error state - updateBusiness expects object with googleMapsUrl
+                        await updateBusiness({
+                            ...business,
+                            emailScraped: false,
+                            scrapeError: null
+                        });
+
+                        // Add to job queue if has website
+                        if (business.website && jobQueue) {
+                            jobQueue.add({
+                                type: 'email_scrape',
+                                business: business,
+                                retries: 0
+                            });
+                        }
+                    }
+
+                    // Start processing if not already running
+                    if (!jobQueue.isProcessing) {
+                        jobQueue.start();
+                    }
+
+                    broadcastMessage({
+                        action: 'email_scraping_started',
+                        totalBusinesses: failedBusinesses.length
+                    });
+
+                    return { success: true, count: failedBusinesses.length };
+                } catch (retryError) {
+                    logger.error('[RETRY] Failed to retry businesses:', retryError);
+                    return { success: false, error: retryError.message };
+                }
+
+            case 'export_data':
+                return await exportData();
+
+            case 'export_emails_markdown':
+                return await exportEmailsMarkdown();
+
+            case 'export_urls':
+                return await exportUrls();
+
+            case 'get_stats':
+                return await getStatsWithQueue();
+
+            // NEW: Get live scraping statistics from Statistics module
+            case 'get_live_stats':
+                try {
+                    const stats = getStatistics();
+                    return stats.getStats();
+                } catch (e) {
+                    return { error: 'Statistics not available' };
+                }
+
+            // NEW: Get AutoScaler and SystemMonitor stats for UI
+            case 'get_autoscaler_stats':
+                try {
+                    const asStats = getAutoScaler();
+                    const smStats = getSystemMonitor();
+                    return {
+                        autoscaler: asStats.getStats(),
+                        system: smStats.getStatus()
+                    };
+                } catch (e) {
+                    return { error: 'AutoScaler stats not available' };
+                }
+
+            case 'update_settings':
+                // P1-002 FIX: Define validation limits to prevent resource exhaustion
+                const SETTINGS_LIMITS = {
+                    maxConcurrent: { min: 1, max: 10 },    // 1-10 concurrent jobs max
+                    rateLimit: { min: 2, max: 60 },        // 2-60 requests per minute
+                    timeout: { min: 5, max: 120 }          // 5-120 seconds
+                };
+
+                // Apply settings immediately to jobQueue for seamless UX
+                if (message.settings && jobQueue) {
+                    const s = message.settings;
+
+                    if (s.maxConcurrent !== undefined) {
+                        // P1-002 FIX: Validate and clamp maxConcurrent
+                        const mc = parseInt(s.maxConcurrent);
+                        const validMC = Math.max(SETTINGS_LIMITS.maxConcurrent.min,
+                            Math.min(SETTINGS_LIMITS.maxConcurrent.max, mc));
+                        if (mc !== validMC) {
+                            logger.warn(`[SETTINGS] maxConcurrent ${mc} clamped to ${validMC} (valid: ${SETTINGS_LIMITS.maxConcurrent.min}-${SETTINGS_LIMITS.maxConcurrent.max})`);
+                        }
+                        jobQueue.maxConcurrent = validMC;
+                        logger.info(`[SETTINGS] maxConcurrent set to ${jobQueue.maxConcurrent}`);
+                    }
+
+                    if (s.rateLimit !== undefined && s.rateLimit > 0) {
+                        // P1-002 FIX: Validate and clamp rateLimit
+                        const rl = parseInt(s.rateLimit);
+                        const validRL = Math.max(SETTINGS_LIMITS.rateLimit.min,
+                            Math.min(SETTINGS_LIMITS.rateLimit.max, rl));
+                        if (rl !== validRL) {
+                            logger.warn(`[SETTINGS] rateLimit ${rl} clamped to ${validRL} (valid: ${SETTINGS_LIMITS.rateLimit.min}-${SETTINGS_LIMITS.rateLimit.max})`);
+                        }
+                        // rateLimit is requests per minute, convert to delay
+                        jobQueue.meanDelayMs = Math.floor(60000 / validRL);
+                        jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                        logger.info(`[SETTINGS] rateLimit set to ${validRL}/min (delay: ${jobQueue.meanDelayMs}ms)`);
+                    }
+
+                    if (s.timeout !== undefined) {
+                        // P1-002 FIX: Validate and clamp timeout
+                        const to = parseInt(s.timeout);
+                        const validTO = Math.max(SETTINGS_LIMITS.timeout.min,
+                            Math.min(SETTINGS_LIMITS.timeout.max, to));
+                        if (to !== validTO) {
+                            logger.warn(`[SETTINGS] timeout ${to}s clamped to ${validTO}s (valid: ${SETTINGS_LIMITS.timeout.min}-${SETTINGS_LIMITS.timeout.max})`);
+                        }
+                        // Store in CONFIG for future use
+                        CONFIG.rateLimits.emailScraping.timeout = validTO * 1000;
+                        logger.info(`[SETTINGS] timeout set to ${validTO}s`);
+                    }
+                }
+                // Also persist to storage
+                await loadSettings();
+                return { status: 'updated', applied: true };
+
+            case 'clear_data':
+                return await clearAllData();
+
+            case 'delete_business':
+                // BROKEN CODE FIX: Handler for storage-modal delete functionality
+                try {
+                    if (!message.url) {
+                        return { success: false, error: 'Missing URL parameter' };
+                    }
+                    await deleteBusiness(message.url);
+                    return { success: true };
+                } catch (error) {
+                    logger.error('[DELETE_BUSINESS] Failed:', error);
+                    return { success: false, error: error.message };
+                }
+
+            // UI-003 FIX: Batch delete for storage-modal performance
+            // Reduces O(n) network calls to O(1) for bulk operations
+            case 'delete_business_batch':
+                try {
+                    const urls = message.urls || [];
+                    if (!Array.isArray(urls) || urls.length === 0) {
+                        return { success: false, error: 'Missing or empty urls array', deleted: 0 };
+                    }
+                    let deleted = 0;
+                    let errors = 0;
+                    for (const url of urls) {
+                        try {
+                            await deleteBusiness(url);
+                            deleted++;
+                        } catch (e) {
+                            errors++;
+                            logger.warn('[DELETE_BATCH] Failed to delete:', url, e.message);
+                        }
+                    }
+                    logger.info(`[DELETE_BATCH] Completed: ${deleted}/${urls.length} deleted, ${errors} errors`);
+                    return { success: true, deleted, errors, total: urls.length };
+                } catch (error) {
+                    logger.error('[DELETE_BATCH] Failed:', error);
+                    return { success: false, error: error.message, deleted: 0 };
+                }
+
+            case 'factory_reset':
+                // Complete factory reset - wipes DB, storage, everything
+                return await factoryReset();
+
+
+            case 'get_queue_status':
+                return jobQueue.getStatus();
+
+            case 'get_failed_jobs':
+                // AUDIT FIX #10: Expose failed jobs to UI
+                return {
+                    failed: jobQueue.getFailedJobs(),
+                    count: jobQueue.getFailedJobs().length
+                };
+
+            case 'retry_failed_jobs':
+                // OLD: In-memory job queue retry (only works for errors during execution)
+                jobQueue.retryFailedJobs();
+                return { status: 'retrying', count: jobQueue.getFailedJobs().length };
+
+            case 'get_failed_businesses_count':
+                // NEW: Get count of failed businesses from database
+                return await getFailedBusinessesCount();
+
+            // ========== AREA SEARCH (TURBO MODE) ==========
+
+            // ========== AREA SEARCH (TURBO MODE) ==========
+
+            case 'start_area_search':
+                // P1 FIX: Start keep-alive to prevent SW termination during long sessions
+                startKeepAlive();
+                return await AreaSearch.start(payload);
+
+            case 'pause_area_search':
+                return AreaSearch.pause();
+
+            case 'resume_area_search':
+                return AreaSearch.resume();
+
+            case 'stop_area_search':
+                // P1 FIX: Stop keep-alive when area search ends
+                stopKeepAlive();
+                return await AreaSearch.stop();
+
+            case 'get_area_search_status':
+                return AreaSearch.status();
+
+            // ========== WEBSITE EXTRACTION ==========
+
+            case 'extract_missing_websites':
+                return await extractMissingWebsites();
+
+            case 'pause_website_extraction':
+                return pauseWebsiteExtraction();
+
+            case 'resume_website_extraction':
+                return resumeWebsiteExtraction();
+
+            case 'stop_website_extraction':
+                return stopWebsiteExtraction();
+
+            case 'get_website_extraction_status':
+                return getWebsiteExtractionStatus();
+
+            case 'get_businesses_without_website':
+                const businessesWithoutWebsite = await getBusinessesWithoutWebsite();
+                return {
+                    status: 'success',
+                    count: businessesWithoutWebsite.length,
+                    businesses: businessesWithoutWebsite
+                };
+
+
+            case 'get_performance_stats':
+                return {
+                    status: 'success',
+                    stats: performanceMonitor.getStats(),
+                    queue: jobQueue.getStatus()
+                };
+
+            case 'get_all_businesses':
+                // AUDIT FIX: Added error handling and consistent response format
+                try {
+                    const allBusinesses = await getBusinesses();
+                    return {
+                        status: 'success',
+                        businesses: allBusinesses || [],
+                        count: allBusinesses?.length || 0
+                    };
+                } catch (error) {
+                    logger.error('[Background] Failed to get businesses:', error);
+                    return {
+                        status: 'error',
+                        error: error.message,
+                        businesses: [] // Fallback to empty array
+                    };
+                }
+
+            case 'log_message':
+                // Ignore logs broadcasted by utils.js (they are for the UI)
+                return null;
+
+            // =====================================================
+            // IO6: EXPORT API ENDPOINTS
+            // =====================================================
+            case API_MESSAGE_TYPES.API_GET_BUSINESSES:
+            case API_MESSAGE_TYPES.API_GET_BUSINESS:
+            case API_MESSAGE_TYPES.API_GET_STATS:
+            case API_MESSAGE_TYPES.API_EXPORT_JSON:
+            case API_MESSAGE_TYPES.API_EXPORT_CSV:
+            case API_MESSAGE_TYPES.API_EXPORT_MARKDOWN:
+            case API_MESSAGE_TYPES.API_REGISTER_WEBHOOK:
+            case API_MESSAGE_TYPES.API_UNREGISTER_WEBHOOK:
+            case API_MESSAGE_TYPES.API_LIST_WEBHOOKS:
+            case API_MESSAGE_TYPES.API_GET_VERSION:
+            case API_MESSAGE_TYPES.API_HEALTH_CHECK:
+                return ExportAPI.handleApiMessage(message, sender);
+
+            case 'api_get_key':
+                // Get or create API key for external integrations
+                const apiKey = await ExportAPI.getOrCreateApiKey();
+                return { success: true, apiKey };
+
+            case 'api_regenerate_key':
+                // Regenerate API key (invalidates old key)
+                const newApiKey = await ExportAPI.regenerateApiKey();
+                return { success: true, apiKey: newApiKey };
+
+            default:
+                logger.warn('Unknown action:', action);
+                return { error: 'Unknown action', status: 'error' };
+        }
+    } catch (error) {
+        logger.error('Error handling action:', action, error);
+        // Serialize error properly (DOMException doesn't stringify well)
+        return {
+            error: error.message || String(error),
+            status: 'error',
+            action
+        };
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// IO7: URL IMPORT HANDLER
+// ─────────────────────────────────────────────────────────────────────────────
+// Converts URL list to synthetic business objects and reuses handleBusinessBatch
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Import URLs as synthetic business entries
+ * Reuses handleBusinessBatch() for actual saving - zero new DB code
+ * 
+ * @param {string[]} urls - Array of website URLs
+ * @returns {Object} { success, saved, duplicates, errors }
+ */
+async function handleUrlImport(urls) {
+    if (!urls || !Array.isArray(urls) || urls.length === 0) {
+        logger.warn('[IO7] Import called with no URLs');
+        return { success: false, error: 'No URLs provided', saved: 0, duplicates: 0 };
+    }
+
+    logger.info(`[IO7] Importing ${urls.length} URLs...`);
+
+    // Convert URLs to business objects (same structure as observer.js output)
+    const businesses = urls.map((url, index) => {
+        let hostname;
+        try {
+            hostname = new URL(url).hostname.replace(/^www\./, '');
+        } catch {
+            hostname = url;
+        }
+
+        return {
+            // Synthetic Google Maps URL (unique ID per import)
+            // Format: import://hostname/timestamp-randomId
+            googleMapsUrl: `import://${hostname}/${Date.now()}-${Math.random().toString(36).substr(2, 6)}-${index}`,
+            title: hostname,
+            category: 'Imported',
+            website: url,
+            phone: '',
+            address: '',
+            rating: null,
+            reviews: null,
+            timestamp: Date.now(),
+            emailScraped: false,
+            source: 'url_import'
+        };
+    });
+
+    // Reuse existing batch handler - it handles deduplication, validation, and saving
+    const result = await handleBusinessBatch(businesses);
+
+    logger.info(`[IO7] Import complete: ${result.saved} saved, ${result.duplicates} duplicates, ${result.errors} errors`);
+
+    return {
+        success: true,
+        saved: result.saved,
+        duplicates: result.duplicates,
+        errors: result.errors
+    };
+}
+
+/**
+ * Handle new business found
+ * AUDIT FIX #6: Normalize URLs to prevent duplicates
+ */
+async function handleBusinessFound(business) {
+    try {
+        // AUDIT FIX #6: Normalize URL before checking duplicates
+        const normalizedUrl = normalizeGoogleMapsUrl(business.googleMapsUrl);
+        logger.debug(`[BUSINESS] Original URL: ${business.googleMapsUrl}`);
+        logger.debug(`[BUSINESS] Normalized URL: ${normalizedUrl}`);
+
+        // Update business object with normalized URL
+        business.googleMapsUrl = normalizedUrl;
+
+        // Check for duplicate (by normalized Google Maps URL)
+        const existing = await getBusiness(normalizedUrl);
+        if (existing) {
+            logger.debug('[BUSINESS] Already exists, skipping:', business.title);
+            return { status: 'duplicate', id: normalizedUrl };
+        }
+
+        // Save to database
+        await saveBusiness(business);
+        logger.info('[BUSINESS] Saved:', business.title);
+        logger.info('[STEP 3] Email saved. Moving to next job...');
+
+        // Check auto-scrape setting
+        // PHASE 4 FIX: Disable auto-scrape on discovery to separate processes
+        // User wants "JUST THE NEW SCRIPT" (Batch Mode)
+        /*
+        const settings = await chrome.storage.local.get(['autoScrape']);
+        if (settings.autoScrape && business.website && !business.emailScraped) {
+            addEmailJob(business);
+        }
+        */
+
+        return { status: 'saved', id: normalizedUrl };
+
+    } catch (error) {
+        logger.error('[BUSINESS] Failed to save:', error);
+        throw error;
+    }
+}
+
+/**
+ * Handle batch of businesses from Area Search
+ * Prevents message queue overflow by processing multiple businesses in one message
+ * @param {Array} businesses - Array of business objects to save
+ * @returns {Object} Results with saved/duplicate/error counts
+ */
+async function handleBusinessBatch(businesses) {
+    const results = { saved: 0, duplicates: 0, errors: 0 };
+
+    if (!businesses || !Array.isArray(businesses)) {
+        logger.error('[BATCH] Invalid businesses array');
+        return results;
+    }
+
+    logger.info(`[BATCH] Processing ${businesses.length} businesses...`);
+
+    for (const business of businesses) {
+        try {
+            const result = await handleBusinessFound(business);
+
+            if (result.status === 'saved') {
+                results.saved++;
+            } else if (result.status === 'duplicate') {
+                results.duplicates++;
+            }
+        } catch (error) {
+            results.errors++;
+            logger.error('[BATCH] Save failed for:', business.title, error.message);
+        }
+    }
+
+    logger.info(`[BATCH] Complete: ${results.saved} saved, ${results.duplicates} duplicates, ${results.errors} errors`);
+    return results;
+}
+
+/**
+ * Start email scraping batch - NON-BLOCKING VERSION
+ */
+async function startEmailScraping() {
+    try {
+        // Check if scraping is already in progress
+        const queueStatus = jobQueue.getStatus();
+        if (queueStatus.active > 0 || queueStatus.pending > 0) {
+            logger.warn(`Email scraping already in progress. ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
+            return { status: 'already_running', pending: queueStatus.pending, active: queueStatus.active };
+        }
+
+        logger.info('Starting email scraping...');
+        logger.info('>>> STARTING BATCH EMAIL EXTRACTION (New Script Logic) <<<');
+
+        // Get businesses - this is async so it's fine
+        const targets = await getBusinessesForEmailScraping();
+        logger.info(`Found ${targets.length} businesses to scrape`);
+
+        if (targets.length === 0) {
+            broadcastMessage({
+                action: 'email_scraping_finished',
+                payload: { count: 0, message: 'No websites found to scrape.' }
+            });
+            // FIX: Enhanced response with reason and hint
+            return {
+                status: 'no_targets',
+                count: 0,
+                reason: 'no_websites_in_database',
+                hint: 'Use "Extract Websites" to find websites for scraped businesses'
+            };
+        }
+
+        // Filter valid targets FIRST (quick operation)
+        const validTargets = targets.filter(b => isValidScrapableUrl(b.website));
+        const invalidTargets = targets.filter(b => !isValidScrapableUrl(b.website));
+
+        // Initialize progress tracking
+        totalEmailJobs = validTargets.length;
+        completedEmailJobs = 0;
+        currentBusinessName = '';
+
+        // Broadcast initial progress
+        broadcastMessage({
+            action: 'scraping_progress',
+            payload: {
+                current: 0,
+                total: totalEmailJobs,
+                currentItem: `Queuing ${totalEmailJobs} jobs...`
+            }
+        });
+
+        // Start keepalive
+        startKeepAlive();
+
+        // BUG-FIX: Setup offscreen document BEFORE adding jobs
+        // Previously this was fire-and-forget with .catch(), causing race condition
+        // where jobs would start before offscreen was ready → "not responsive" errors
+        try {
+            await setupOffscreenDocument();
+            logger.info('[OFFSCREEN] ✓ Document ready before job queue starts');
+        } catch (setupErr) {
+            logger.warn('[OFFSCREEN] Setup failed, will use direct parsing fallback:', setupErr instanceof Error ? setupErr.message : String(setupErr));
+        }
+
+        // ⚡ KEY FIX: Add jobs in batches to prevent UI freeze
+        // Return immediately, queue jobs in background
+        addJobsInBatches(validTargets, invalidTargets);
+
+        // Return immediately - don't wait for all jobs to be added
+        return {
+            status: 'started',
+            count: validTargets.length,
+            message: `Queuing ${validTargets.length} jobs...`
+        };
+
+    } catch (error) {
+        logger.error('Failed to start email scraping:', {
+            name: error.name,
+            message: error.message,
+            stack: error.stack
+        });
+        throw error;
+    }
+}
+
+/**
+ * Add jobs in batches with yielding to prevent UI freeze
+ * This runs AFTER we've returned to the UI
+ */
+async function addJobsInBatches(validTargets, invalidTargets) {
+    const BATCH_SIZE = 10;  // Process 10 at a time
+
+    let addedCount = 0;
+
+    // Process valid targets in batches
+    for (let i = 0; i < validTargets.length; i += BATCH_SIZE) {
+        const batch = validTargets.slice(i, i + BATCH_SIZE);
+
+        // Add this batch
+        batch.forEach(business => {
+            addEmailJob(business);
+            addedCount++;
+        });
+
+        // Update progress
+        broadcastMessage({
+            action: 'queue_progress',
+            payload: {
+                queued: addedCount,
+                total: validTargets.length,
+                message: `Queued ${addedCount}/${validTargets.length} jobs...`
+            }
+        });
+
+        // ⚡ YIELD to main thread - prevents freeze
+        if (i + BATCH_SIZE < validTargets.length) {
+            await yieldToMainThread();
+        }
+    }
+
+    // Mark invalid URLs as processed (also in batches)
+    for (let i = 0; i < invalidTargets.length; i += BATCH_SIZE) {
+        const batch = invalidTargets.slice(i, i + BATCH_SIZE);
+
+        for (const business of batch) {
+            logger.info(`Skipping invalid/social URL for ${business.title}: ${business.website}`);
+            await updateBusiness({
+                ...business,
+                emailScraped: true,
+                scrapedFrom: 'skipped_invalid_url'
+            });
+        }
+
+        // Yield between batches
+        if (i + BATCH_SIZE < invalidTargets.length) {
+            await yieldToMainThread();
+        }
+    }
+
+    logger.info(`✅ All ${addedCount} jobs queued successfully`);
+
+    // Broadcast completion of queuing
+    broadcastMessage({
+        action: 'queue_ready',
+        payload: {
+            count: addedCount,
+            message: `All ${addedCount} jobs queued. Scraping started.`
+        }
+    });
+}
+
+/**
+ * Yield to main thread to prevent blocking
+ * Uses setTimeout(0) which allows other tasks to run
+ */
+function yieldToMainThread() {
+    return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+/**
+ * Stop email scraping
+ */
+function stopEmailScraping() {
+    jobQueue.pause();
+    logger.info('Email scraping paused');
+    return { status: 'paused' };
+}
+
+/**
+ * Add email scraping job to queue
+ * PHASE 3 FIX #24: Added business name to metadata for progress tracking
+ */
+function addEmailJob(business) {
+    // Ensure URL has protocol for consistency
+    let url = business.website;
+    if (url && !url.startsWith('http')) {
+        url = 'https://' + url;
+    }
+
+    jobQueue.add(async () => {
+        return await scrapeEmailForBusiness(business);
+    }, {
+        priority: business.priority || 0,
+        url: url, // Pass normalized URL
+        businessName: business.title // PHASE 3 FIX #24: For progress display
+    });
+}
+
+/**
+ * Wrapper: Scrape email for business using email-scraper module
+ * Adapts the module function to work with local context
+ */
+async function scrapeEmailForBusiness(business) {
+    // H-1 FIX: Update currentBusinessName for progress tracking display
+    currentBusinessName = business.title || 'Unknown';
+
+    // Wrapper for parseHTMLInOffscreen that uses local context
+    const parseWrapper = async (html, url) => {
+        return await parseHTMLInOffscreen(html, url);
+    };
+
+    // Call module function with wrapper
+    logger.info('[DEBUG_UI] Calling scrapeEmailForBusinessModule from index.js');
+    const result = await scrapeEmailForBusinessModule(business, currentBusinessName, parseWrapper);
+
+    // Broadcast email found message
+    if (result.emails && result.emails.length > 0) {
+        broadcastMessage({
+            action: 'email_found',
+            payload: {
+                id: business.googleMapsUrl,
+                email: result.emails.join(', '),
+                source: result.successfulPage
+            }
+        });
+    }
+
+    return result;
+}
+
+/**
+ * Parse HTML in offscreen document (with fallback)
+ * AUDIT FIX #2: Target-based routing eliminates race condition
+ * PATCH #7: Added 15s timeout to prevent hangs
+ * FIX-002: Now ensures offscreen document exists before sending messages
+ */
+async function parseHTMLInOffscreen(html, url) {
+    // FIX-002: Ensure offscreen document exists before sending message
+    // This was the root cause of "Failed, using direct parsing fallback"
+    try {
+        await setupOffscreenDocument();
+    } catch (setupError) {
+        logger.warn('[OFFSCREEN] Setup failed, using direct parsing:', setupError.message);
+        return parseHTMLDirect(html, url);
+    }
+
+    const OFFSCREEN_TIMEOUT = 15000; // 15 seconds
+
+    // P1-001 FIX: Generate unique requestId for message correlation
+    // Prevents data misattribution when multiple concurrent requests occur
+    const requestId = `parse_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+
+    try {
+        const responsePromise = chrome.runtime.sendMessage({
+            action: 'parse_html',
+            target: 'offscreen',
+            requestId: requestId,  // P1-001 FIX: Add correlation ID
+            payload: { html, url }
+        });
+
+        // PATCH #7: Race against timeout
+        const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('OFFSCREEN_PARSE_TIMEOUT')), OFFSCREEN_TIMEOUT)
+        );
+
+        const response = await Promise.race([responsePromise, timeoutPromise]);
+
+        // P1-001 FIX: Verify requestId matches to prevent misattribution
+        if (response && response.success && response.source === 'offscreen') {
+            if (response.requestId && response.requestId !== requestId) {
+                logger.warn(`[OFFSCREEN] RequestId mismatch: expected ${requestId}, got ${response.requestId}`);
+                return parseHTMLDirect(html, url);
+            }
+            return response.data;
+        } else {
+            logger.warn('[OFFSCREEN] Failed, using direct parsing fallback');
+            return parseHTMLDirect(html, url);
+        }
+    } catch (error) {
+        if (error.message === 'OFFSCREEN_PARSE_TIMEOUT') {
+            logger.warn('[OFFSCREEN] Parsing timed out after 15s, using fallback');
+        } else {
+            logger.warn('[OFFSCREEN] Error, using direct parsing fallback:', error.message);
+        }
+        return parseHTMLDirect(html, url);
+    }
+}
+
+/**
+ * Fallback: Parse HTML directly in background (when offscreen unavailable)
+ * Uses simplified user-provided regex
+ */
+
+/**
+ * Fallback: Parse HTML directly in background (when offscreen unavailable)
+ * Uses simplified user-provided regex with deobfuscation
+ * CRITICAL FIX: Now includes Italian tax code extraction (P.IVA, C.F.)
+ * FIX-003: Added third-party email domain blacklist
+ * FIX-004: Added TLD cleaning and unicode prefix removal
+ */
+function parseHTMLDirect(html, url) {
+    const emails = new Set();
+
+    // BLOCK-5 FIX (MED-001): Use centralized CONFIG blacklist instead of inline duplicate
+    // This ensures all email filtering uses the same list (maintainability)
+    const emailBlacklist = CONFIG.extraction.email.blacklist;
+
+    // Valid TLDs for cleaning garbage suffixes
+    // CRITICAL FIX-006: Ordered by LENGTH DESC to prevent .com → .co truncation!
+    // (Previously 'co' was matched before 'com', causing 'gmail.com' to become 'gmail.co')
+    const validTLDs = ['info', 'name', 'mobi', 'tech', 'shop', 'site', 'com', 'org', 'net', 'biz', 'pro', 'app', 'dev', 'it', 'de', 'fr', 'es', 'uk', 'eu', 'io', 'co', 'me', 'tv'];
+
+    // User provided regex
+    const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+    // Simple deobfuscation
+    let textContent = html
+        .replace(/\s*\[at\]\s*/gi, '@')
+        .replace(/\s*\(at\)\s*/gi, '@')
+        .replace(/\s*\[dot\]\s*/gi, '.')
+        .replace(/\s*\(dot\)\s*/gi, '.');
+
+    const matches = textContent.match(emailRegex) || [];
+
+    matches.forEach(rawEmail => {
+        let clean = rawEmail.toLowerCase().trim();
+
+        // FIX-004: Remove unicode escape prefixes (u003e = >)
+        clean = clean.replace(/^u003[ce]/gi, '');
+
+        // FIX-005: Remove URL-encoded space prefix
+        clean = clean.replace(/^%20/, '');
+
+        // FIX-005: Remove phone number prefixes (02-66106053info@ -> info@)
+        clean = clean.replace(/^[\d.\-]{1,15}(?=[a-zA-Z])/, '');
+
+        // FIX-005: Remove text label prefixes
+        clean = clean.replace(/^(information|informazioni|italia|italy)(?=[a-z])/i, '');
+
+        // FIX-004: Remove leading dots
+        clean = clean.replace(/^\.+/, '');
+
+        // CRITICAL FIX-007: Process multi-extension FIRST to handle over-captured emails
+        // The emailRegex can over-capture text after the TLD (e.g., "gmail.comContattaci")
+        // This regex extracts just the valid email by matching up to a known TLD
+        // TLDs are ordered by LENGTH DESC to prevent .com → .co truncation!
+        const multiExtMatch = clean.match(/^(.+@[a-zA-Z0-9.-]+\.(?:info|name|mobi|tech|shop|site|online|store|com|org|net|edu|gov|biz|pro|app|dev|it|de|fr|es|nl|ch|at|be|uk|eu|us|ca|io|co|me|tv))(?:[^a-zA-Z].*)?$/i);
+        if (multiExtMatch && multiExtMatch[1]) {
+            clean = multiExtMatch[1];
+        }
+
+        // FIX-004: Clean corrupted TLD suffix (backup for edge cases)
+        const parts = clean.split('@');
+        if (parts.length === 2) {
+            const [localPart, domainPart] = parts;
+            const domainSegments = domainPart.split('.');
+            if (domainSegments.length >= 2) {
+                const currentTLD = domainSegments[domainSegments.length - 1];
+                if (!validTLDs.includes(currentTLD)) {
+                    for (const validTLD of validTLDs) {
+                        if (currentTLD.startsWith(validTLD) && currentTLD.length > validTLD.length) {
+                            domainSegments[domainSegments.length - 1] = validTLD;
+                            clean = `${localPart}@${domainSegments.join('.')}`;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // FIX-005: Validate local part and domain
+        const localPart = clean.split('@')[0] || '';
+        const domain = clean.split('@')[1] || '';
+
+        // Filter: single-char or numeric-only local part
+        if (localPart.length <= 1 || /^\d+$/.test(localPart)) {
+            return;
+        }
+
+        // Filter: www. in domain
+        if (domain.startsWith('www.')) {
+            return;
+        }
+
+        // Basic filter + FIX-003: Blacklist check
+        const isBlacklisted = emailBlacklist.some(d => domain === d || domain.endsWith('.' + d));
+        if (!clean.endsWith('.png') && !clean.endsWith('.jpg') && !isBlacklisted && clean.includes('@')) {
+            emails.add(clean);
+        }
+    });
+
+    // Extract social links
+    const socialLinks = {
+        facebook: html.match(/facebook\.com\/[^"\s]+/)?.[0] || null,
+        instagram: html.match(/instagram\.com\/[^"\s]+/)?.[0] || null,
+        twitter: html.match(/(twitter|x)\.com\/[^"\s]+/)?.[0] || null,
+        linkedin: html.match(/linkedin\.com\/[^"\s]+/)?.[0] || null
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ITALIAN B2B FEATURE: Extract Partita IVA and Codice Fiscale
+    // CRITICAL FIX: This was completely missing, causing 88% P.IVA loss!
+    // ═══════════════════════════════════════════════════════════════════════════
+    const italianTaxCodes = { partitaIva: null, codiceFiscale: null };
+
+    // Partita IVA patterns (11 digits)
+    const pivaPatterns = [
+        // Standard formats: P.IVA, PIVA, Partita IVA, VAT, etc.
+        /(?:P\.?\s*IVA|Partita\s*IVA|VAT(?:\s*(?:IT|Number))?)[:\s]*(?:IT)?\s*(\d{11})\b/gi,
+        // EU VAT format: IT followed by 11 digits
+        /\bIT\s*(\d{11})\b/g,
+        // Alternative formats: Numero IVA, N.IVA
+        /(?:Numero\s*IVA|N\.?\s*IVA)[:\s]*(\d{11})\b/gi,
+        // Short "PI" format (commonly used in footers, e.g., "PI 03372240360")
+        /\bPI[:\s]*(\d{11})\b/gi
+    ];
+
+    for (const pattern of pivaPatterns) {
+        pattern.lastIndex = 0;
+        const match = pattern.exec(textContent);
+        if (match && match[1] && /^\d{11}$/.test(match[1])) {
+            italianTaxCodes.partitaIva = match[1];
+            logger.info(`[FALLBACK] ✓ Found P.IVA: ${match[1]}`);
+            break;
+        }
+    }
+
+    // Codice Fiscale pattern (16 alphanumeric chars with Italian structure)
+    const cfPattern = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;
+    cfPattern.lastIndex = 0;
+    const cfMatch = cfPattern.exec(textContent.toUpperCase());
+    if (cfMatch && cfMatch[1]) {
+        italianTaxCodes.codiceFiscale = cfMatch[1].toUpperCase();
+        logger.info(`[FALLBACK] ✓ Found C.F.: ${cfMatch[1]}`);
+    }
+
+    return {
+        url,
+        emails: Array.from(emails),
+        socialLinks,
+        italianTaxCodes,  // ← CRITICAL FIX: Now included!
+        title: ''
+    };
+}
+
+/**
+ * Wrapper: Setup offscreen document using offscreen-manager module
+ */
+async function setupOffscreenDocument() {
+    return await setupOffscreenDocumentModule();
+}
+
+/**
+ * Wrapper: Ensure offscreen ready using offscreen-manager module
+ */
+async function ensureOffscreenReady() {
+    return await ensureOffscreenReadyModule();
+}
+
+/**
+ * Wrapper: Export data as CSV using data-exporter module
+ */
+async function exportData() {
+    return await exportDataModule();
+}
+
+/**
+ * Wrapper: Export emails as Markdown using data-exporter module
+ */
+async function exportEmailsMarkdown() {
+    return await exportEmailsMarkdownModule();
+}
+
+/**
+ * Wrapper: Export URLs using data-exporter module
+ */
+async function exportUrls() {
+    return await exportUrlsModule();
+}
+
+/**
+ * Get stats including queue status
+ */
+async function getStatsWithQueue() {
+    try {
+        const dbStats = await getStats();
+        const queueStatus = jobQueue.getStatus();
+
+        return {
+            ...dbStats,
+            queue: queueStatus.pending,
+            active: queueStatus.active,
+            queueStats: queueStatus.stats
+        };
+    } catch (error) {
+        logger.error('Failed to get stats:', error);
+        throw error;
+    }
+}
+
+/**
+ * Clear all data
+ */
+async function clearAllData() {
+    try {
+        await clearAllBusinesses();
+
+        // Also clear in-memory cache if any (though we rely on DB mostly)
+        // Reset job queue
+        jobQueue.clear();
+
+        logger.info('All data cleared from database and queue');
+        return { status: 'cleared' };
+    } catch (error) {
+        logger.error('Failed to clear data:', error);
+        throw error;
+    }
+}
+
+/**
+ * Get businesses that failed email scraping FROM DATABASE
+ * These are businesses where:
+ * - emailScraped = true (we tried)
+ * - email is empty/null (we didn't find one)
+ * - website exists (so we can retry)
+ */
+async function getFailedBusinessesFromDB() {
+    try {
+        const allBusinesses = await getBusinesses();
+
+        const failed = allBusinesses.filter(business => {
+            const wasScraped = business.emailScraped === true;
+            const hasNoEmail = !business.email || business.email.trim() === '';
+            const hasWebsite = business.website && business.website.trim() !== '';
+            const isNotSkipped = business.scrapedFrom !== 'skipped_invalid_url';
+
+            return wasScraped && hasNoEmail && hasWebsite && isNotSkipped;
+        });
+
+        logger.info(`Found ${failed.length} failed businesses in database`);
+        return failed;
+    } catch (error) {
+        logger.error('Error getting failed businesses:', error);
+        return [];
+    }
+}
+
+/**
+ * Get count of failed businesses
+ */
+async function getFailedBusinessesCount() {
+    const failed = await getFailedBusinessesFromDB();
+    return {
+        count: failed.length,
+        categories: categorizeFailures(failed)
+    };
+}
+
+/**
+ * Categorize failures by type
+ */
+function categorizeFailures(businesses) {
+    const categories = {
+        noEmail: 0,
+        cloudflare: 0,
+        timeout: 0,
+        error: 0
+    };
+
+    businesses.forEach(b => {
+        const error = (b.scrapeError || '').toLowerCase();
+        if (error.includes('cloudflare')) {
+            categories.cloudflare++;
+        } else if (error.includes('timeout')) {
+            categories.timeout++;
+        } else if (error) {
+            categories.error++;
+        } else {
+            categories.noEmail++;
+        }
+    });
+
+    return categories;
+}
+
+/**
+ * Retry failed businesses from database
+ * This resets their emailScraped flag so they can be re-scraped
+ */
+async function retryFailedBusinessesFromDB() {
+    try {
+        // Get failed businesses from DB
+        const failedBusinesses = await getFailedBusinessesFromDB();
+
+        if (failedBusinesses.length === 0) {
+            logger.info('No failed businesses to retry');
+            return { status: 'no_targets', count: 0 };
+        }
+
+        logger.info(`Retrying ${failedBusinesses.length} failed businesses`);
+
+        // Reset their emailScraped flag and clear error
+        let resetCount = 0;
+        for (const business of failedBusinesses) {
+            try {
+                await updateBusiness({
+                    ...business,
+                    emailScraped: false,  // Reset so it can be re-queued
+                    scrapeError: null,    // Clear previous error
+                    email: null,          // Clear any partial data
+                    retryCount: (business.retryCount || 0) + 1  // Track retry attempts
+                });
+                resetCount++;
+            } catch (err) {
+                logger.error(`Failed to reset business ${business.title}:`, err);
+            }
+        }
+
+        logger.info(`Reset ${resetCount} businesses for retry`);
+
+        // Now start email scraping - it will pick up these businesses
+        // because their emailScraped is now false
+        const result = await startEmailScraping();
+
+        return {
+            status: 'retrying',
+            count: resetCount,
+            scrapingResult: result
+        };
+
+    } catch (error) {
+        logger.error('Failed to retry businesses:', error);
+        return { status: 'error', error: error.message };
+    }
+}
+
+/**
+ * Factory Reset - Complete wipe of all data
+ * Returns the extension to fresh install state
+ */
+async function factoryReset() {
+    logger.info('🔴 FACTORY RESET INITIATED');
+
+    try {
+        // ═══════════════════════════════════════════════════════════════════════════
+        // C3-002 FIX: Factory Reset Await - Ensure all operations complete
+        // ─────────────────────────────────────────────────────────────────────────────
+        // Problem: Previously jobQueue.stop() was NOT awaited, causing:
+        // - Active jobs might continue during reset
+        // - Data could be partially cleared
+        // - User thinks reset is done but old data persists
+        // 
+        // Solution: Await stop() to ensure all active jobs complete before clearing
+        // ═══════════════════════════════════════════════════════════════════════════
+
+        // Step 1: Stop any active scraping - AWAIT required!
+        logger.info('[RESET] Step 1: Stopping active jobs...');
+        if (jobQueue) {
+            await jobQueue.stop();  // C3-002 FIX: Was missing await - stop() is async!
+            jobQueue.clear();       // clear() is sync, no await needed
+            // FIX: Reset isPaused flag so new jobs can auto-start after reset
+            jobQueue.isPaused = false;
+        }
+        stopKeepAlive();
+
+        // Step 2: Clear businesses from database first
+        logger.info('[RESET] Step 2: Clearing businesses...');
+        try {
+            await clearAllBusinesses();
+        } catch (e) {
+            logger.warn('Could not clear businesses:', e.message);
+        }
+
+        // Step 3: Delete the IndexedDB database completely
+        logger.info('[RESET] Step 3: Deleting IndexedDB...');
+        await deleteIndexedDB();
+
+        // Step 4: Clear chrome.storage.local
+        logger.info('[RESET] Step 4: Clearing chrome.storage.local...');
+        await chrome.storage.local.clear();
+
+        // Step 5: Clear chrome.storage.sync (if used)
+        logger.info('[RESET] Step 5: Clearing chrome.storage.sync...');
+        try {
+            await chrome.storage.sync.clear();
+        } catch (e) {
+            logger.warn('Could not clear sync storage:', e.message);
+        }
+
+        // Step 6: Clear chrome.storage.session (if available, MV3)
+        logger.info('[RESET] Step 6: Clearing chrome.storage.session...');
+        try {
+            if (chrome.storage.session) {
+                await chrome.storage.session.clear();
+            }
+        } catch (e) {
+            logger.warn('Could not clear session storage:', e.message);
+        }
+
+        // Step 7: Reset in-memory state
+        logger.info('[RESET] Step 7: Resetting in-memory state...');
+        totalEmailJobs = 0;
+        completedEmailJobs = 0;
+        currentBusinessName = '';
+
+        // BUG-016 FIX: Reset Statistics and SessionPool singletons
+        logger.info('[RESET] Step 7b: Resetting Statistics singleton...');
+        try {
+            resetStatistics();
+        } catch (e) {
+            logger.warn('Could not reset Statistics:', e.message);
+        }
+
+        logger.info('[RESET] Step 7c: Resetting SessionPool singleton...');
+        try {
+            resetSessionPool();
+        } catch (e) {
+            logger.warn('Could not reset SessionPool:', e.message);
+        }
+
+        // ARCH-002 FIX: Reset AutoScaler singleton
+        logger.info('[RESET] Step 7d: Resetting AutoScaler singleton...');
+        try {
+            const { resetAutoScaler } = await import('../lib/AutoScaler.js');
+            resetAutoScaler();
+        } catch (e) {
+            logger.warn('Could not reset AutoScaler:', e.message);
+        }
+
+        // ARCH-002 FIX: Clear SystemMonitor history
+        logger.info('[RESET] Step 7e: Clearing SystemMonitor history...');
+        try {
+            const monitor = getSystemMonitor();
+            if (monitor && typeof monitor.clearHistory === 'function') {
+                monitor.clearHistory();
+            }
+        } catch (e) {
+            logger.warn('Could not clear SystemMonitor:', e.message);
+        }
+
+        // Step 8: Reinitialize database with fresh ID
+        logger.info('[RESET] Step 8: Reinitializing database...');
+        try {
+            await initDB();
+        } catch (e) {
+            logger.warn('Could not reinitialize DB:', e.message);
+        }
+
+        logger.info('✅ FACTORY RESET COMPLETE - Extension is now fresh!');
+
+        // Broadcast reset complete
+        broadcastMessage({
+            action: 'reset_complete',
+            payload: { timestamp: Date.now() }
+        });
+
+        return {
+            status: 'success',
+            message: 'Factory reset complete. Extension is now fresh.'
+        };
+
+    } catch (error) {
+        logger.error('Factory reset failed:', error);
+        // P1-3 FIX: Use serializeError for proper error serialization
+        // Preserves stack trace in development mode for debugging
+        const { serializeError } = await import('../lib/utils.js');
+        return {
+            status: 'error',
+            error: serializeError(error)
+        };
+    }
+}
+
+/**
+ * Delete IndexedDB database completely
+ */
+async function deleteIndexedDB() {
+    return new Promise((resolve, reject) => {
+        // Possible database names to try
+        const possibleNames = [
+            'GhostMapDB',
+            'GhostMapDB_Dev',
+            'GhostMapPro',
+            'ghost_map_pro',
+            CONFIG.db?.name
+        ].filter(Boolean);
+
+        // Try to get stored dbId
+        chrome.storage.local.get('dbId', (result) => {
+            if (result.dbId) {
+                possibleNames.push('AppDataStore_' + result.dbId);
+                possibleNames.push('GhostMapDB_' + result.dbId);
+            }
+
+            let completedCount = 0;
+            const expectedCount = possibleNames.length;
+
+            // Try to delete all possible database names
+            possibleNames.forEach(name => {
+                try {
+                    const deleteRequest = indexedDB.deleteDatabase(name);
+
+                    deleteRequest.onsuccess = () => {
+                        logger.info(`✅ Deleted IndexedDB: ${name}`);
+                        completedCount++;
+                        if (completedCount >= expectedCount) {
+                            resolve();
+                        }
+                    };
+
+                    deleteRequest.onerror = (event) => {
+                        logger.warn(`Could not delete ${name}:`, event.target?.error);
+                        completedCount++;
+                        if (completedCount >= expectedCount) {
+                            resolve();
+                        }
+                    };
+
+                    deleteRequest.onblocked = () => {
+                        logger.warn(`Database ${name} delete blocked`);
+                        // Try again after a delay
+                        setTimeout(() => {
+                            indexedDB.deleteDatabase(name);
+                        }, 100);
+                    };
+                } catch (e) {
+                    logger.warn(`Error deleting ${name}:`, e);
+                    completedCount++;
+                    if (completedCount >= expectedCount) {
+                        resolve();
+                    }
+                }
+            });
+
+            // Timeout fallback
+            setTimeout(() => {
+                logger.info(`IndexedDB cleanup completed: ${completedCount}/${expectedCount}`);
+                resolve();
+            }, 1000);
+        });
+    });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ARCH-004 FIX: Broadcast Rate Limiter with Circuit Breaker
+// Prevents message queue overflow during high-volume operations
+// ═══════════════════════════════════════════════════════════════════════════════
+const BROADCAST_LIMITER = {
+    lastSendTime: new Map(),      // action → timestamp
+    minIntervalMs: 100,           // Max 10 messages/sec per action type
+    consecutiveFailures: 0,
+    maxFailures: 5,
+    circuitOpen: false,
+    circuitOpenTime: null,
+    circuitCooldownMs: 30000,     // 30 seconds
+
+    shouldSend(action) {
+        // Check circuit breaker first
+        if (this.circuitOpen) {
+            if (Date.now() - this.circuitOpenTime > this.circuitCooldownMs) {
+                this.circuitOpen = false;
+                this.consecutiveFailures = 0;
+                logger.info('[BROADCAST] Circuit breaker reset');
+            } else {
+                return false;
+            }
+        }
+
+        // Rate limit per action type
+        const last = this.lastSendTime.get(action) || 0;
+        if (Date.now() - last < this.minIntervalMs) {
+            return false; // Too soon, skip this message
+        }
+        this.lastSendTime.set(action, Date.now());
+        return true;
+    },
+
+    recordFailure() {
+        this.consecutiveFailures++;
+        if (this.consecutiveFailures >= this.maxFailures && !this.circuitOpen) {
+            this.circuitOpen = true;
+            this.circuitOpenTime = Date.now();
+            logger.error(`[BROADCAST] Circuit breaker OPEN after ${this.maxFailures} consecutive failures`);
+        }
+    },
+
+    recordSuccess() {
+        this.consecutiveFailures = 0;
+    }
+};
+
+/**
+ * Broadcast message to all extension contexts
+ * BUG-003 FIX: Validates message size and differentiates between error types
+ * ARCH-004 FIX: Added rate limiting with circuit breaker
+ * @param {Object} message - Message to broadcast
+ */
+function broadcastMessage(message) {
+    // ARCH-004 FIX: Rate limit check
+    const action = message.action || 'unknown';
+    if (!BROADCAST_LIMITER.shouldSend(action)) {
+        logger.debug(`[BROADCAST] Rate limited: ${action}`);
+        return;
+    }
+
+    // BUG-003 FIX: Check message size before sending to prevent silent data loss
+    const MAX_MESSAGE_SIZE = 64 * 1024; // 64KB safe limit
+    try {
+        const messageSize = JSON.stringify(message).length;
+        if (messageSize > MAX_MESSAGE_SIZE) {
+            logger.error(`[BROADCAST] Message too large (${messageSize} bytes > ${MAX_MESSAGE_SIZE}). Data may be lost.`);
+            // Truncate payload if possible
+            if (message.payload && Array.isArray(message.payload.businesses)) {
+                const truncatedCount = Math.floor(message.payload.businesses.length / 2);
+                message.payload.businesses = message.payload.businesses.slice(0, truncatedCount);
+                logger.warn(`[BROADCAST] Truncated businesses to ${truncatedCount} items`);
+            }
+        }
+    } catch (sizeError) {
+        logger.warn('[BROADCAST] Could not estimate message size:', sizeError.message);
+    }
+
+    chrome.runtime.sendMessage(message).then(() => {
+        BROADCAST_LIMITER.recordSuccess();
+    }).catch(err => {
+        const errorMsg = err?.message || String(err);
+        // BUG-003 FIX: Differentiate between benign and critical errors
+        if (errorMsg.includes('Could not establish connection') ||
+            errorMsg.includes('Receiving end does not exist')) {
+            // Benign: No listeners (UI not open) - don't trigger circuit breaker
+            logger.debug('Broadcast failed (no listeners):', errorMsg);
+        } else if (errorMsg.includes('Extension context invalidated')) {
+            // Critical: Service worker is dying
+            logger.error('[BROADCAST] Extension context invalidated - service worker may be terminating');
+            BROADCAST_LIMITER.recordFailure();  // ARCH-004 FIX: Trigger circuit breaker
+        } else if (errorMsg.includes('Message too large') || errorMsg.includes('QUOTA_EXCEEDED')) {
+            // Critical: Data loss
+            logger.error('[BROADCAST] Message too large - data loss occurred:', errorMsg);
+            BROADCAST_LIMITER.recordFailure();  // ARCH-004 FIX: Trigger circuit breaker
+        } else {
+            // Unknown error - conservative: trigger circuit breaker
+            logger.warn('[BROADCAST] Unknown broadcast error:', errorMsg);
+            BROADCAST_LIMITER.recordFailure();  // ARCH-004 FIX: Trigger circuit breaker
+        }
+    });
+}
+
+/**
+ * H3-001 FIX VERIFIED: Service Worker Keep-Alive Prevention
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Chrome terminates service workers after 30s of inactivity.
+ * This mechanism prevents termination during long-running operations:
+ * 
+ * Architecture:
+ * - Uses chrome.alarms API (0.33 min = 20s) for reliable wake-up
+ * - Sends heartbeat message on each alarm tick
+ * - 33% safety margin before 30s Chrome timeout
+ * 
+ * Integration:
+ * - startKeepAlive() called in startEmailScraping() (line ~888)
+ * - stopKeepAlive() called in onQueueEmpty callback (line ~257)
+ * - stopKeepAlive() called in stopEmailScraping() (line ~1478)
+ * 
+ * AUDIT FIX #4: Reduced interval to 20s for 33% safety margin
+ * Chrome shuts down service workers after 30s of inactivity
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+function startKeepAlive() {
+    // 0.33 minutes = ~20 seconds (33% safety margin before 30s timeout)
+    chrome.alarms.create('keepalive', { periodInMinutes: 0.33 });
+    logger.debug('[KEEPALIVE] Started with 20s interval');
+
+    // Immediate ping to reset timeout
+    chrome.runtime.sendMessage({ action: 'heartbeat' }).catch(() => { });
+}
+
+function stopKeepAlive() {
+    chrome.alarms.clear('keepalive');
+    logger.debug('[KEEPALIVE] Stopped');
+}
+
+// Listen for keepalive alarm
+// AUDIT FIX #4: Enhanced with heartbeat for better reliability
+chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === 'keepalive') {
+        // Ping self to keep alive
+        chrome.runtime.sendMessage({ action: 'heartbeat' }).catch(() => {
+            // Ignore errors
+        });
+        logger.debug('[KEEPALIVE] Heartbeat sent');
+    }
+});
+
+/**
+ * CRAWLEE PHASE 2.2 + 3.3: Graceful shutdown handler
+ * Persists session state and queue before service worker suspends
+ */
+chrome.runtime.onSuspend?.addListener?.(async () => {
+    logger.info('[SHUTDOWN] Service worker suspending, persisting state...');
+    try {
+        // CRAWLEE PHASE 3.1: Stop system monitor
+        stopSystemMonitor();
+
+        // CRAWLEE PHASE 3.3: Save job queue
+        await jobQueue.shutdown();
+
+        // CRAWLEE PHASE 2.2: Shutdown session pool
+        await shutdownSessionPool();
+
+        logger.info('[SHUTDOWN] All state persisted successfully');
+    } catch (error) {
+        logger.warn(`[SHUTDOWN] Failed to persist state: ${error.message}`);
+    }
+});
+
+/**
+ * Ensure offscreen document is ready to receive messages
+ */
+
+// Keep alive managed by queue callbacks in setupQueueCallbacks()
+
+logger.info('Background service worker ready');

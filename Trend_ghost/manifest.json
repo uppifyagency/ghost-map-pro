@@ -1,0 +1,50 @@
+{
+    "manifest_version": 3,
+    "name": "TREND_GHOST",
+    "version": "1.0.0",
+    "description": "Track Google Maps business changes over time. Scrape, snapshot, compare, generate Market Pulse reports.",
+    "permissions": [
+        "storage",
+        "sidePanel",
+        "activeTab",
+        "scripting",
+        "tabs"
+    ],
+    "host_permissions": [
+        "https://www.google.com/maps/*",
+        "https://maps.google.com/*"
+    ],
+    "action": {
+        "default_title": "TREND_GHOST"
+    },
+    "side_panel": {
+        "default_path": "ui/sidepanel.html"
+    },
+    "background": {
+        "service_worker": "background/sw.js",
+        "type": "module"
+    },
+    "content_scripts": [
+        {
+            "matches": [
+                "https://www.google.com/maps/*",
+                "https://maps.google.com/*"
+            ],
+            "js": [
+                "content/loader.js"
+            ],
+            "run_at": "document_idle"
+        }
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "content/*.js",
+                "lib/*.js"
+            ],
+            "matches": [
+                "<all_urls>"
+            ]
+        }
+    ]
+}

@@ -1,0 +1,310 @@
+# Email Scraping Process - Deep Analysis
+
+## High-Level Architecture
+
+```mermaid
+flowchart TB
+    subgraph UI["Frontend (sidepanel.js)"]
+        START[User clicks<br/>"Start Extraction"]
+        PROGRESS[Progress Updates]
+    end
+    
+    subgraph BG["Background (index.js)"]
+        MSG[Message Handler]
+        QUEUE[JobQueue<br/>Rate Limited]
+    end
+    
+    subgraph SCRAPER["email-scraper-v2.js"]
+        MAIN[scrapeEmailForBusiness]
+        SITEMAP[SitemapDiscovery]
+        FETCH[fetchWebsiteHTML]
+        PARSE[parseHTMLInOffscreen]
+    end
+    
+    subgraph FALLBACK["TabScraperFallback.js"]
+        TAB[scrapeWithTab]
+        INJECT[Inject Script]
+    end
+    
+    subgraph EXTRACT["EmailExtractor.js"]
+        REGEX[Email Regex]
+        VALIDATE[Validation]
+        DEOBFUSCATE[Deobfuscation]
+    end
+    
+    START -->|"action: start_email_scraping"| MSG
+    MSG --> QUEUE
+    QUEUE -->|"For each business"| MAIN
+    MAIN --> SITEMAP
+    MAIN --> FETCH
+    FETCH --> PARSE
+    PARSE --> EXTRACT
+    MAIN -->|"If no emails + JS site"| TAB
+    TAB --> INJECT
+    INJECT --> EXTRACT
+    MAIN -->|"Broadcast progress"| PROGRESS
+```
+
+---
+
+## Complete Processing Pipeline
+
+```mermaid
+sequenceDiagram
+    participant UI as UI (sidepanel.js)
+    participant BG as index.js
+    participant JQ as JobQueue
+    participant ES as email-scraper-v2.js
+    participant SD as SitemapDiscovery
+    participant SP as SessionPool
+    participant OF as Offscreen Document
+    participant TAB as TabScraperFallback
+    
+    UI->>+BG: {action: 'start_email_scraping'}
+    BG->>BG: getBusinessesForEmailScraping()
+    BG->>JQ: Add jobs in batches (10 at a time)
+    
+    loop For each business (rate-limited)
+        JQ->>JQ: Wait Gaussian delay (~5s ± jitter)
+        JQ->>+ES: scrapeEmailForBusiness(business)
+        
+        Note over ES: STEP 1: Sitemap Discovery
+        ES->>+SD: discover(homepageUrl)
+        SD->>SD: Try /sitemap.xml, /robots.txt
+        SD-->>-ES: contactPages[] or []
+        
+        Note over ES: STEP 2: Page Prioritization
+        ES->>ES: prioritizePages(homepage, sitemap, guessed)
+        ES->>ES: Order: Homepage → Contact → About → Other
+        
+        Note over ES: STEP 3: Sequential Page Visits
+        loop For each page (max 5)
+            ES->>+SP: getSessionHeaders()
+            SP-->>-ES: {headers, sessionId}
+            ES->>ES: fetch(pageUrl, {headers})
+            alt Fetch Success
+                ES->>+OF: {action: 'parse_html', html}
+                OF->>OF: DOMParser + EmailExtractor
+                OF-->>-ES: {emails[], socialLinks, italianTaxCodes}
+                alt Email Found
+                    ES->>ES: Check isHighConfidenceEmail()
+                    ES-->>ES: Break if high confidence
+                end
+            else Cloudflare/Error
+                ES->>ES: Record circuit failure
+                ES->>ES: Try next page
+            end
+        end
+        
+        Note over ES: STEP 4: Tab Fallback (if no emails)
+        alt No emails & shouldRetryWithTab()
+            ES->>+TAB: scrapeWithTab(business)
+            TAB->>TAB: chrome.tabs.create()
+            TAB->>TAB: chrome.scripting.executeScript()
+            TAB->>TAB: Extract from rendered DOM
+            TAB-->>-ES: {emails[], socialLinks}
+        end
+        
+        ES->>ES: updateBusiness(emails, taxCodes)
+        ES-->>-JQ: {emails, duration}
+        JQ->>BG: onJobComplete callback
+        BG->>UI: broadcast('scraping_progress')
+    end
+    
+    BG-->>-UI: {status: 'finished'}
+```
+
+---
+
+## Component Deep Dive
+
+### 1. JobQueue ([jobQueue.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/jobQueue.js))
+
+The job queue manages **rate limiting** and **retry logic** to prevent detection:
+
+| Feature | Description |
+|---------|-------------|
+| **Gaussian Delays** | Random delays centered around 5s with standard deviation for human-like behavior |
+| **Domain Rate Limiting** | Max 1 request per domain per 2 seconds |
+| **Exponential Backoff** | Failed requests retry with increasing delays: 2s → 4s → 8s → 16s |
+| **Concurrency Control** | Max 5 concurrent jobs (configurable) |
+| **Priority Queue** | Higher priority jobs processed first |
+
+```mermaid
+graph LR
+    subgraph "Queue Processing"
+        A[Job Added] --> B{Queue Full?}
+        B -->|No| C[Wait Gaussian Delay]
+        B -->|Yes| D[Wait in Queue]
+        D --> C
+        C --> E{Domain Available?}
+        E -->|No| F[Wait Domain Cooldown]
+        F --> E
+        E -->|Yes| G[Execute Job]
+        G --> H{Success?}
+        H -->|Yes| I[Job Complete]
+        H -->|No| J{Retries Left?}
+        J -->|Yes| K[Exponential Backoff]
+        K --> C
+        J -->|No| L[Job Failed]
+    end
+```
+
+---
+
+### 2. Main Scraper ([email-scraper-v2.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js))
+
+The core function [scrapeEmailForBusiness()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#883-1339) has 4 main steps:
+
+#### Step 1: Sitemap Discovery
+```javascript
+// Try to find contact pages from sitemap
+sitemapPages = await sitemapDiscovery.discover(homepageUrl);
+// Checks: /sitemap.xml, /robots.txt for sitemap location
+// Filters to keep only contact-related pages
+```
+
+#### Step 2: Smart Page Prioritization
+```mermaid
+graph TD
+    A[All Pages] --> B[Homepage<br/>Priority 0]
+    A --> C[Contact Pages<br/>Priority 1]
+    A --> D[About Pages<br/>Priority 2]
+    A --> E[Other Pages<br/>Priority 3]
+    B --> F[Sorted List<br/>Max 5 pages]
+    C --> F
+    D --> F
+    E --> F
+```
+
+**Contact patterns detected:** `/contact`, `/contatti`, `/kontakt`, `/contacto`, `/info`  
+**About patterns detected:** `/about`, `/chi-siamo`, `/uber-uns`, `/team`
+
+#### Step 3: Sequential Page Visits
+
+For each page (up to 5), the scraper:
+
+1. **Fetches HTML** using [fetch()](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/background/email-scraper-v2.js#635-839) with rotating User-Agents
+2. **Checks for Cloudflare** protection
+3. **Parses HTML** in offscreen document (for DOM access)
+4. **Extracts emails** using regex + validation
+5. **Early exit** if high-confidence email found
+
+#### Step 4: Tab Fallback
+
+If no emails found and error suggests JavaScript rendering needed:
+
+```mermaid
+flowchart LR
+    A{No Emails Found?} -->|Yes| B{shouldRetryWithTab?}
+    B -->|Yes| C[Create Hidden Tab]
+    C --> D[Navigate to URL]
+    D --> E[Wait for Load]
+    E --> F[Inject Extraction Script]
+    F --> G[Extract from Rendered DOM]
+    G --> H[Close Tab]
+    
+    B -->|No| I[Return Empty]
+```
+
+**Triggers for Tab Fallback:**
+- Empty HTML response
+- Cloudflare protection
+- JavaScript framework detected (React/Vue/Angular)
+
+---
+
+### 3. Email Extraction ([EmailExtractor.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/EmailExtractor.js))
+
+The extractor uses multiple strategies:
+
+```mermaid
+graph TB
+    subgraph "Extraction Sources"
+        A[href='mailto:...'] --> E
+        B[Text Content] --> E
+        C[data-email attributes] --> E
+        D[Meta tags] --> E
+    end
+    
+    subgraph "Processing"
+        E[Raw Candidates] --> F[Deobfuscate]
+        F --> G[Regex Match]
+        G --> H[Clean TLD]
+        H --> I[Validate]
+        I --> J[Filter Blacklist]
+    end
+    
+    subgraph "Output"
+        J --> K[Valid Emails]
+    end
+```
+
+**Deobfuscation Patterns:**
+- `info [at] domain [dot] com` → `info@domain.com`
+- `info(at)domain(dot)com` → `info@domain.com`
+- Base64 encoded emails
+- HTML entity encoding
+
+**Blacklisted Domains:** `wixpress.com`, `sentry.io`, `jotform.com`, `example.com`, etc.
+
+---
+
+### 4. Session Management ([SessionPool.js](file:///Users/vladvrinceanu/Desktop/ARKE%20SITO/Scraper%20funzionanti/NUOVA%20UI/ghost_map_pro%20Final%207dic%20JS_PIVA/lib/SessionPool.js))
+
+Manages browser fingerprints to avoid detection:
+
+| Field | Purpose |
+|-------|---------|
+| User-Agent | Rotates between Chrome, Firefox, Safari |
+| Accept-Language | Matches target country (it, de, en) |
+| Headers | Consistent fingerprint per session |
+| Error Score | Tracks failures, retires bad sessions |
+
+---
+
+## Error Handling & Recovery
+
+```mermaid
+stateDiagram-v2
+    [*] --> Healthy
+    
+    Healthy --> Retry: Timeout/Network Error
+    Healthy --> CircuitOpen: 5 Consecutive Failures
+    Healthy --> TabFallback: Empty HTML/JS Site
+    
+    Retry --> Healthy: Success
+    Retry --> CircuitOpen: Max Retries
+    
+    CircuitOpen --> HalfOpen: 5min Cooldown
+    HalfOpen --> Healthy: Test Success
+    HalfOpen --> CircuitOpen: Test Fail
+    
+    TabFallback --> Healthy: Tab Success
+    TabFallback --> Failed: Tab Fail
+    
+    Failed --> [*]
+```
+
+---
+
+## Configuration Summary
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `maxPagesPerSite` | 5 | Maximum pages to visit per business |
+| `maxConcurrent` | 5 | Parallel jobs |
+| `rateLimit` | 12/min | Requests per minute |
+| `timeout` | 8s | Per-request timeout |
+| `maxRetries` | 3 | Retries per failed request |
+| `stopOnFirstSuccess` | false | Continue after first email |
+
+---
+
+## Key Takeaways
+
+1. **Rate-limited** - Human-like Gaussian delays between requests
+2. **Smart prioritization** - Contact pages tried before generic pages  
+3. **Two-tier extraction** - Fast fetch first, Tab fallback for JS sites
+4. **Circuit breaker** - Protects against hammering failing domains
+5. **Session rotation** - Avoids fingerprinting and blocks

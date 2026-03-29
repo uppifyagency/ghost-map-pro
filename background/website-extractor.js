@@ -1,0 +1,411 @@
+/**
+ * =====================================================
+ * WEBSITE EXTRACTOR - Gets websites from GMB detail pages
+ * =====================================================
+ * 
+ * PROBLEM: Hotels don't show website in list view, only in detail panel.
+ * SOLUTION: Visit each GMB URL and extract website from detail page.
+ * 
+ * This module should be integrated into the email scraping flow.
+ */
+
+import { logger } from '../lib/utils.js';
+import { updateBusiness, getBusinessesWithoutWebsite } from '../lib/db.js';
+
+// =====================================================
+// CONFIGURATION
+// =====================================================
+
+const WEBSITE_EXTRACTION_CONFIG = {
+    pageLoadWait: 3000,      // Wait for GMB page to load
+    extractionTimeout: 8000, // Max time to wait for extraction
+    batchSize: 5,            // Process 5 at a time
+    delayBetween: 1000,      // Delay between extractions
+    concurrency: 3           // Parallel tabs (FLAW-008)
+};
+
+// =====================================================
+// STATE MANAGEMENT
+// =====================================================
+
+let websiteExtractionState = {
+    isPaused: false,
+    isRunning: false,
+    shouldStop: false
+};
+
+/**
+ * Pause website extraction
+ */
+export function pauseWebsiteExtraction() {
+    if (websiteExtractionState.isRunning) {
+        websiteExtractionState.isPaused = true;
+        logger.info('[WEBSITE EXTRACTOR] Paused by user');
+        chrome.runtime.sendMessage({
+            action: 'website_extraction_paused'
+        }).catch(() => { });
+        return { status: 'paused' };
+    }
+    return { status: 'not_running' };
+}
+
+/**
+ * Resume website extraction
+ */
+export function resumeWebsiteExtraction() {
+    if (websiteExtractionState.isPaused) {
+        websiteExtractionState.isPaused = false;
+        logger.info('[WEBSITE EXTRACTOR] Resumed by user');
+        chrome.runtime.sendMessage({
+            action: 'website_extraction_resumed'
+        }).catch(() => { });
+        return { status: 'resumed' };
+    }
+    return { status: 'not_paused' };
+}
+
+/**
+ * Stop website extraction completely
+ */
+export function stopWebsiteExtraction() {
+    websiteExtractionState.shouldStop = true;
+    websiteExtractionState.isPaused = false;
+    logger.info('[WEBSITE EXTRACTOR] Stopped by user');
+    return { status: 'stopped' };
+}
+
+/**
+ * Get website extraction status
+ */
+export function getWebsiteExtractionStatus() {
+    return {
+        isRunning: websiteExtractionState.isRunning,
+        isPaused: websiteExtractionState.isPaused
+    };
+}
+
+// =====================================================
+// MAIN FUNCTION: Extract websites for businesses missing them
+// =====================================================
+
+/**
+ * Extract websites from Google Maps for businesses that don't have one
+ * @returns {Promise<{processed: number, found: number, errors: number}>}
+ */
+export async function extractMissingWebsites() {
+    logger.info('[WEBSITE EXTRACTOR] Starting extraction for businesses without websites...');
+
+    const stats = { processed: 0, found: 0, errors: 0 };
+
+    // Reset state
+    websiteExtractionState.isRunning = true;
+    websiteExtractionState.isPaused = false;
+    websiteExtractionState.shouldStop = false;
+
+    try {
+        // Get businesses without website
+        const businesses = await getBusinessesWithoutWebsite();
+
+        if (!businesses || businesses.length === 0) {
+            logger.info('[WEBSITE EXTRACTOR] No businesses without website found');
+            websiteExtractionState.isRunning = false;
+            return stats;
+        }
+
+        logger.info(`[WEBSITE EXTRACTOR] Found ${businesses.length} businesses without website`);
+
+        // Broadcast initial progress
+        chrome.runtime.sendMessage({
+            action: 'website_extraction_progress',
+            payload: {
+                current: 0,
+                total: businesses.length,
+                currentItem: 'Starting extraction...'
+            }
+        }).catch(() => { });
+
+        // Process in parallel using worker pool (FLAW-008)
+        const queue = [...businesses]; // Create queue
+        const total = businesses.length;
+        let completed = 0;
+
+        const worker = async (workerId) => {
+            while (queue.length > 0) {
+                // Check for stop signal
+                if (websiteExtractionState.shouldStop) break;
+
+                // Check for pause - wait until resumed
+                while (websiteExtractionState.isPaused && !websiteExtractionState.shouldStop) {
+                    await sleep(500);
+                }
+
+                if (websiteExtractionState.shouldStop) break;
+
+                const business = queue.shift();
+                if (!business) break;
+
+                try {
+                    completed++;
+                    const index = total - queue.length - 1; // Approx index
+
+                    logger.info(`[WEBSITE EXTRACTOR] Worker ${workerId} processing: ${business.title} (${completed}/${total})`);
+
+                    // Broadcast progress
+                    chrome.runtime.sendMessage({
+                        action: 'website_extraction_progress',
+                        payload: {
+                            current: completed,
+                            total: total,
+                            currentItem: `${business.title} (Worker ${workerId})`
+                        }
+                    }).catch(() => { });
+
+                    const website = await extractWebsiteFromGMB(business.googleMapsUrl);
+
+                    if (website) {
+                        // Update database - pass complete business object
+                        await updateBusiness({ ...business, website });
+                        stats.found++;
+                        logger.info(`[WEBSITE EXTRACTOR] ✓ Found website: ${website}`);
+                    } else {
+                        logger.info(`[WEBSITE EXTRACTOR] ✗ No website found`);
+                    }
+
+                    stats.processed++;
+
+                    // Delay between extractions (per worker)
+                    await sleep(WEBSITE_EXTRACTION_CONFIG.delayBetween);
+
+                } catch (error) {
+                    logger.error(`[WEBSITE EXTRACTOR] Error processing ${business.title}:`, error.message);
+                    stats.errors++;
+                }
+            }
+        };
+
+        // Start workers
+        const workers = [];
+        const concurrency = WEBSITE_EXTRACTION_CONFIG.concurrency || 1;
+        logger.info(`[WEBSITE EXTRACTOR] Starting ${concurrency} concurrent workers`);
+
+        for (let i = 0; i < concurrency; i++) {
+            workers.push(worker(i + 1));
+        }
+
+        await Promise.all(workers);
+
+        // Broadcast completion
+        chrome.runtime.sendMessage({
+            action: 'website_extraction_finished',
+            payload: stats
+        }).catch(() => { });
+
+        logger.info(`[WEBSITE EXTRACTOR] Complete! Processed: ${stats.processed}, Found: ${stats.found}, Errors: ${stats.errors}`);
+        return stats;
+
+    } catch (error) {
+        logger.error('[WEBSITE EXTRACTOR] Fatal error:', error);
+        throw error;
+    } finally {
+        // Always reset running state
+        websiteExtractionState.isRunning = false;
+        websiteExtractionState.isPaused = false;
+        websiteExtractionState.shouldStop = false;
+    }
+}
+
+// =====================================================
+// EXTRACT WEBSITE FROM SINGLE GMB PAGE
+// =====================================================
+
+/**
+ * Extract website from a Google Maps business page
+ * Opens the GMB URL in a tab and extracts the website
+ * @param {string} googleMapsUrl - The Google Maps URL
+ * @returns {Promise<string|null>} - Website URL or null
+ */
+async function extractWebsiteFromGMB(googleMapsUrl) {
+    let tabId = null;
+
+    try {
+        // Create tab
+        const tab = await chrome.tabs.create({
+            url: googleMapsUrl,
+            active: false
+        });
+        tabId = tab.id;
+
+        // Wait for page load
+        await waitForTabLoad(tabId, WEBSITE_EXTRACTION_CONFIG.pageLoadWait);
+
+        // Extract website using script injection
+        const results = await chrome.scripting.executeScript({
+            target: { tabId },
+            func: extractWebsiteFromPage
+        });
+
+        // Close tab
+        await chrome.tabs.remove(tabId).catch(() => { });
+
+        if (results && results[0] && results[0].result) {
+            return results[0].result;
+        }
+
+        return null;
+
+    } catch (error) {
+        // Clean up tab if still open
+        if (tabId) {
+            await chrome.tabs.remove(tabId).catch(() => { });
+        }
+        throw error;
+    }
+}
+
+/**
+ * Function to inject into page to extract website
+ * This runs in the context of the Google Maps page
+ */
+function extractWebsiteFromPage() {
+    // Helper: Check if domain should be excluded
+    // =========================================================================
+    // ⚠️ BLOCK-M3: INLINE CONFIGURATION (Cannot import from CONFIG)
+    // This function is injected into page context via chrome.scripting.executeScript
+    // and cannot access ES6 imports. Keep in sync with CONFIG.extraction.email.blacklist
+    // when adding new excluded domains.
+    // =========================================================================
+    function isExcluded(domain) {
+        const excluded = [
+            'google.', 'goo.gl', 'maps.', 'facebook.', 'instagram.',
+            'twitter.', 'youtube.', 'booking.com', 'tripadvisor.',
+            'expedia.', 'airbnb.', 'yelp.', 'paginegialle.'
+        ];
+        return excluded.some(ex => domain.toLowerCase().includes(ex));
+    }
+
+    // Helper: Check if string looks like a domain
+    function looksLikeDomain(str) {
+        if (!str || str.length < 4 || !str.includes('.')) return false;
+        str = str.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
+        const parts = str.split('.');
+        if (parts.length < 2) return false;
+        const tld = parts[parts.length - 1];
+        return tld.length >= 2 && tld.length <= 6 && /^[a-z]+$/.test(tld);
+    }
+
+    // Strategy 1: Look for website button/link with data-item-id="authority"
+    const authorityLink = document.querySelector('a[data-item-id="authority"]');
+    if (authorityLink && authorityLink.href && !isExcluded(authorityLink.href)) {
+        return authorityLink.href;
+    }
+
+    // Strategy 2: Look for "Sito web" or "Website" button
+    const websiteButtons = document.querySelectorAll('a[aria-label*="sito" i], a[aria-label*="website" i], button[aria-label*="sito" i], button[aria-label*="website" i]');
+    for (const btn of websiteButtons) {
+        if (btn.href && !isExcluded(btn.href)) {
+            return btn.href;
+        }
+        // Check data attributes
+        const dataValue = btn.getAttribute('data-value') || btn.getAttribute('data-url');
+        if (dataValue && !isExcluded(dataValue)) {
+            return dataValue.startsWith('http') ? dataValue : 'https://' + dataValue;
+        }
+    }
+
+    // Strategy 3: Look for direct links in the detail panel
+    const mainPanel = document.querySelector('[role="main"]');
+    if (mainPanel) {
+        const links = mainPanel.querySelectorAll('a[href^="http"]');
+        for (const a of links) {
+            if (a.href && !isExcluded(a.href)) {
+                return a.href;
+            }
+        }
+    }
+
+    // Strategy 4: Look for domain-like text (hotels often show "galzignano.it")
+    const pageText = document.body.innerText || '';
+    const domainPatterns = [
+        /\b([a-z0-9][-a-z0-9]{0,62}\.it)\b/gi,
+        /\b([a-z0-9][-a-z0-9]{0,62}\.com)\b/gi,
+        /\b([a-z0-9][-a-z0-9]{0,62}\.eu)\b/gi,
+        /\b([a-z0-9][-a-z0-9]{0,62}\.net)\b/gi,
+        /\b([a-z0-9][-a-z0-9]{0,62}\.org)\b/gi
+    ];
+
+    for (const pattern of domainPatterns) {
+        const matches = pageText.match(pattern);
+        if (matches) {
+            for (const match of matches) {
+                if (looksLikeDomain(match) && !isExcluded(match)) {
+                    return 'https://' + match.toLowerCase();
+                }
+            }
+        }
+    }
+
+    // Strategy 5: Look for globe icon adjacent elements
+    const infoRows = document.querySelectorAll('[data-item-id]');
+    for (const row of infoRows) {
+        const text = row.textContent || '';
+        for (const pattern of domainPatterns) {
+            const matches = text.match(pattern);
+            if (matches) {
+                for (const match of matches) {
+                    if (looksLikeDomain(match) && !isExcluded(match)) {
+                        return 'https://' + match.toLowerCase();
+                    }
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+// =====================================================
+// HELPER FUNCTIONS
+// =====================================================
+
+/**
+ * Wait for tab to finish loading
+ */
+async function waitForTabLoad(tabId, timeout) {
+    const startTime = Date.now();
+
+    while (Date.now() - startTime < timeout) {
+        try {
+            const tab = await chrome.tabs.get(tabId);
+            if (tab.status === 'complete') {
+                // Extra wait for dynamic content
+                await sleep(1000);
+                return;
+            }
+        } catch (e) {
+            // Tab might have been closed
+            throw new Error('Tab closed during load');
+        }
+        await sleep(200);
+    }
+
+    // Timeout - proceed anyway
+    await sleep(500);
+}
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// =====================================================
+// EXPORT
+// =====================================================
+
+export { extractWebsiteFromGMB, WEBSITE_EXTRACTION_CONFIG };
+export default {
+    extractMissingWebsites,
+    extractWebsiteFromGMB,
+    pauseWebsiteExtraction,
+    resumeWebsiteExtraction,
+    stopWebsiteExtraction,
+    getWebsiteExtractionStatus
+};

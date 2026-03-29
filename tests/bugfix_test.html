@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ghost Map Pro v8.6.0 - Bug Fix Tests</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #e0e0e0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        header p {
+            color: #888;
+            font-size: 14px;
+        }
+
+        .version-badge {
+            display: inline-block;
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: #000;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-top: 10px;
+        }
+
+        #summary {
+            margin-bottom: 20px;
+        }
+
+        .summary-card {
+            padding: 20px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .summary-card.pass {
+            border-color: #38ef7d;
+            background: rgba(56, 239, 125, 0.1);
+        }
+
+        .summary-card.fail {
+            border-color: #ff6b6b;
+            background: rgba(255, 107, 107, 0.1);
+        }
+
+        .summary-card h2 {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #fff;
+        }
+
+        .stats {
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+        }
+
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .stat-item .label {
+            color: #888;
+        }
+
+        .stat-item .value {
+            font-weight: 600;
+            font-size: 20px;
+        }
+
+        .stat-item .value.success {
+            color: #38ef7d;
+        }
+
+        .stat-item .value.error {
+            color: #ff6b6b;
+        }
+
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        button.primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        button.primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #e0e0e0;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button.secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        #results {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .test-case {
+            padding: 15px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .test-case.pass {
+            border-left: 3px solid #38ef7d;
+        }
+
+        .test-case.fail {
+            border-left: 3px solid #ff6b6b;
+            background: rgba(255, 107, 107, 0.05);
+        }
+
+        .test-case .icon {
+            font-size: 16px;
+        }
+
+        .test-case .suite {
+            background: rgba(102, 126, 234, 0.2);
+            color: #667eea;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .test-case .name {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .test-case .error {
+            width: 100%;
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(255, 107, 107, 0.1);
+            border-radius: 6px;
+            color: #ff6b6b;
+            font-size: 13px;
+        }
+
+        .test-case .stack {
+            width: 100%;
+            margin-top: 5px;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 11px;
+            color: #888;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+
+        .loading::after {
+            content: '';
+            animation: dots 1.5s infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+
+        .fix-category {
+            margin: 20px 0 10px;
+            padding: 10px 15px;
+            background: rgba(102, 126, 234, 0.1);
+            border-radius: 8px;
+            border-left: 3px solid #667eea;
+        }
+
+        .fix-category.critical {
+            background: rgba(255, 107, 107, 0.1);
+            border-left-color: #ff6b6b;
+        }
+
+        .fix-category.high {
+            background: rgba(255, 165, 0, 0.1);
+            border-left-color: #ffa500;
+        }
+
+        .fix-category.medium {
+            background: rgba(255, 255, 0, 0.1);
+            border-left-color: #ffd700;
+        }
+
+        .fix-category h3 {
+            font-size: 14px;
+            color: #fff;
+        }
+
+        footer {
+            margin-top: 30px;
+            text-align: center;
+            color: #666;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔧 Ghost Map Pro Bug Fix Tests</h1>
+            <p>Comprehensive unit tests for v8.6.0 critical and high-priority fixes</p>
+            <span class="version-badge">v8.6.0</span>
+        </header>
+
+        <div class="controls">
+            <button class="primary" onclick="runTests()">▶️ Run All Tests</button>
+            <button class="secondary" onclick="location.reload()">🔄 Reset</button>
+        </div>
+
+        <div id="summary">
+            <div class="summary-card">
+                <h2>Test Summary</h2>
+                <div class="stats">
+                    <span class="stat-item"><span class="label">Status:</span> <span class="value">Ready</span></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="fix-category critical">
+            <h3>🔴 CRITICAL FIXES</h3>
+        </div>
+        <p style="color: #888; font-size: 13px; margin-bottom: 10px;">
+            #1 Database Race Condition | #2 Batch Save Transaction | #3 Memory Limits
+        </p>
+
+        <div class="fix-category high">
+            <h3>🟠 HIGH PRIORITY FIXES</h3>
+        </div>
+        <p style="color: #888; font-size: 13px; margin-bottom: 10px;">
+            #4 Job Queue State | #7 CSV Injection Prevention
+        </p>
+
+        <div class="fix-category medium">
+            <h3>🟡 MEDIUM PRIORITY FIXES</h3>
+        </div>
+        <p style="color: #888; font-size: 13px; margin-bottom: 20px;">
+            #8 URL Normalization
+        </p>
+
+        <div id="results">
+            <div class="loading">Click "Run All Tests" to start</div>
+        </div>
+
+        <footer>
+            <p>Ghost Map Pro v8.6.0 | Bug Fix Test Suite | November 2025</p>
+        </footer>
+    </div>
+
+    <script type="module">
+        // Import test utilities and tests
+        import { runTests, tests } from './test-utils.js';
+        
+        // Import all bug fix tests
+        import './bugfix_test.js';
+        
+        // Make runTests globally available
+        window.runTests = async () => {
+            await runTests();
+            // Extract results for automation
+            const summary = document.getElementById('summary').innerText;
+            const results = document.getElementById('results').innerText;
+            const errors = Array.from(document.querySelectorAll('.error')).map(e => e.innerText);
+            
+            const output = { summary, results, errors };
+            const pre = document.createElement('pre');
+            pre.id = 'json-results';
+            pre.style.display = 'none';
+            pre.textContent = JSON.stringify(output, null, 2);
+            document.body.appendChild(pre);
+            console.log('Tests completed', output);
+        };
+        
+        console.log(`Loaded ${tests.length} tests`);
+        
+        // Auto-run tests after a short delay to ensure everything is loaded
+        setTimeout(window.runTests, 1000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,900 @@
+/**
+ * MIT License
+ * Copyright (c) 2025 Ghost Map Pro Team
+ * https://github.com/ghost-map-pro
+ */
+
+/**
+ * Ghost Map Pro - Tab-Based Scraper Fallback
+ * 
+ * CRAWLEE-INSPIRED: JavaScript Rendering Fallback
+ * https://crawlee.dev/js/docs/guides/javascript-rendering
+ * 
+ * This module provides a fallback mechanism for email scraping when
+ * fetch-based requests fail (timeout, Cloudflare, JavaScript-rendered sites).
+ * It uses real Chrome tabs to render pages and extract emails from the DOM.
+ * 
+ * Key Features:
+ * - Timeout protection (30s max per business)
+ * - Page prioritization (homepage → contact → about)
+ * - Detailed logging for viewlog visibility
+ * - Anti-detection with SessionPool fingerprinting
+ * - Graceful tab cleanup on success or failure
+ */
+
+import { CONFIG } from '../lib/config.js';
+import { logger, sleep } from '../lib/utils.js';
+import { getSessionPool } from '../lib/SessionPool.js';
+import { getStatistics } from '../lib/Statistics.js';
+// HIGH-003 FIX: Import circuit breaker from email-scraper-v2
+import emailScraper from './email-scraper-v2.js';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CONFIGURATION
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const TAB_CONFIG = {
+    // Timeouts (milliseconds) - P1-001 FIX: Reduced for better UX
+    PAGE_LOAD_TIMEOUT: 10000,      // Max wait for page to load (reduced from 15s)
+    EXTRACTION_TIMEOUT: 5000,      // Max wait for extraction script
+    TOTAL_TIMEOUT: 30000,          // Max total time per business (reduced from 45s)
+    BATCH_TIMEOUT: 300000,         // 5 min max for entire tab fallback batch
+
+    // Delays (for human-like behavior) - FIX: Increased to reduce CAPTCHA triggers
+    PAGE_SETTLE_DELAY: 2000,       // Wait after page load for JS to execute (increased from 1500)
+    BETWEEN_PAGES_DELAY: 2000,     // Wait between page navigations (increased from 1000)
+
+    // Limits - FIX: Reduced to minimize detection
+    MAX_PAGES_TO_TRY: 4,           // Max pages to visit per business (reduced from 6)
+    MAX_RETRIES_PER_PAGE: 1        // Retries per page on error
+};
+
+// BLOCK-L2 FIX: Page priorities moved to CONFIG for centralized configuration
+// Access via CONFIG.tabFallback.pagePriorities
+const getPagePriorities = () => CONFIG.tabFallback.pagePriorities;
+
+// Errors that qualify for tab-based retry
+// M4 FIX: Expanded to cover more connection failure scenarios
+const RETRY_ELIGIBLE_ERRORS = [
+    'timeout',
+    'timed out',
+    'cloudflare',
+    'cf_protected',
+    'cf-',
+    'http 403',
+    'http 503',
+    'http 429',
+    'failed to fetch',
+    'network error',
+    'net::err',
+    'aborted',
+    // M4 FIX: Added common connection errors
+    'ssl',
+    'certificate',
+    'dns',
+    'enotfound',
+    'connection refused',
+    'econnrefused',
+    'econnreset',
+    'socket hang up',
+    'session retired',  // When session gets blocked
+    // LOG-001 FIX: Empty HTML indicates SPA/JS-rendered site needing tab fallback
+    'empty_html',
+    // FIX-MISSING: Add captcha to eligible retry errors
+    'captcha'
+];
+
+// Get shared singletons
+const sessionPool = getSessionPool();
+const statistics = getStatistics();
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// STATE MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Track active tab operations to prevent leaks
+const activeTabs = new Set();
+
+/**
+ * Check if a tab still exists
+ * @param {number} tabId - Tab ID to check
+ * @returns {Promise<boolean>} True if tab exists
+ */
+async function tabExists(tabId) {
+    try {
+        await chrome.tabs.get(tabId);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * STRANGE-BEHAVIOR-FIX-001: Check if tab is showing an error page
+ * Chrome displays error pages for unreachable sites (DNS failure, SSL error, connection refused)
+ * These pages block script injection with "Frame with ID 0 is showing error page"
+ * @param {number} tabId - Tab ID to check
+ * @returns {Promise<{isError: boolean, reason: string|null}>} Error status and reason
+ */
+async function isErrorPage(tabId) {
+    try {
+        const tab = await chrome.tabs.get(tabId);
+        const url = tab.url || '';
+
+        // Chrome error pages have specific URL patterns
+        if (url.startsWith('chrome-error://')) {
+            // Extract error type from URL if possible
+            // Format: chrome-error://chromewebdata/#<error_code>
+            const errorMatch = url.match(/#(.+)/);
+            return {
+                isError: true,
+                reason: errorMatch ? `CHROME_ERROR_${errorMatch[1]}` : 'CHROME_ERROR'
+            };
+        }
+
+        // Other unreachable page indicators
+        if (url.startsWith('chrome://') && url !== 'chrome://newtab/') {
+            return { isError: true, reason: 'CHROME_INTERNAL_PAGE' };
+        }
+
+        if (url === 'about:blank') {
+            return { isError: true, reason: 'BLANK_PAGE' };
+        }
+
+        // Check for common error indicators in page title
+        const title = (tab.title || '').toLowerCase();
+        const errorTitles = [
+            'this site cannot be reached',
+            'err_connection_refused',
+            'err_name_not_resolved',
+            'err_ssl_protocol_error',
+            'err_cert_',
+            'dns_probe_finished',
+            'net::err_',
+            'connection timed out',
+            'server not found'
+        ];
+
+        for (const errorTitle of errorTitles) {
+            if (title.includes(errorTitle)) {
+                return { isError: true, reason: 'CONNECTION_ERROR' };
+            }
+        }
+
+        return { isError: false, reason: null };
+
+    } catch (error) {
+        // Tab doesn't exist or can't be accessed
+        return { isError: true, reason: 'TAB_ACCESS_ERROR' };
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CORE FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Check if an error qualifies for tab-based retry
+ * @param {Error|string|null} error - The error from fetch-based scraping
+ * @returns {boolean} True if should retry with tab
+ */
+export function shouldRetryWithTab(error) {
+    // HIGH-004 FIX: Only retry on actual fetch/network errors
+    // null/undefined = clean fetch with no emails, don't waste resources on tab
+    if (!error) {
+        logger.debug('[TAB FALLBACK] No error provided - fetch succeeded, skipping tab retry');
+        return false;
+    }
+
+    const errorStr = (typeof error === 'string' ? error : error.message || '').toLowerCase();
+
+    // Check against eligible errors
+    const isEligible = RETRY_ELIGIBLE_ERRORS.some(pattern => errorStr.includes(pattern));
+
+    if (isEligible) {
+        logger.debug(`[TAB FALLBACK] Error eligible for retry: "${errorStr.substring(0, 50)}..."`);
+    }
+
+    return isEligible;
+}
+
+/**
+ * Main entry point: Scrape emails using a Chrome tab
+ * @param {Object} business - Business object with website property
+ * @param {Object} options - Optional configuration overrides
+ * @returns {Promise<{emails: string[], socialLinks: Object, successfulPage: string|null, duration: number}>}
+ */
+export async function scrapeWithTab(business, options = {}) {
+    const startTime = Date.now();
+    const config = { ...TAB_CONFIG, ...options };
+
+    // Validate input
+    if (!business?.website) {
+        logger.warn('[TAB FALLBACK] No website provided, skipping');
+        return { emails: [], socialLinks: {}, successfulPage: null, duration: 0 };
+    }
+
+    // HIGH-003 FIX: Check circuit breaker before opening tab
+    try {
+        const url = new URL(business.website.startsWith('http') ? business.website : 'https://' + business.website);
+        const domain = url.hostname;
+        if (emailScraper.isCircuitOpen(domain)) {
+            logger.warn(`[TAB FALLBACK] ⏭️ Skipping - domain ${domain} is circuit-open`);
+            return {
+                emails: [],
+                socialLinks: {},
+                italianTaxCodes: { partitaIva: null, codiceFiscale: null },
+                successfulPage: null,
+                duration: Date.now() - startTime,
+                skipped: true
+            };
+        }
+    } catch (e) {
+        // URL parse error - proceed with tab attempt
+    }
+
+    // Normalize website URL
+    let baseUrl = business.website;
+    if (!baseUrl.startsWith('http')) {
+        baseUrl = 'https://' + baseUrl;
+    }
+
+    // Log start with visible separator
+    logger.info('');
+    logger.info('┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    logger.info(`┃ [TAB FALLBACK] 🔄 Starting for "${business.title}"`);
+    logger.info('┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    logger.info(`┃ [URL] ${baseUrl}`);
+    logger.info(`┃ [REASON] Fetch-based scraping failed`);
+    logger.info('┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    logger.info('');
+
+    let tab = null;
+    const foundEmails = new Set();
+    let socialLinks = {};
+    let italianTaxCodes = { partitaIva: null, codiceFiscale: null };  // ITALIAN B2B FEATURE
+    let successfulPage = null;
+
+    try {
+        // Create timeout promise for total operation
+        const timeoutPromise = new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('TAB_TOTAL_TIMEOUT')), config.TOTAL_TIMEOUT);
+        });
+
+        // Main scraping logic wrapped in race with timeout
+        const scrapePromise = (async () => {
+            // ═══════════════════════════════════════════════════
+            // STEP 1: Create Tab
+            // ═══════════════════════════════════════════════════
+            logger.info('[TAB] Creating new tab...');
+            tab = await createTab(baseUrl, config);
+
+            if (!tab) {
+                throw new Error('Failed to create tab');
+            }
+
+            logger.info(`[TAB] ✓ Tab created (id: ${tab.id})`);
+
+            // ═══════════════════════════════════════════════════
+            // STEP 2: Wait for Initial Page Load
+            // ═══════════════════════════════════════════════════
+            logger.info('[TAB] Waiting for page to load...');
+            await waitForPageLoad(tab.id, config);
+
+            // Short delay for JavaScript execution
+            logger.info(`[TAB] Waiting ${config.PAGE_SETTLE_DELAY}ms for JS execution...`);
+            await sleep(config.PAGE_SETTLE_DELAY);
+
+            // ═══════════════════════════════════════════════════
+            // STRANGE-BEHAVIOR-FIX-001: Check for error pages
+            // Chrome shows error pages for unreachable sites which
+            // block script injection with "Frame with ID 0 is showing error page"
+            // ═══════════════════════════════════════════════════
+            const errorPageCheck = await isErrorPage(tab.id);
+            if (errorPageCheck.isError) {
+                const domain = new URL(baseUrl).hostname;
+                logger.warn(`[TAB] ⚠️ Site unreachable - Chrome showing error page (${errorPageCheck.reason})`);
+                logger.warn(`[TAB] Recording circuit breaker failure for domain: ${domain}`);
+
+                // Record failure in circuit breaker via imported module
+                emailScraper.recordCircuitFailure?.(domain, 'CONNECTION_ERROR');
+
+                return {
+                    emails: [],
+                    socialLinks: {},
+                    italianTaxCodes: { partitaIva: null, codiceFiscale: null },
+                    successfulPage: null,
+                    duration: Date.now() - startTime,
+                    error: errorPageCheck.reason
+                };
+            }
+
+            // ═══════════════════════════════════════════════════
+            // STEP 3: Try Each Page in Priority Order
+            // ═══════════════════════════════════════════════════
+            const pagesToTry = getOrderedPages(baseUrl, config.MAX_PAGES_TO_TRY);
+
+            for (let i = 0; i < pagesToTry.length; i++) {
+                const { url, label } = pagesToTry[i];
+                const pageNum = i + 1;
+
+                logger.info(`[TAB] [${pageNum}/${pagesToTry.length}] ${label}: ${url}`);
+
+                try {
+                    // Navigate if not already on this page (homepage is i=0, already loaded)
+                    if (i > 0) {
+                        // FIX: Check tab still exists before navigating
+                        if (!await tabExists(tab.id)) {
+                            logger.warn(`[TAB] Tab ${tab.id} was closed - aborting`);
+                            break;
+                        }
+                        logger.info(`[TAB] Navigating to ${label}...`);
+                        await navigateToPage(tab.id, url, config);
+
+                        // Wait for JS to execute
+                        await sleep(config.PAGE_SETTLE_DELAY);
+                    }
+
+                    // FIX: Check tab still exists before extraction
+                    if (!await tabExists(tab.id)) {
+                        logger.warn(`[TAB] Tab ${tab.id} was closed before extraction - aborting`);
+                        break;
+                    }
+
+                    // Extract emails from rendered DOM
+                    logger.info(`[TAB] Extracting emails from DOM...`);
+                    const result = await extractEmailsFromTab(tab.id, url, config);
+
+                    if (result.emails && result.emails.length > 0) {
+                        logger.info(`[TAB] ✓✓✓ FOUND ${result.emails.length} email(s): ${result.emails.join(', ')}`);
+
+                        result.emails.forEach(email => foundEmails.add(email.toLowerCase().trim()));
+                        successfulPage = `${url} (Tab Fallback)`;
+
+                        // Store social links if found
+                        if (result.socialLinks && Object.keys(result.socialLinks).length > 0) {
+                            socialLinks = { ...socialLinks, ...result.socialLinks };
+                        }
+
+                        // HIGH CONFIDENCE: Stop immediately if we found emails on contact page
+                        if (label.includes('Contact') || label.includes('ontatt')) {
+                            logger.info(`[TAB] 🎯 High-confidence email found on contact page, stopping`);
+                            break;
+                        }
+                    } else {
+                        logger.info(`[TAB] ✗ No emails on ${label}`);
+                    }
+
+                    // Store social links even without emails
+                    if (result.socialLinks && Object.keys(socialLinks).length === 0) {
+                        socialLinks = result.socialLinks;
+                    }
+
+                    // ITALIAN B2B FEATURE: Extract P.IVA/C.F. ALWAYS, regardless of email success
+                    // This ensures tax codes are captured even when emails aren't found
+                    if (result.italianTaxCodes) {
+                        if (result.italianTaxCodes.partitaIva && !italianTaxCodes.partitaIva) {
+                            italianTaxCodes.partitaIva = result.italianTaxCodes.partitaIva;
+                            logger.info(`[TAB] ✓ Found P.IVA: ${italianTaxCodes.partitaIva}`);
+                        }
+                        if (result.italianTaxCodes.codiceFiscale && !italianTaxCodes.codiceFiscale) {
+                            italianTaxCodes.codiceFiscale = result.italianTaxCodes.codiceFiscale;
+                            logger.info(`[TAB] ✓ Found C.F.: ${italianTaxCodes.codiceFiscale}`);
+                        }
+                    }
+
+                    // Small delay between pages
+                    if (i < pagesToTry.length - 1) {
+                        await sleep(config.BETWEEN_PAGES_DELAY);
+                    }
+
+                } catch (pageError) {
+                    logger.warn(`[TAB] Error on ${label}: ${pageError.message}`);
+                    // Continue to next page
+                }
+            }
+
+            return { emails: Array.from(foundEmails), socialLinks, italianTaxCodes, successfulPage };
+        })();
+
+        // Race between scraping and timeout
+        const result = await Promise.race([scrapePromise, timeoutPromise]);
+
+        const duration = Date.now() - startTime;
+
+        // Log result
+        logger.info('');
+        logger.info('┌────────────────────────────────────────────────────');
+        logger.info(`│ [TAB FALLBACK] ✓ Complete for "${business.title}"`);
+        logger.info('├────────────────────────────────────────────────────');
+        logger.info(`│ Emails found: ${result.emails.length}`);
+        if (result.emails.length > 0) {
+            logger.info(`│ Email(s): ${result.emails.join(', ')}`);
+            logger.info(`│ Found on: ${result.successfulPage}`);
+        }
+        logger.info(`│ Duration: ${(duration / 1000).toFixed(1)}s`);
+        logger.info('└────────────────────────────────────────────────────');
+        logger.info('');
+
+        // Record statistics
+        if (result.emails.length > 0) {
+            statistics.recordEmail(true);
+        }
+
+        return {
+            emails: result.emails,
+            socialLinks: result.socialLinks,
+            italianTaxCodes: result.italianTaxCodes,  // ITALIAN B2B FEATURE
+            successfulPage: result.successfulPage,
+            duration
+        };
+
+    } catch (error) {
+        const duration = Date.now() - startTime;
+
+        logger.error(`[TAB FALLBACK] ✗ Failed for "${business.title}": ${error.message}`);
+        logger.info(`[TAB FALLBACK] Duration: ${(duration / 1000).toFixed(1)}s`);
+
+        return {
+            emails: Array.from(foundEmails),
+            socialLinks,
+            italianTaxCodes,  // ITALIAN B2B FEATURE
+            successfulPage,
+            duration
+        };
+
+    } finally {
+        // ═══════════════════════════════════════════════════════════════════════════
+        // H1-001 FIX VERIFIED: Tab Leak on Abort Prevention
+        // ─────────────────────────────────────────────────────────────────────────────
+        // This try/finally pattern ensures tabs are ALWAYS cleaned up regardless of:
+        // - User abort (clicking Stop button)
+        // - Timeout expiration (TAB_TOTAL_TIMEOUT)
+        // - Any exception during scraping
+        // - Promise.race() cancellation
+        // 
+        // Combined with activeTabs.add() in createTab() and forceCleanupAllTabs()
+        // export, this provides comprehensive tab leak prevention.
+        // ═══════════════════════════════════════════════════════════════════════════
+        if (tab) {
+            await cleanupTab(tab.id);
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// TAB MANAGEMENT FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Create a new Chrome tab with the given URL
+ * @param {string} url - URL to open
+ * @param {Object} config - Configuration object
+ * @returns {Promise<chrome.tabs.Tab|null>} Created tab or null on failure
+ */
+async function createTab(url, config) {
+    try {
+        const tab = await chrome.tabs.create({
+            url,
+            active: false // Don't steal focus from user
+        });
+
+        // Track for cleanup
+        activeTabs.add(tab.id);
+
+        return tab;
+    } catch (error) {
+        logger.error(`[TAB] Failed to create tab: ${error.message}`);
+        return null;
+    }
+}
+
+/**
+ * Wait for a tab to complete loading
+ * @param {number} tabId - Tab ID to wait for
+ * @param {Object} config - Configuration object
+ * @returns {Promise<void>}
+ */
+async function waitForPageLoad(tabId, config) {
+    return new Promise((resolve) => {
+        const timeout = setTimeout(() => {
+            chrome.tabs.onUpdated.removeListener(listener);
+            // P1-003 FIX: Resolve instead of reject on timeout
+            // Page may be partially loaded and still extractable
+            logger.warn('[TAB] Page load timeout - proceeding with partial content');
+            resolve();
+        }, config.PAGE_LOAD_TIMEOUT);
+
+        const listener = (updatedTabId, changeInfo) => {
+            if (updatedTabId === tabId && changeInfo.status === 'complete') {
+                clearTimeout(timeout);
+                chrome.tabs.onUpdated.removeListener(listener);
+                resolve();
+            }
+        };
+
+        chrome.tabs.onUpdated.addListener(listener);
+
+        // Also check if already complete
+        chrome.tabs.get(tabId).then(tab => {
+            if (tab.status === 'complete') {
+                clearTimeout(timeout);
+                chrome.tabs.onUpdated.removeListener(listener);
+                resolve();
+            }
+        }).catch(() => {
+            clearTimeout(timeout);
+            chrome.tabs.onUpdated.removeListener(listener);
+            // P1-003 FIX: Resolve even on tab error - let main flow handle cleanup
+            logger.warn('[TAB] Tab not found during wait - proceeding');
+            resolve();
+        });
+    });
+}
+
+/**
+ * Navigate an existing tab to a new URL
+ * @param {number} tabId - Tab ID to navigate
+ * @param {string} url - URL to navigate to
+ * @param {Object} config - Configuration object
+ * @returns {Promise<void>}
+ */
+async function navigateToPage(tabId, url, config) {
+    try {
+        await chrome.tabs.update(tabId, { url });
+        await waitForPageLoad(tabId, config);
+    } catch (error) {
+        throw new Error(`Navigation failed: ${error.message}`);
+    }
+}
+
+/**
+ * Extract emails from a tab's rendered DOM
+ * @param {number} tabId - Tab ID to extract from
+ * @param {string} url - Current URL (for context)
+ * @param {Object} config - Configuration object
+ * @returns {Promise<{emails: string[], socialLinks: Object}>}
+ */
+async function extractEmailsFromTab(tabId, url, config) {
+    try {
+        // Inject and execute email extraction script
+        const results = await chrome.scripting.executeScript({
+            target: { tabId },
+            func: extractEmailsFromDOM,
+            args: [CONFIG.extraction.email.pattern.source, CONFIG.extraction.email.blacklist]
+        });
+
+        if (results && results[0] && results[0].result) {
+            return results[0].result;
+        }
+
+        return { emails: [], socialLinks: {} };
+
+    } catch (error) {
+        // Common error: cannot inject into chrome:// or restricted pages
+        if (error.message.includes('Cannot access')) {
+            logger.debug(`[TAB] Cannot inject into restricted page: ${url}`);
+        } else {
+            logger.warn(`[TAB] Extraction failed: ${error.message}`);
+        }
+        return { emails: [], socialLinks: {} };
+    }
+}
+
+/**
+ * DOM extraction function - runs in page context
+ * This function is serialized and injected into the tab
+ * @param {string} emailPatternSource - Regex pattern source for emails
+ * @param {string[]} blacklist - Domains to ignore
+ * @returns {{emails: string[], socialLinks: Object, italianTaxCodes: Object}}
+ */
+function extractEmailsFromDOM(emailPatternSource, blacklist) {
+    const emails = new Set();
+    const socialLinks = {};
+    const italianTaxCodes = { partitaIva: null, codiceFiscale: null };
+
+    // FIX: Valid TLDs sorted by length descending to prevent truncation (e.g., .com → .co)
+    const VALID_TLDS = ['info', 'name', 'tech', 'shop', 'site', 'com', 'org', 'net', 'biz', 'pro', 'app', 'dev', 'it', 'de', 'fr', 'es', 'uk', 'eu', 'io', 'co', 'me', 'tv'];
+
+    /**
+     * Clean email by removing concatenated URLs, P.IVA, and other garbage
+     * CRITICAL FIX (18 Dec 2025 - NSA Level): Scan ALL segments LEFT-TO-RIGHT
+     * Examples:
+     *   altolario@hotmail.comwww.agenziaaltolario.com → altolario@hotmail.com
+     *   info@dove.itp.iva → info@dove.it
+     *   marco@site.itwww.site.it → marco@site.it
+     */
+    function cleanTLD(email) {
+        const parts = email.split('@');
+        if (parts.length !== 2) return email;
+        const [localPart, domainPart] = parts;
+        const domainSegments = domainPart.split('.');
+        if (domainSegments.length < 2) return email;
+
+        // ═══════════════════════════════════════════════════════════════════════════════
+        // CRITICAL FIX: Scan ALL segments LEFT-TO-RIGHT, stop at FIRST valid TLD
+        // Previous logic only checked LAST segment, allowing intermediate garbage:
+        //   altolario@hotmail.comwww.agenziaaltolario.com
+        //   → segments: ["hotmail", "comwww", "agenziaaltolario", "com"]
+        //   → old code: checked only "com" (valid) → returned dirty email!
+        //
+        // New logic: Find FIRST valid TLD from left, cut everything after it
+        // ═══════════════════════════════════════════════════════════════════════════════
+
+        // Scan segments from left to right, looking for the FIRST valid TLD
+        for (let i = 1; i < domainSegments.length; i++) {
+            const segment = domainSegments[i].toLowerCase();
+
+            // Check if this segment is a valid TLD
+            if (VALID_TLDS.includes(segment)) {
+                // Found valid TLD! Cut everything after this point
+                if (i < domainSegments.length - 1) {
+                    // There's garbage after the valid TLD
+                    const cleanSegments = domainSegments.slice(0, i + 1);
+                    return `${localPart}@${cleanSegments.join('.')}`;
+                }
+                // Valid TLD is already at the end, email is clean
+                return email;
+            }
+
+            // Check if segment STARTS with a valid TLD (e.g., "comwww" starts with "com")
+            for (const validTLD of VALID_TLDS) {
+                if (segment.startsWith(validTLD) && segment.length > validTLD.length) {
+                    // Found concatenated TLD: "comwww" → "com"
+                    // Replace this segment with the clean TLD and cut everything after
+                    const cleanSegments = domainSegments.slice(0, i + 1);
+                    cleanSegments[i] = validTLD;
+                    return `${localPart}@${cleanSegments.join('.')}`;
+                }
+            }
+        }
+
+        // No valid TLD found anywhere, return as-is
+        return email;
+    }
+
+    try {
+        // Create regex from source
+        const emailPattern = new RegExp(emailPatternSource, 'gi');
+
+        // ═══════════════════════════════════════════════════
+        // 1. Extract from mailto: links (highest confidence)
+        // ═══════════════════════════════════════════════════
+        const mailtoLinks = document.querySelectorAll('a[href^="mailto:"]');
+        mailtoLinks.forEach(link => {
+            const href = link.getAttribute('href');
+            if (href) {
+                let email = href.replace('mailto:', '').split('?')[0].toLowerCase().trim();
+                email = cleanTLD(email);  // FIX: Apply TLD cleaning
+                if (email && email.includes('@') && !email.includes(' ')) {
+                    const domain = email.split('@')[1];
+                    if (!blacklist.some(bl => domain && domain.includes(bl))) {
+                        emails.add(email);
+                    }
+                }
+            }
+        });
+
+        // ═══════════════════════════════════════════════════
+        // 2. Extract from visible text content
+        // ═══════════════════════════════════════════════════
+        const bodyText = document.body?.innerText || '';
+        const textMatches = bodyText.match(emailPattern) || [];
+        textMatches.forEach(email => {
+            let clean = email.toLowerCase().trim();
+            clean = cleanTLD(clean);  // FIX: Apply TLD cleaning
+            const domain = clean.split('@')[1];
+            if (domain && !blacklist.some(bl => domain.includes(bl))) {
+                // Filter out CSS-like patterns
+                if (!clean.includes('..') && !clean.startsWith('.') && !clean.endsWith('.')) {
+                    emails.add(clean);
+                }
+            }
+        });
+
+        // ═══════════════════════════════════════════════════
+        // 3. Extract from data attributes and hidden fields
+        // ═══════════════════════════════════════════════════
+        const elements = document.querySelectorAll('[data-email], [data-mail], input[type="hidden"]');
+        elements.forEach(el => {
+            const value = el.getAttribute('data-email') ||
+                el.getAttribute('data-mail') ||
+                el.getAttribute('value') || '';
+            const matches = value.match(emailPattern) || [];
+            matches.forEach(email => {
+                let clean = email.toLowerCase().trim();
+                clean = cleanTLD(clean);  // FIX: Apply TLD cleaning
+                const domain = clean.split('@')[1];
+                if (domain && !blacklist.some(bl => domain.includes(bl))) {
+                    emails.add(clean);
+                }
+            });
+        });
+
+        // ═══════════════════════════════════════════════════
+        // 4. Extract social media links
+        // ═══════════════════════════════════════════════════
+        const socialPatterns = {
+            facebook: /facebook\.com\/[^\/\s"'<>]+/gi,
+            instagram: /instagram\.com\/[^\/\s"'<>]+/gi,
+            twitter: /(?:twitter|x)\.com\/[^\/\s"'<>]+/gi,
+            linkedin: /linkedin\.com\/(?:company|in)\/[^\/\s"'<>]+/gi
+        };
+
+        const html = document.body?.innerHTML || '';
+        for (const [platform, pattern] of Object.entries(socialPatterns)) {
+            const matches = html.match(pattern);
+            if (matches && matches.length > 0) {
+                // Take the first valid match
+                socialLinks[platform] = 'https://' + matches[0];
+            }
+        }
+
+        // ═══════════════════════════════════════════════════
+        // 5. ITALIAN B2B FEATURE: Extract Partita IVA and Codice Fiscale
+        // ═══════════════════════════════════════════════════
+        const fullText = bodyText + ' ' + html;
+
+        // Partita IVA patterns (11 digits)
+        const pivaPatterns = [
+            /(?:P\.?\s*IVA|Partita\s*IVA|VAT(?:\s*(?:IT|Number))?)[:\s]*(?:IT)?[:\s]*(\d{11})\b/gi,
+            /\bIT[:\s]*(\d{11})\b/g,
+            /(?:Numero\s*IVA|N\.?\s*IVA)[:\s]*(\d{11})\b/gi,
+            // Short "PI" format (commonly used in footers, e.g., "PI 03372240360")
+            /\bPI[:\s]+(\d{11})\b/gi
+        ];
+
+        for (const pattern of pivaPatterns) {
+            pattern.lastIndex = 0;
+            const match = pattern.exec(fullText);
+            if (match && match[1] && /^\d{11}$/.test(match[1])) {
+                italianTaxCodes.partitaIva = match[1];
+                console.log('[Ghost Map Tab] ✓ Found P.IVA:', match[1]);
+                break;
+            }
+        }
+
+        // Codice Fiscale pattern (16 alphanumeric chars)
+        const cfPattern = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;
+        cfPattern.lastIndex = 0;
+        const cfMatch = cfPattern.exec(fullText.toUpperCase());
+        if (cfMatch && cfMatch[1]) {
+            italianTaxCodes.codiceFiscale = cfMatch[1].toUpperCase();
+            console.log('[Ghost Map Tab] ✓ Found C.F.:', cfMatch[1]);
+        }
+
+    } catch (error) {
+        console.error('[Ghost Map] DOM extraction error:', error);
+    }
+
+    return {
+        emails: Array.from(emails),
+        socialLinks,
+        italianTaxCodes
+    };
+}
+
+/**
+ * Safely close a tab
+ * @param {number} tabId - Tab ID to close
+ * @returns {Promise<void>}
+ */
+async function cleanupTab(tabId) {
+    try {
+        // Remove from tracking
+        activeTabs.delete(tabId);
+
+        // Check if tab still exists
+        const tab = await chrome.tabs.get(tabId).catch(() => null);
+
+        if (tab) {
+            logger.info(`[TAB] Closing tab (id: ${tabId})...`);
+            await chrome.tabs.remove(tabId);
+            logger.info(`[TAB] ✓ Tab closed`);
+        }
+    } catch (error) {
+        // Tab might already be closed
+        logger.debug(`[TAB] Cleanup note: ${error.message}`);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// UTILITY FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Get ordered list of pages to try based on URL and priority
+ * @param {string} baseUrl - Base website URL
+ * @param {number} maxPages - Maximum pages to return
+ * @returns {Array<{url: string, label: string}>}
+ */
+function getOrderedPages(baseUrl, maxPages) {
+    try {
+        const urlObj = new URL(baseUrl);
+        const hostname = urlObj.hostname.toLowerCase();
+
+        // Detect language from domain
+        const isItalian = hostname.endsWith('.it') || hostname.includes('italy') || hostname.includes('italia');
+        const isGerman = hostname.endsWith('.de') || hostname.endsWith('.at') || hostname.endsWith('.ch');
+        const isSpanish = hostname.endsWith('.es');
+
+        // Build prioritized list - BLOCK-L2 FIX: Use getter for CONFIG priority
+        let pages = [...getPagePriorities()];
+
+        // Boost language-specific pages
+        if (isItalian) {
+            pages = pages.map(p => ({
+                ...p,
+                priority: (p.path.includes('contatti') || p.path.includes('chi-siamo') || p.path.includes('chi-sono')) ? 0.5 : p.priority
+            }));
+        } else if (isGerman) {
+            pages = pages.map(p => ({
+                ...p,
+                priority: p.path.includes('kontakt') ? 0.5 : p.priority
+            }));
+        } else if (isSpanish) {
+            pages = pages.map(p => ({
+                ...p,
+                priority: p.path.includes('contacto') ? 0.5 : p.priority
+            }));
+        }
+
+        // Sort by priority
+        pages.sort((a, b) => a.priority - b.priority);
+
+        // Build full URLs
+        const result = [];
+        const seen = new Set();
+
+        for (const page of pages) {
+            if (result.length >= maxPages) break;
+
+            const fullUrl = new URL(page.path, baseUrl).toString().replace(/\/$/, '');
+
+            // Skip duplicates
+            if (seen.has(fullUrl.toLowerCase())) continue;
+            seen.add(fullUrl.toLowerCase());
+
+            result.push({
+                url: fullUrl,
+                label: page.label
+            });
+        }
+
+        return result;
+
+    } catch (error) {
+        logger.warn(`[TAB] URL parsing error: ${error.message}`);
+        return [{ url: baseUrl, label: '🏠 Homepage' }];
+    }
+}
+
+/**
+ * Force cleanup of all active tabs (for emergency shutdown)
+ * @returns {Promise<void>}
+ */
+export async function forceCleanupAllTabs() {
+    logger.info(`[TAB FALLBACK] Force cleanup: ${activeTabs.size} active tab(s)`);
+
+    const promises = [];
+    for (const tabId of activeTabs) {
+        promises.push(cleanupTab(tabId));
+    }
+
+    await Promise.allSettled(promises);
+    activeTabs.clear();
+
+    logger.info(`[TAB FALLBACK] ✓ Force cleanup complete`);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EXPORTS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export default {
+    scrapeWithTab,
+    shouldRetryWithTab,
+    forceCleanupAllTabs,
+    TAB_CONFIG,
+    RETRY_ELIGIBLE_ERRORS
+};
