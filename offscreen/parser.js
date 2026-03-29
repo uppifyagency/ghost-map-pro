@@ -1,9 +1,9 @@
 // ============================================================================
 // DIAGNOSTIC: Track script load immediately (before any other code)
 // ============================================================================
-console.log('[OFFSCREEN-DIAG] 🔵 parser.js EXECUTION STARTED at', new Date().toISOString());
-console.log('[OFFSCREEN-DIAG] 🔵 Document URL:', typeof document !== 'undefined' ? document.location.href : 'N/A');
-console.log('[OFFSCREEN-DIAG] 🔵 Chrome runtime available:', typeof chrome !== 'undefined' && typeof chrome.runtime !== 'undefined');
+console.log('[OFFSCREEN-DIAG] parser.js EXECUTION STARTED at', new Date().toISOString());
+console.log('[OFFSCREEN-DIAG] Document URL:', typeof document !== 'undefined' ? document.location.href : 'N/A');
+console.log('[OFFSCREEN-DIAG] Chrome runtime available:', typeof chrome !== 'undefined' && typeof chrome.runtime !== 'undefined');
 
 /**
  * MIT License
@@ -12,17 +12,36 @@ console.log('[OFFSCREEN-DIAG] 🔵 Chrome runtime available:', typeof chrome !==
  */
 
 /**
- * Ghost Map Pro - Standalone HTML Parser for Offscreen Document
- * FIX-004: Made completely standalone to avoid ES6 module loading issues
- * All dependencies are inlined to ensure the message listener is always registered
+ * Ghost Map Pro - HTML Parser for Offscreen Document
+ * Config values imported from lib/config.js (single source of truth)
  */
+
+import { CONFIG as AuthoritativeConfig } from '../lib/config.js';
+
+// ============================================================================
+// CONFIG REFERENCES (imported from lib/config.js - single source of truth)
+// ============================================================================
+const EMAIL_BLACKLIST = AuthoritativeConfig.extraction.email.blacklist;
+const VALID_TLDS = AuthoritativeConfig.extraction.email.validTLDs;
+const PARSER_CONFIG = {
+    extraction: {
+        social: {
+            platforms: AuthoritativeConfig.extraction.social.platforms
+        }
+    }
+};
+
+// Convenience alias used internally
+const CONFIG = PARSER_CONFIG;
+
+// Export for testing
+export { EMAIL_BLACKLIST, VALID_TLDS, PARSER_CONFIG };
 
 // ============================================================================
 // INLINE LOGGER WITH LOG LEVEL FILTERING
 // ============================================================================
-// OFF-003 FIX: Added log level filtering to reduce console noise in production
+// OFF-003 FIX: Log level filtering to reduce console noise in production
 // Levels: 'debug' | 'info' | 'warn' | 'error' (default: 'warn' for production)
-// To enable debug: set LOG_LEVEL = 'debug' or 'info'
 // ============================================================================
 const LOG_LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
 let currentLogLevel = 'warn'; // Production default - reduces console spam
@@ -39,81 +58,6 @@ const logger = {
     warn: (...args) => LOG_LEVELS[currentLogLevel] <= LOG_LEVELS.warn && console.warn('[Ghost Map]', ...args),
     error: (...args) => console.error('[Ghost Map][ERROR]', ...args) // Always log errors
 };
-
-// ============================================================================
-// INLINE CONFIG (no external import needed)
-// ============================================================================
-// ⚠️ OFF-005 SYNC REQUIREMENT: Keep in sync with lib/config.js
-// CANONICAL SOURCE: CONFIG.extraction.social.platforms (lib/config.js:187-196)
-// WHY DUPLICATE: This file is standalone (no ES6 imports) for offscreen context.
-// Last synced: 2024-12-17 (Block M1 fix)
-// ============================================================================
-const CONFIG = {
-    extraction: {
-        social: {
-            platforms: {
-                facebook: ['facebook.com', 'fb.com', 'fb.me'],
-                instagram: ['instagram.com', 'instagr.am'],
-                twitter: ['twitter.com', 'x.com'],
-                linkedin: ['linkedin.com'],
-                youtube: ['youtube.com', 'youtu.be'],
-                tiktok: ['tiktok.com']
-            }
-        }
-    }
-};
-
-// ============================================================================
-// INLINE EMAIL BLACKLIST (FIX-003 + placeholder domains)
-// ============================================================================
-// ⚠️ OFF-001 SYNC REQUIREMENT: Keep in sync with lib/config.js
-// CANONICAL SOURCE: CONFIG.extraction.email.blacklist (lib/config.js:114-137)
-// WHY DUPLICATE: This file is standalone (no ES6 imports) for offscreen context.
-// Last synced: 2024-12-17 (Block H2 fix)
-// ============================================================================
-const EMAIL_BLACKLIST = [
-    // Example/placeholder domains (English)
-    'example.com', 'example.co', 'test.com', 'test.co',
-    'domain.com', 'domain.co', 'email.com', 'email.co',
-    'mysite.com', 'mysite.co', 'placeholder.com', 'placeholder.co',
-    'yoursite.com', 'yoursite.co', 'sample.com', 'sample.co',
-    'yourdomain.com', 'yourdomain.co',
-    // Italian placeholder domains (commonly found in Italian sites)
-    'esempio.it', 'esempio.co', 'esempio.com',
-    'ilmiosito.it', 'ilmiosito.com', 'ilmiosito.co',
-    'tuosito.it', 'tuosito.com', 'tuosito.co',
-    'tuodominio.it', 'tuodominio.com', 'tuodominio.co',
-    'miosito.it', 'miosito.com', 'miosito.co',
-    // Tracking & analytics (OFF-001 FIX: Added missing from lib/config.js)
-    'wixpress.com', 'wixpress.co',
-    'sentry-next.wixpress.com', 'sentry-next.wixpress.co',
-    'sentry.wixpress.com', 'sentry.wixpress.co',
-    'wix.com', 'wix.co', 'editorx.com',
-    'sentry.io', 'google.com', 'cloudflare.com',
-    'amazonaws.com', 'googleusercontent.com',
-    // Form services
-    'jotform.com', 'mailchimp.com', 'hubspot.com',
-    'sendgrid.net', 'mailgun.org', 'sparkpostmail.com'
-];
-
-// ============================================================================
-// VALID TLDs FOR EMAIL CLEANING
-// ============================================================================
-// ⚠️ OFF-002 SYNC REQUIREMENT: Keep in sync with lib/config.js
-// CANONICAL SOURCE: CONFIG.extraction.email.validTLDs (lib/config.js:166-174)
-// WHY DUPLICATE: This file is standalone (no ES6 imports) for offscreen context.
-// CRITICAL: Sorted by length DESC to prevent .com → .co truncation!
-// Last synced: 2024-12-17 (Block M1 fix)
-// ============================================================================
-const VALID_TLDS = [
-    // 4+ chars (match first)
-    'info', 'name', 'mobi', 'asia', 'jobs', 'tech', 'shop', 'site', 'online', 'store',
-    // 3 chars (generic TLDs)
-    'com', 'org', 'net', 'edu', 'gov', 'mil', 'biz', 'pro', 'app', 'dev',
-    // 2 chars (country codes) - LAST to prevent false matches
-    'it', 'uk', 'de', 'fr', 'es', 'nl', 'ch', 'at', 'be', 'eu', 'us', 'ca',
-    'io', 'co', 'me', 'tv', 'tel'
-];
 
 // ============================================================================
 // MESSAGE LISTENER - REGISTERED IMMEDIATELY
