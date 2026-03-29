@@ -1,41 +1,139 @@
-// TEST SCRIPT - Run this in browser console to verify phone normalization
+/**
+ * Phone Normalization Tests
+ * Step 02-01: Italian 06/07 landline vs French mobile normalization
+ *
+ * Tests run with Node.js: node tests/test_phone_normalization.js
+ * Uses dynamic import for ES module compatibility.
+ */
 
-import { normalizePhone, formatPhoneForCsv } from './lib/phone-normalizer.js';
+async function runTests() {
+    // Dynamic import for ES module
+    const { normalizePhone, formatPhoneForCsv } = await import('../lib/phone-normalizer.js');
 
-console.log('=== PHONE NORMALIZATION TESTS ===');
+    let passed = 0;
+    let failed = 0;
+    const failures = [];
 
-// Test 1: Landline with leading 0
-const landline = '0583464632';
-console.log('Input:', landline);
-console.log('normalizePhone():', normalizePhone(landline));
-console.log('formatPhoneForCsv():', formatPhoneForCsv(landline));
-console.log('For CSV:', JSON.stringify(formatPhoneForCsv(landline))); // Show hidden chars
+    function assertEqual(actual, expected, description) {
+        if (actual === expected) {
+            passed++;
+            console.log(`  PASS: ${description}`);
+        } else {
+            failed++;
+            const msg = `  FAIL: ${description}\n        Expected: ${JSON.stringify(expected)}\n        Actual:   ${JSON.stringify(actual)}`;
+            console.log(msg);
+            failures.push(msg);
+        }
+    }
 
-// Test 2: Mobile number
-const mobile = '3939896577';
-console.log('\nInput:', mobile);
-console.log('normalizePhone():', normalizePhone(mobile));
-console.log('formatPhoneForCsv():', formatPhoneForCsv(mobile));
-console.log('For CSV:', JSON.stringify(formatPhoneForCsv(mobile))); // Show hidden chars
+    // ============================================================
+    // ACCEPTANCE TEST: Italian 06-prefixed landlines not misclassified as French mobile
+    // ============================================================
+    console.log('\n=== Acceptance: Italian 06-prefixed landlines not misclassified as French mobile ===');
 
-// Test 3: Already formatted mobile
-const formattedMobile = '+393939896577';
-console.log('\nInput:', formattedMobile);
-console.log('normalizePhone():', normalizePhone(formattedMobile));
-console.log('formatPhoneForCsv():', formatPhoneForCsv(formattedMobile));
-console.log('For CSV:', JSON.stringify(formatPhoneForCsv(formattedMobile))); // Show hidden chars
+    // AC1: Italian context - '0612345678' normalizes to '+39 06 12345678' not '+33612345678'
+    assertEqual(
+        normalizePhone('0612345678', { country: 'IT' }),
+        '+39 06 12345678',
+        "Italian context: '0612345678' -> '+39 06 12345678' (Rome landline)"
+    );
 
-// Test CSV generation
-const testBusiness = {
-    title: 'Test',
-    phone: '0583464632'
-};
+    // AC1 extended: Italian context with 07 prefix
+    assertEqual(
+        normalizePhone('0712345678', { country: 'IT' }),
+        '+39 07 12345678',
+        "Italian context: '0712345678' -> '+39 07 12345678' (Italian landline)"
+    );
 
-const csvRow = [
-    testBusiness.title,
-    formatPhoneForCsv(testBusiness.phone)
-].join(',');
+    // AC2: French context - '0612345678' still normalizes to +33 correctly
+    assertEqual(
+        normalizePhone('0612345678', { country: 'FR' }),
+        '+33 6 12345678',
+        "French context: '0612345678' -> '+33 6 12345678' (French mobile)"
+    );
 
-console.log('\n=== CSV ROW ===');
-console.log('Raw:', JSON.stringify(csvRow));
-console.log('Display:', csvRow);
+    // AC2 extended: French 07 prefix in French context
+    assertEqual(
+        normalizePhone('0712345678', { country: 'FR' }),
+        '+33 7 12345678',
+        "French context: '0712345678' -> '+33 7 12345678' (French mobile)"
+    );
+
+    // ============================================================
+    // UNIT TESTS: Backward compatibility (no context)
+    // ============================================================
+    console.log('\n=== Unit: Backward compatibility without country context ===');
+
+    // Without context, current behavior preserved (French mobile for 06/07)
+    assertEqual(
+        normalizePhone('0612345678'),
+        '+33612345678',
+        "No context: '0612345678' -> '+33612345678' (backward compat, French mobile default)"
+    );
+
+    // Italian mobile still works without context
+    assertEqual(
+        normalizePhone('3939896577'),
+        '+393939896577',
+        "No context: Italian mobile '3939896577' -> '+393939896577'"
+    );
+
+    // Italian landline without 06/07 prefix preserved
+    assertEqual(
+        normalizePhone('059 123456'),
+        '059 123456',
+        "No context: Italian landline '059 123456' preserved as-is"
+    );
+
+    // Already has country code
+    assertEqual(
+        normalizePhone('+393939896577'),
+        '+393939896577',
+        "Already normalized: '+393939896577' unchanged"
+    );
+
+    // Empty input
+    assertEqual(
+        normalizePhone(''),
+        '',
+        "Empty string returns empty string"
+    );
+
+    assertEqual(
+        normalizePhone(null),
+        '',
+        "Null returns empty string"
+    );
+
+    // Italian context with non-06/07 landline falls through to default
+    assertEqual(
+        normalizePhone('0583464632', { country: 'IT' }),
+        '0583464632',
+        "Italian context: non-06/07 landline '0583464632' preserved as-is"
+    );
+
+    // Italian mobile with Italian context still works
+    assertEqual(
+        normalizePhone('3939896577', { country: 'IT' }),
+        '+393939896577',
+        "Italian context: mobile '3939896577' -> '+393939896577'"
+    );
+
+    // ============================================================
+    // SUMMARY
+    // ============================================================
+    console.log(`\n=== SUMMARY: ${passed} passed, ${failed} failed out of ${passed + failed} tests ===`);
+
+    if (failed > 0) {
+        console.log('\nFailed tests:');
+        failures.forEach(f => console.log(f));
+        process.exit(1);
+    } else {
+        process.exit(0);
+    }
+}
+
+runTests().catch(err => {
+    console.error('Test runner error:', err);
+    process.exit(1);
+});
