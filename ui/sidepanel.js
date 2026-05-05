@@ -1965,3 +1965,87 @@ window.GhostMapUI = {
     loadStats,
     switchPhase
 };
+
+// ─────────────────────────────────────────────────────────────────────────
+// OPPORTUNI — opt-in cloud sync settings (additive, default OFF)
+// ─────────────────────────────────────────────────────────────────────────
+(function wireOpportuniTab() {
+    const STORAGE_KEY = 'opportuni_settings';
+    const AUTH_KEY = 'opportuni_auth';
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const tabBtn = document.querySelector('.tab-btn[data-tab="opportuni"]');
+        const tabPane = document.getElementById('tab-opportuni');
+        if (!tabBtn || !tabPane) return;
+
+        const enabledEl = document.getElementById('opportuniEnabled');
+        const endpointEl = document.getElementById('opportuniEndpoint');
+        const tokenEl = document.getElementById('opportuniToken');
+        const syncBtn = document.getElementById('opportuniSyncNowBtn');
+        const statusEl = document.getElementById('opportuniSyncStatus');
+
+        tabBtn.addEventListener('click', () => {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+            tabBtn.classList.add('active');
+            tabPane.style.display = 'block';
+        });
+
+        const restore = async () => {
+            try {
+                if (chrome?.storage?.local) {
+                    const a = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
+                    const cfg = a[STORAGE_KEY] || {};
+                    if (enabledEl) enabledEl.checked = !!cfg.enabled;
+                    if (endpointEl) endpointEl.value = cfg.endpoint || 'http://localhost:8787/api/sync';
+                    if (tokenEl) tokenEl.value = a[AUTH_KEY]?.token || '';
+                }
+            } catch (e) { console.warn('[Opportuni] restore failed', e); }
+        };
+        restore();
+
+        const persist = async () => {
+            if (!chrome?.storage?.local) return;
+            await chrome.storage.local.set({
+                [STORAGE_KEY]: {
+                    enabled: !!enabledEl?.checked,
+                    endpoint: endpointEl?.value || ''
+                }
+            });
+            if (tokenEl?.value) {
+                await chrome.storage.local.set({
+                    [AUTH_KEY]: { token: tokenEl.value, savedAt: Date.now() }
+                });
+            } else {
+                await chrome.storage.local.remove(AUTH_KEY);
+            }
+        };
+
+        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', persist));
+
+        syncBtn?.addEventListener('click', async () => {
+            if (statusEl) statusEl.textContent = 'Sync in corso...';
+            try {
+                if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
+                await persist();
+                const resp = await chrome.runtime.sendMessage({
+                    action: 'sync_to_opportuni',
+                    payload: {
+                        snapshotId: `gmp-${Date.now()}`,
+                        coverageComplete: false,
+                        businesses: []
+                    }
+                });
+                if (resp?.skipped) {
+                    statusEl.textContent = `⏭ Skipped: ${resp.reason || 'unknown'}`;
+                } else if (resp?.success) {
+                    statusEl.textContent = '✅ Sync OK';
+                } else {
+                    statusEl.textContent = `❌ ${resp?.error || 'unknown error'}`;
+                }
+            } catch (e) {
+                if (statusEl) statusEl.textContent = `❌ ${e.message}`;
+            }
+        });
+    });
+})();

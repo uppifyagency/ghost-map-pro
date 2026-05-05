@@ -609,6 +609,7 @@
             <div class="modal-tabs">
                 <button class="tab-btn active" data-tab="general">General</button>
                 <button class="tab-btn" data-tab="selectors">Selectors</button>
+                <button class="tab-btn" data-tab="opportuni">Opportuni</button>
             </div>
 
             <div class="modal-body">
@@ -655,6 +656,35 @@
                     <div class="form-group">
                         <label for="selAddress">Address Selector</label>
                         <input type="text" id="selAddress" placeholder="e.g. button[data-item-id='address']">
+                    </div>
+                </div>
+
+                <!-- OPPORTUNI: opt-in cloud sync (additive, default OFF) -->
+                <div id="tab-opportuni" class="tab-content" style="display: none;">
+                    <div class="alert-box warning">
+                        <span>Opt-in: condividi metadata zone (no email/phone/social) con Opportuni cloud per ricevere insights su densità × prezzi OMI.</span>
+                    </div>
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="opportuniEnabled">
+                            Abilita sync verso Opportuni
+                        </label>
+                        <span class="form-hint">Default OFF. Email, telefono e social NON vengono mai inviati.</span>
+                    </div>
+                    <div class="form-group">
+                        <label for="opportuniEndpoint">Endpoint</label>
+                        <input type="text" id="opportuniEndpoint" placeholder="http://localhost:8787/api/sync">
+                    </div>
+                    <div class="form-group">
+                        <label for="opportuniToken">Bearer Token (PoC dev)</label>
+                        <input type="password" id="opportuniToken" placeholder="dev-only-change-me-in-prod">
+                        <span class="form-hint">PoC: paste a dev token. V1 sostituirà con OAuth Clerk.</span>
+                    </div>
+                    <div class="form-group">
+                        <button class="btn btn-secondary" id="opportuniSyncNowBtn" type="button">
+                            Sync ultimo snapshot ora
+                        </button>
+                        <span class="form-hint" id="opportuniSyncStatus"></span>
                     </div>
                 </div>
 

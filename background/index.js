@@ -26,6 +26,7 @@ import {
 } from '../lib/db.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 import { normalizeGoogleMapsUrl } from '../lib/urlNormalizer.js';
+import { syncToOpportuni } from '../lib/opportuni-auth.js';
 import {
     logger,
     retry,
@@ -452,6 +453,28 @@ async function handleMessage(message, sender) {
             case 'business_found':
                 return await handleBusinessFound(payload);
 
+            case 'selector_telemetry':
+                // R10 (TIER A): aggregate per-strategy hit/miss snapshots from
+                // content scripts into the SW-side Statistics singleton. The
+                // payload is a snapshot of `selectorEngine.getTelemetry()`;
+                // see lib/Statistics.js → recordSelectorTelemetry.
+                try {
+                    const snapshot = payload?.snapshot;
+                    if (Array.isArray(snapshot) && snapshot.length > 0) {
+                        const stats = getStatistics();
+                        if (stats && typeof stats.recordSelectorTelemetry === 'function') {
+                            // deltaMode=false: each content-script flush is the
+                            // delta since last flush (sender resets on ack), so
+                            // we want additive accumulation here.
+                            stats.recordSelectorTelemetry(snapshot, { deltaMode: false });
+                        }
+                    }
+                    return { ok: true };
+                } catch (err) {
+                    logger.debug(`[R10] telemetry ingest failed: ${err?.message}`);
+                    return { ok: false, error: err?.message };
+                }
+
             case 'save_business_batch':
                 // AREA SEARCH FIX: Handle batch saves to prevent message flooding
                 return await handleBusinessBatch(payload.businesses);
@@ -801,6 +824,32 @@ async function handleMessage(message, sender) {
                 // Regenerate API key (invalidates old key)
                 const newApiKey = await ExportAPI.regenerateApiKey();
                 return { success: true, apiKey: newApiKey };
+
+            case 'sync_to_opportuni': {
+                // Opportuni cloud sync (opt-in, additive). De-identifies email/phone/social.
+                let businesses = Array.isArray(payload?.businesses) ? payload.businesses : [];
+                // If the caller didn't supply a batch, pull the latest from local IndexedDB.
+                if (businesses.length === 0) {
+                    try {
+                        const all = await getBusinesses();
+                        // Most recent first, cap at 1000 per batch
+                        businesses = (Array.isArray(all) ? all : [])
+                            .slice()
+                            .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+                            .slice(0, 1000);
+                    } catch (e) {
+                        logger.warn('[opportuni] getBusinesses fallback failed:', e?.message);
+                        businesses = [];
+                    }
+                }
+                logger.info(`[opportuni] sync_to_opportuni: batch_size=${businesses.length}`);
+                const result = await syncToOpportuni({
+                    snapshotId: payload?.snapshotId || `gmp-${Date.now()}`,
+                    coverageComplete: !!payload?.coverageComplete,
+                    businesses
+                });
+                return { success: true, batch_size: businesses.length, ...result };
+            }
 
             default:
                 logger.warn('Unknown action:', action);
