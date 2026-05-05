@@ -244,9 +244,23 @@ export class DOMObserver {
                 && fields.claimStatus === 'unknown'
                 && !fields.lastUpdatedByOwner
                 && fields.reviewThemes.length === 0
-                && !fields.reviewDistribution) {
+                && !fields.reviewDistribution
+                && !fields.phone) {
                 logger.debug('[R-DETAIL] panel not populated; deferring');
                 return;
+            }
+
+            // 2026-05-05: normalize+validate the detail-panel phone before
+            // shipping. Pizzerie/pub list cards regressed because their phones
+            // never appeared in list-text — the detail panel is the only DOM
+            // surface where the canonical number is reliable.
+            let phoneNormalized = null;
+            if (fields.phone) {
+                if (isValidPhone(fields.phone)) {
+                    phoneNormalized = normalizePhone(fields.phone);
+                } else {
+                    logger.debug(`[R-DETAIL] phone "${fields.phone}" rejected by isValidPhone`);
+                }
             }
 
             // Step 03-03: re-use the central sanitizer on string fields.
@@ -257,7 +271,8 @@ export class DOMObserver {
                 placeId: fields.placeId || null,
                 description: fields.description || null,
                 claimStatus: fields.claimStatus,
-                lastUpdatedByOwner: fields.lastUpdatedByOwner || null
+                lastUpdatedByOwner: fields.lastUpdatedByOwner || null,
+                phone: phoneNormalized
             });
             const payload = {
                 googleMapsUrl: normalizedUrl,
@@ -267,7 +282,8 @@ export class DOMObserver {
                     claimStatus: stringPart.claimStatus,
                     lastUpdatedByOwner: stringPart.lastUpdatedByOwner,
                     reviewThemes: fields.reviewThemes,
-                    reviewDistribution: fields.reviewDistribution
+                    reviewDistribution: fields.reviewDistribution,
+                    phone: stringPart.phone
                 }
             };
 

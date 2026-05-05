@@ -1039,6 +1039,14 @@ async function handleBusinessEnrichment(payload) {
                 merged.reviewDistribution = f.reviewDistribution;
             }
         }
+        // 2026-05-05: phone back-fill from detail panel. The list-card scrape
+        // for restaurants/pizzerie/pub frequently produces phone=null because
+        // Maps does not surface the number in list text. The detail panel is
+        // the canonical surface (`button[data-item-id^="phone"]`). We never
+        // overwrite an already-populated phone — list-card hits win.
+        if (!merged.phone && f.phone) {
+            merged.phone = f.phone;
+        }
 
         await saveBusiness(merged);
         logger.info(`[ENRICH] Merged deep-fields for ${merged.title || normalizedUrl}`);
