@@ -243,6 +243,27 @@ function cleanTLD(email) {
     return email;
 }
 
+/**
+ * R7 (TIER A): decode Cloudflare email-protection hex payload.
+ * First byte = XOR key; remaining bytes = key XOR plaintext.
+ * Returns '' for any malformed input.
+ */
+function decodeCloudflareHex(hex) {
+    if (typeof hex !== 'string' || hex.length < 4 || hex.length % 2 !== 0) return '';
+    if (hex.length > 512) return '';
+    if (!/^[0-9a-fA-F]+$/.test(hex)) return '';
+    const key = parseInt(hex.slice(0, 2), 16);
+    if (Number.isNaN(key)) return '';
+    let out = '';
+    for (let i = 2; i < hex.length; i += 2) {
+        const byte = parseInt(hex.slice(i, i + 2), 16);
+        if (Number.isNaN(byte)) return '';
+        out += String.fromCharCode(byte ^ key);
+    }
+    if (!out.includes('@') || out.length > 254) return '';
+    return out;
+}
+
 function extractEmails(doc) {
     const emails = new Set();
     const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -263,6 +284,23 @@ function extractEmails(doc) {
             textContent += ' ' + emailMatch;
         }
     });
+
+    // R7: append Cloudflare-decoded emails to textContent so they flow
+    // through the existing dedup/blacklist/cleanTLD pipeline below.
+    try {
+        doc.querySelectorAll('[data-cfemail]').forEach(el => {
+            const decoded = decodeCloudflareHex(el.getAttribute('data-cfemail') || '');
+            if (decoded) textContent += ' ' + decoded;
+        });
+        doc.querySelectorAll('a[href*="cdn-cgi/l/email-protection"]').forEach(link => {
+            const href = link.getAttribute('href') || '';
+            const idx = href.indexOf('#');
+            if (idx >= 0) {
+                const decoded = decodeCloudflareHex(href.slice(idx + 1));
+                if (decoded) textContent += ' ' + decoded;
+            }
+        });
+    } catch { /* DOM may be limited in certain contexts; safe to ignore */ }
 
     const matches = textContent.match(emailRegex) || [];
 

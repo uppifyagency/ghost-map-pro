@@ -915,20 +915,24 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
     const FETCH_TIMEOUT = CONFIG.rateLimits.emailScraping.timeout || 8000;
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
 
-    // M8-MISS2: Check robots.txt compliance before fetching
+    // R12 (TIER A): obtain session headers FIRST so the robots.txt fetch and the
+    // page fetch share one identity. Previously robots.txt was probed as
+    // 'GhostMapProBot' while the page was fetched as Chrome — two faces to one
+    // origin, a trivial anti-correlation signal for any defensive site.
+    const { headers, sessionId } = await getSessionHeaders();
+    const domain = new URL(url).hostname;
+
+    // M8-MISS2 + R12: robots.txt check uses the SAME User-Agent as the page fetch.
+    // R3: strictMode behavior is governed by CONFIG.robotsCompliance.strictMode.
     const robotsChecker = container.has('robotsCompliance')
         ? container.get('robotsCompliance')
         : robotsCompliance;
-    const isAllowed = await robotsChecker.isAllowed(url);
+    const isAllowed = await robotsChecker.isAllowed(url, { headers });
     if (!isAllowed) {
         clearTimeout(timeoutId);
         logger.info(`[ROBOTS] Blocked by robots.txt: ${url}`);
         throw new Error('ROBOTS_TXT_DISALLOWED');
     }
-
-    // Get session-aware headers with coherent fingerprint
-    const { headers, sessionId } = await getSessionHeaders();
-    const domain = new URL(url).hostname;
 
     // Build hook context
     const hookContext = {

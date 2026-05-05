@@ -74,6 +74,11 @@ export class DOMObserver {
         // BLOCK-3 FIX (CRIT-006): Track pending elements with timestamps for cleanup
         this._pendingElements = new Map(); // element -> { url, addedAt }
         this._cleanupInterval = null;
+        // R10: telemetry flush interval. Content scripts cannot directly access
+        // the SW's Statistics singleton; we batch the engine's per-strategy
+        // hit/miss counts and ship them via chrome.runtime every 60s, which the
+        // SW handler hands to recordSelectorTelemetry.
+        this._telemetryFlushInterval = null;
     }
 
     /**
@@ -108,7 +113,44 @@ export class DOMObserver {
         // BLOCK-3 FIX (CRIT-006): Start cleanup interval for orphaned pending elements
         this._cleanupInterval = setInterval(() => this._cleanupOrphanedElements(), 30000);
 
+        // R10: periodic selector-telemetry flush to background. Reset of
+        // local counters happens after a successful send so we never lose
+        // data on transient message failures.
+        this._telemetryFlushInterval = setInterval(() => this._flushSelectorTelemetry(), 60000);
+
         logger.info('DOM observer started');
+    }
+
+    /**
+     * R10: ship selector telemetry to the SW Statistics singleton via
+     * chrome.runtime. Resets the local engine counters only on success.
+     * Designed to never throw — telemetry must not break extraction.
+     * @private
+     */
+    _flushSelectorTelemetry() {
+        try {
+            if (!this.selectorEngine || typeof this.selectorEngine.getTelemetry !== 'function') return;
+            const snapshot = this.selectorEngine.getTelemetry();
+            if (!snapshot || snapshot.length === 0) return;
+
+            chrome.runtime.sendMessage(
+                { action: 'selector_telemetry', payload: { snapshot } },
+                (response) => {
+                    // Treat both an explicit ack AND a missing response (port closed
+                    // because no listener) as best-effort delivery. Never throw.
+                    if (chrome.runtime.lastError) {
+                        logger.debug(`[R10] telemetry send: ${chrome.runtime.lastError.message}`);
+                        return;
+                    }
+                    if (response && response.ok) {
+                        // Success: reset local counters so we don't double-send.
+                        this.selectorEngine.resetTelemetry?.();
+                    }
+                }
+            );
+        } catch (err) {
+            logger.debug(`[R10] telemetry flush skipped: ${err.message}`);
+        }
     }
 
     /**
@@ -131,6 +173,13 @@ export class DOMObserver {
             this._cleanupInterval = null;
         }
         this._pendingElements.clear();
+
+        // R10: stop the telemetry flush + send final snapshot before tear-down.
+        if (this._telemetryFlushInterval) {
+            clearInterval(this._telemetryFlushInterval);
+            this._telemetryFlushInterval = null;
+        }
+        try { this._flushSelectorTelemetry(); } catch { /* best-effort */ }
 
         logger.info('DOM observer stopped');
     }
