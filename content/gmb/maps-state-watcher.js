@@ -422,19 +422,38 @@
                 const json = JSON.stringify({ b: businesses, m: map });
                 if (json !== lastMapJson) {
                     lastMapJson = json;
+                    const sizeB = Object.keys(businesses).length;
+                    const sizeP = map ? Object.keys(map).length : 0;
                     window.postMessage({
                         type: CHANNEL,
                         payload: {
                             map,                                  // legacy phone map
                             businesses,                           // full field catalog
-                            size: Object.keys(businesses).length,
-                            phoneSize: map ? Object.keys(map).length : 0,
+                            size: sizeB,
+                            phoneSize: sizeP,
                             ts: Date.now()
                         }
                     }, location.origin);
+                    // Visible console diagnostic — surfaces in DevTools so
+                    // users can verify the watcher is alive and posting.
+                    try {
+                        // eslint-disable-next-line no-console
+                        console.info(`[GhostMap state-watcher] posted map: ${sizeB} businesses, ${sizeP} phones`);
+                    } catch { /* ignore */ }
                 }
+            } else {
+                // Diagnostic: APP_INITIALIZATION_STATE missing/empty (e.g. on a
+                // non-search Maps page or before SPA hydration completes).
+                try {
+                    if (!state) {
+                        // eslint-disable-next-line no-console
+                        console.debug('[GhostMap state-watcher] no APP_INITIALIZATION_STATE yet');
+                    }
+                } catch { /* ignore */ }
             }
-        } catch { /* never throw from a watcher */ }
+        } catch (e) {
+            try { console.debug('[GhostMap state-watcher] tick error:', e?.message); } catch { /* ignore */ }
+        }
 
         if (Date.now() - pollStartedAt > MAX_POLL_MS) {
             if (pollHandle) {
@@ -452,6 +471,12 @@
         if (!pollHandle) pollHandle = setInterval(tick, POLL_INTERVAL_MS);
         tick();
     });
+
+    // Loaded — visible signal for diagnostic
+    try {
+        // eslint-disable-next-line no-console
+        console.info('[GhostMap state-watcher] installed (MAIN world)');
+    } catch { /* ignore */ }
 
     tick();
     pollHandle = setInterval(tick, POLL_INTERVAL_MS);

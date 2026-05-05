@@ -171,7 +171,15 @@ export class DOMObserver {
     _setupStateMapListener() {
         try {
             this._stateMessageListener = (event) => {
-                if (event.source !== window) return;
+                // Cross-world postMessage filter: in Chrome MV3, a content
+                // script in ISOLATED world receives messages from the MAIN
+                // world. The `event.source === window` identity check is
+                // unreliable across the world boundary (Chrome wraps the
+                // window proxy differently per world). The robust filter is
+                // origin-based — same-origin messages cannot be spoofed by
+                // a cross-frame attacker, and our payload schema is
+                // additionally validated below.
+                if (event.origin && event.origin !== location.origin) return;
                 const data = event.data;
                 if (!data || data.type !== 'gmp:state-map') return;
                 const payload = data.payload;
@@ -196,13 +204,45 @@ export class DOMObserver {
                     }
                     this._stateBusinessMapSize = this._stateBusinessMap.size;
                 }
-                logger.debug(`[R-STATE] map updated: ${this._stateCidPhoneMapSize} phones, ${this._stateBusinessMapSize} full businesses`);
+                // Visible diagnostic (info level) so users can confirm in
+                // DevTools console that state extraction is wired up.
+                logger.info(`[R-STATE] map updated: ${this._stateCidPhoneMapSize} phones, ${this._stateBusinessMapSize} full businesses`);
             };
             window.addEventListener('message', this._stateMessageListener);
 
             // Kick the watcher: ask for a fresh extraction now so we don't
             // wait the 4s poll interval before the first map arrives.
             window.postMessage({ type: 'gmp:state-map-request' }, location.origin);
+
+            // R-STATE FALLBACK (2026-05-05): if the manifest-declared MAIN-
+            // world content script failed to install (Chrome version, race
+            // condition, or extension reload without page refresh), self-
+            // inject the watcher as a `<script src=…>` element. Web-accessible
+            // resources can be loaded as scripts and execute in MAIN world.
+            //
+            // We arm a 3-second probe: if the watcher hasn't posted by then,
+            // we inject. This makes the integration robust to MV3 quirks.
+            this._stateFallbackTimer = setTimeout(() => {
+                if (this._stateBusinessMapSize > 0 || this._stateCidPhoneMapSize > 0) return;
+                try {
+                    const url = chrome.runtime.getURL('content/gmb/maps-state-watcher.js');
+                    const script = document.createElement('script');
+                    script.src = url;
+                    script.onload = () => {
+                        script.remove();
+                        // Re-request a tick now that the watcher is loaded
+                        window.postMessage({ type: 'gmp:state-map-request' }, location.origin);
+                    };
+                    script.onerror = (err) => {
+                        logger.warn(`[R-STATE] fallback inject failed: ${err?.message || err}`);
+                        script.remove();
+                    };
+                    (document.head || document.documentElement).appendChild(script);
+                    logger.info('[R-STATE] manifest watcher silent — injected fallback script');
+                } catch (err) {
+                    logger.debug(`[R-STATE] fallback inject error: ${err?.message}`);
+                }
+            }, 3000);
         } catch (err) {
             logger.debug(`[R-STATE] listener setup skipped: ${err?.message}`);
         }
@@ -217,6 +257,10 @@ export class DOMObserver {
             if (this._stateMessageListener) {
                 window.removeEventListener('message', this._stateMessageListener);
                 this._stateMessageListener = null;
+            }
+            if (this._stateFallbackTimer) {
+                clearTimeout(this._stateFallbackTimer);
+                this._stateFallbackTimer = null;
             }
             this._stateCidPhoneMap.clear();
             this._stateCidPhoneMapSize = 0;
