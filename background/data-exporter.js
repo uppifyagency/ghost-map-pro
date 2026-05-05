@@ -97,6 +97,38 @@ function cleanEmailsForCsv(rawEmails) {
     return cleanedEmails.join(', ');
 }
 
+/**
+ * R-DETAIL (2026-05-05): serialize the `reviewThemes` array to a stable
+ * pipe-separated string suitable for spreadsheet inspection.
+ * Format: "theme: count | theme: count | …"
+ * Empty / invalid input → empty string.
+ *
+ * @param {Array<{theme: string, count: number}>|undefined} themes
+ * @returns {string}
+ */
+function serializeReviewThemes(themes) {
+    if (!Array.isArray(themes) || themes.length === 0) return '';
+    return themes
+        .filter(t => t && typeof t.theme === 'string' && Number.isFinite(t.count))
+        .map(t => `${t.theme.replace(/[|]/g, '/')}: ${t.count}`)
+        .join(' | ');
+}
+
+/**
+ * R-DETAIL (2026-05-05): serialize the `reviewDistribution` object as a
+ * star-prefixed pipe-separated string. Format: "5★:953|4★:397|3★:100|2★:41|1★:46"
+ * Always emits all 5 buckets in 5→1 order (zeros are preserved as a signal
+ * that the place has rating-only-no-reviews-per-bucket data).
+ *
+ * @param {{5:number,4:number,3:number,2:number,1:number}|undefined} dist
+ * @returns {string}
+ */
+function serializeReviewDistribution(dist) {
+    if (!dist || typeof dist !== 'object') return '';
+    const buckets = [5, 4, 3, 2, 1];
+    return buckets.map(b => `${b}★:${Number(dist[b]) || 0}`).join('|');
+}
+
 export function generateCSV(businesses) {
     const headers = [
         'Title',
@@ -116,7 +148,16 @@ export function generateCSV(businesses) {
         'Twitter',
         'LinkedIn',
         'Google Maps URL',
-        'Scraped At'
+        'Scraped At',
+        // R-DETAIL (2026-05-05): CSV-only deep-extraction fields. Appended at
+        // the end so existing consumers keyed on column position keep working.
+        // Order chosen for human-scan utility: identity → narrative → quality.
+        'Place ID',
+        'Description',
+        'Claim Status',
+        'Last Updated By Owner',
+        'Review Distribution',
+        'Review Themes'
     ];
 
     const rows = businesses.map(b => [
@@ -137,7 +178,15 @@ export function generateCSV(businesses) {
         escapeCsv(b.social?.twitter),
         escapeCsv(b.social?.linkedin),
         escapeCsv(b.googleMapsUrl),
-        b.scrapedAt ? new Date(b.scrapedAt).toISOString() : ''
+        b.scrapedAt ? new Date(b.scrapedAt).toISOString() : '',
+        // R-DETAIL fields. Each goes through escapeCsv to neutralize formula
+        // injection (=, +, -, @ prefixes) and embedded commas/quotes/newlines.
+        escapeCsv(b.placeId || ''),
+        escapeCsv(b.description || ''),
+        escapeCsv(b.claimStatus || ''),
+        escapeCsv(b.lastUpdatedByOwner || ''),
+        escapeCsv(serializeReviewDistribution(b.reviewDistribution)),
+        escapeCsv(serializeReviewThemes(b.reviewThemes))
     ]);
 
     return [

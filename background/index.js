@@ -453,6 +453,15 @@ async function handleMessage(message, sender) {
             case 'business_found':
                 return await handleBusinessFound(payload);
 
+            case 'business_enrichment':
+                // R-DETAIL (2026-05-05): merge 6 CSV-only deep-fields into an
+                // existing business record, keyed by normalized googleMapsUrl.
+                // If the business doesn't exist yet (user opened detail panel
+                // without scrolling list cards first), we no-op — the next
+                // list-scrape will create it, and the user can re-open the
+                // detail to enrich it. This keeps the data model "list first".
+                return await handleBusinessEnrichment(payload);
+
             case 'selector_telemetry':
                 // R10 (TIER A): aggregate per-strategy hit/miss snapshots from
                 // content scripts into the SW-side Statistics singleton. The
@@ -967,6 +976,76 @@ async function handleBusinessFound(business) {
     } catch (error) {
         logger.error('[BUSINESS] Failed to save:', error);
         throw error;
+    }
+}
+
+/**
+ * R-DETAIL (2026-05-05): Merge CSV-only deep-fields into an existing business.
+ *
+ * Source: content/gmb/observer.js → `_tryEnrichDetail` → `business_enrichment`
+ * Sink:   IndexedDB business record (keyed by normalized googleMapsUrl)
+ * UI:     none — these fields are render-suppressed in the sidepanel and
+ *         only surface in the CSV export (see background/data-exporter.js).
+ *
+ * Behavior:
+ *   - If the business exists: merge the 6 fields, preserving non-null existing
+ *     values (we never overwrite a populated field with null/empty).
+ *   - If the business does NOT exist: no-op. Returning `not_found` lets the
+ *     content script log it and (optionally) retry after the list scrape
+ *     populates the row. This keeps the data model "list first" and avoids
+ *     creating phantom rows from drive-by detail panels.
+ *
+ * Idempotent: re-sending the same payload does not corrupt state — the merge
+ * is a strict "fill the holes" operation.
+ *
+ * @param {{googleMapsUrl: string, fields: object}} payload
+ * @returns {Promise<{status: string, id?: string}>}
+ */
+async function handleBusinessEnrichment(payload) {
+    try {
+        if (!payload || !payload.googleMapsUrl || !payload.fields) {
+            return { status: 'rejected', error: 'invalid_payload' };
+        }
+        const normalizedUrl = normalizeGoogleMapsUrl(payload.googleMapsUrl);
+        const existing = await getBusiness(normalizedUrl);
+        if (!existing) {
+            logger.debug(`[ENRICH] No existing business for ${normalizedUrl} — skip`);
+            return { status: 'not_found' };
+        }
+
+        // Strict "fill the holes" merge — never overwrite populated values.
+        const f = payload.fields || {};
+        const merged = { ...existing };
+        if (!merged.placeId && f.placeId) merged.placeId = f.placeId;
+        if (!merged.description && f.description) merged.description = f.description;
+        // claimStatus: 'unknown' is treated as "no info"; replace freely.
+        if ((!merged.claimStatus || merged.claimStatus === 'unknown') && f.claimStatus && f.claimStatus !== 'unknown') {
+            merged.claimStatus = f.claimStatus;
+        }
+        if (!merged.lastUpdatedByOwner && f.lastUpdatedByOwner) {
+            merged.lastUpdatedByOwner = f.lastUpdatedByOwner;
+        }
+        // reviewThemes / reviewDistribution: replace if richer.
+        if (Array.isArray(f.reviewThemes) && f.reviewThemes.length > 0) {
+            const existingCount = Array.isArray(merged.reviewThemes) ? merged.reviewThemes.length : 0;
+            if (f.reviewThemes.length >= existingCount) {
+                merged.reviewThemes = f.reviewThemes;
+            }
+        }
+        if (f.reviewDistribution && typeof f.reviewDistribution === 'object') {
+            // Sum of distribution counts as "richness" proxy.
+            const sum = (d) => Object.values(d || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+            if (sum(f.reviewDistribution) >= sum(merged.reviewDistribution)) {
+                merged.reviewDistribution = f.reviewDistribution;
+            }
+        }
+
+        await saveBusiness(merged);
+        logger.info(`[ENRICH] Merged deep-fields for ${merged.title || normalizedUrl}`);
+        return { status: 'enriched', id: normalizedUrl };
+    } catch (error) {
+        logger.error('[ENRICH] failed:', error);
+        return { status: 'error', error: error.message };
     }
 }
 

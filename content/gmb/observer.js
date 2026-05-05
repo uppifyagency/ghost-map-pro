@@ -79,6 +79,16 @@ export class DOMObserver {
         // hit/miss counts and ship them via chrome.runtime every 60s, which the
         // SW handler hands to recordSelectorTelemetry.
         this._telemetryFlushInterval = null;
+
+        // R-DETAIL (2026-05-05): detail-panel deep-extraction.
+        // When the user opens a /maps/place/X URL (either via list click or
+        // direct navigation), we run extractDetailFields on `[role="main"]`
+        // and ship the 6 CSV-only enrichment fields to the SW. These fields
+        // are NOT shown in the sidepanel UI — they only land in CSV export.
+        // Dedup: one enrichment per (normalized URL) per session.
+        this._enrichedUrls = new Set();
+        this._lastDetailUrl = null;
+        this._detailDebounceTimer = null;
     }
 
     /**
@@ -118,7 +128,180 @@ export class DOMObserver {
         // data on transient message failures.
         this._telemetryFlushInterval = setInterval(() => this._flushSelectorTelemetry(), 60000);
 
+        // R-DETAIL: arm the detail-panel watcher. It piggy-backs on the same
+        // MutationObserver via handleMutations + handles SPA URL changes.
+        this._setupDetailWatcher();
+
         logger.info('DOM observer started');
+    }
+
+    /**
+     * R-DETAIL: install URL change + initial-state hooks.
+     * Maps is a SPA — `history.pushState`/`replaceState` mutate the URL
+     * without firing `popstate`. We monkey-patch them once, plus listen
+     * to `popstate`, and finally fire once for the current URL on start.
+     * @private
+     */
+    _setupDetailWatcher() {
+        try {
+            // Bound trigger so we can remove the listener on stop().
+            this._detailTrigger = () => this._onDetailUrlMaybeChanged();
+
+            // History API hooks (idempotent across observer.start/stop cycles)
+            if (!window.__ghostMapHistoryHooked) {
+                const origPush = history.pushState;
+                const origReplace = history.replaceState;
+                history.pushState = function (...args) {
+                    const r = origPush.apply(this, args);
+                    window.dispatchEvent(new Event('ghostmap:locationchange'));
+                    return r;
+                };
+                history.replaceState = function (...args) {
+                    const r = origReplace.apply(this, args);
+                    window.dispatchEvent(new Event('ghostmap:locationchange'));
+                    return r;
+                };
+                window.__ghostMapHistoryHooked = true;
+            }
+
+            window.addEventListener('popstate', this._detailTrigger);
+            window.addEventListener('ghostmap:locationchange', this._detailTrigger);
+
+            // Initial fire (Maps may already be on a /maps/place/X URL)
+            this._onDetailUrlMaybeChanged();
+        } catch (err) {
+            logger.debug(`[R-DETAIL] watcher setup skipped: ${err?.message}`);
+        }
+    }
+
+    /**
+     * R-DETAIL: remove watcher listeners (called from stop()).
+     * @private
+     */
+    _teardownDetailWatcher() {
+        try {
+            if (this._detailTrigger) {
+                window.removeEventListener('popstate', this._detailTrigger);
+                window.removeEventListener('ghostmap:locationchange', this._detailTrigger);
+                this._detailTrigger = null;
+            }
+            if (this._detailDebounceTimer) {
+                clearTimeout(this._detailDebounceTimer);
+                this._detailDebounceTimer = null;
+            }
+        } catch { /* best-effort */ }
+    }
+
+    /**
+     * R-DETAIL: react to URL change. Debounce so SPA transitions settle.
+     * @private
+     */
+    _onDetailUrlMaybeChanged() {
+        try {
+            const url = window.location.href;
+            // Only act on /maps/place/ pages — list/search pages have no detail panel.
+            if (!url.includes('/maps/place/')) return;
+            // Skip if we've already enriched this URL this session.
+            const normalized = this._normalizeMapsUrl(url);
+            if (!normalized || this._enrichedUrls.has(normalized)) return;
+            // Debounce — Maps re-renders the panel in chunks; wait for it to settle.
+            if (this._detailDebounceTimer) {
+                clearTimeout(this._detailDebounceTimer);
+            }
+            this._lastDetailUrl = normalized;
+            this._detailDebounceTimer = setTimeout(() => this._tryEnrichDetail(normalized), 1200);
+        } catch (err) {
+            logger.debug(`[R-DETAIL] url-change handler error: ${err?.message}`);
+        }
+    }
+
+    /**
+     * R-DETAIL: extract the 6 deep-fields and ship to SW for DB merge.
+     * Never throws; failures are logged at debug level.
+     * @param {string} normalizedUrl - canonical URL key
+     * @private
+     */
+    _tryEnrichDetail(normalizedUrl) {
+        try {
+            // Re-check URL — user may have navigated away during the debounce.
+            if (this._normalizeMapsUrl(window.location.href) !== normalizedUrl) return;
+
+            const main = document.querySelector('div[role="main"][aria-label]')
+                      || document.querySelector('[role="main"]');
+            if (!main) {
+                logger.debug('[R-DETAIL] no [role=main] yet; skipping enrich');
+                return;
+            }
+            // Sanity: aria-label must look like a place name (not "Google Maps")
+            const ariaLabel = main.getAttribute('aria-label') || '';
+            if (!ariaLabel || /^google maps$/i.test(ariaLabel)) return;
+
+            const fields = this.selectorEngine.extractDetailFields(main, window.location.href);
+            // Require at least one non-default field — otherwise the panel
+            // hasn't rendered yet (placeId from URL counts as a real signal).
+            if (!fields.placeId
+                && !fields.description
+                && fields.claimStatus === 'unknown'
+                && !fields.lastUpdatedByOwner
+                && fields.reviewThemes.length === 0
+                && !fields.reviewDistribution) {
+                logger.debug('[R-DETAIL] panel not populated; deferring');
+                return;
+            }
+
+            // Step 03-03: re-use the central sanitizer on string fields.
+            // We deliberately keep arrays/objects as-is — the CSV layer
+            // will serialize them (sanitizeBusinessData ignores non-string
+            // values). placeId/description/lastUpdatedByOwner are strings.
+            const stringPart = sanitizeBusinessData({
+                placeId: fields.placeId || null,
+                description: fields.description || null,
+                claimStatus: fields.claimStatus,
+                lastUpdatedByOwner: fields.lastUpdatedByOwner || null
+            });
+            const payload = {
+                googleMapsUrl: normalizedUrl,
+                fields: {
+                    placeId: stringPart.placeId,
+                    description: stringPart.description,
+                    claimStatus: stringPart.claimStatus,
+                    lastUpdatedByOwner: stringPart.lastUpdatedByOwner,
+                    reviewThemes: fields.reviewThemes,
+                    reviewDistribution: fields.reviewDistribution
+                }
+            };
+
+            chrome.runtime.sendMessage(
+                { action: 'business_enrichment', payload },
+                (response) => {
+                    if (chrome.runtime.lastError) {
+                        logger.debug(`[R-DETAIL] enrich send: ${chrome.runtime.lastError.message}`);
+                        return;
+                    }
+                    // Mark as enriched only when SW confirmed it (or no listener — best-effort).
+                    this._enrichedUrls.add(normalizedUrl);
+                    if (response && response.status) {
+                        logger.info(`[R-DETAIL] ${response.status} for ${ariaLabel}`);
+                    }
+                }
+            );
+        } catch (err) {
+            logger.debug(`[R-DETAIL] enrich error: ${err?.message}`);
+        }
+    }
+
+    /**
+     * R-DETAIL: normalize a Google Maps URL the same way the SW does
+     * (origin + pathname). Falls back to raw URL on parse failure.
+     * @private
+     */
+    _normalizeMapsUrl(url) {
+        try {
+            const u = new URL(url);
+            return u.origin + u.pathname;
+        } catch {
+            return url || null;
+        }
     }
 
     /**
@@ -180,6 +363,9 @@ export class DOMObserver {
             this._telemetryFlushInterval = null;
         }
         try { this._flushSelectorTelemetry(); } catch { /* best-effort */ }
+
+        // R-DETAIL: detach detail-panel watcher.
+        this._teardownDetailWatcher();
 
         logger.info('DOM observer stopped');
     }

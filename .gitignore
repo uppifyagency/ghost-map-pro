@@ -1,3 +1,31 @@
 
 # Sibling PoC project — has its own git
 opportuni-poc/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+.cursorignore
+
+# Local Claude / agent state (private to author)
+.claude/
+.agent/
+.nwave/des/logs/
+
+# Node
+node_modules/
+package-lock.json
+npm-debug.log*
+
+# Test scratch / local artifacts
+test-*.html
+*.tmp
+*.log
+
+# Local-only memlog snapshots
+memlog/local/
