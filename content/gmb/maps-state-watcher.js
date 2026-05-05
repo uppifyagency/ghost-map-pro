@@ -502,6 +502,72 @@
         console.info('[GhostMap state-watcher] installed (MAIN world)');
     } catch { /* ignore */ }
 
+    /**
+     * Auto-reload guard for the SPA navigation case.
+     *
+     * Maps server-renders APP_INITIALIZATION_STATE based on the URL of the
+     * INITIAL page load. When the user opens https://www.google.com/maps
+     * and then types a search in the in-page search bar, Maps SPA-navigates
+     * the URL to /maps/search/<query> WITHOUT refreshing — and the state
+     * stays at the homepage's tiny value (~32KB, no JSPB payload). Result:
+     * watcher cannot extract business data, CSV columns come up empty.
+     *
+     * Detection: on a /maps/search/ or /maps/place/ URL, if state size is
+     * below the homepage-floor threshold (100KB), do a ONE-TIME reload.
+     * After reload Maps re-renders with the current URL and populates the
+     * state with the JSPB blob (~890KB for a typical pizzerie search).
+     *
+     * Anti-loop: a sessionStorage sentinel `gmpAutoReloaded` is set BEFORE
+     * the reload and checked at install time. Same-tab repeated triggers
+     * are blocked. The sentinel is per-tab (sessionStorage scope) so other
+     * tabs aren't affected.
+     *
+     * Cost to user: a single quick reload at first scrape — much better
+     * UX than silent empty-data extractions.
+     */
+    function maybeAutoReloadForState() {
+        try {
+            const url = location.href;
+            if (!/\/maps\/(search|place)\//.test(url)) return;
+            // Already reloaded once this session — don't loop
+            try {
+                if (sessionStorage.getItem('gmpAutoReloaded') === '1') return;
+            } catch { return; /* sessionStorage blocked → bail safely */ }
+
+            // Wait briefly so async hydration has a chance to finish first.
+            // If state is genuinely small after the wait, we know it's the
+            // SPA quirk — not a slow network race.
+            setTimeout(() => {
+                try {
+                    const state = window.APP_INITIALIZATION_STATE;
+                    if (!state) return; // never loaded — likely a non-Maps page race
+                    const json = JSON.stringify(state);
+                    // Threshold derives from empirical measurement:
+                    //   - /maps homepage state: 32 KB (no JSPB)
+                    //   - /maps/search/<q>:    ~890 KB (with JSPB)
+                    //   - /maps/place/<x>:    ~324 KB (single-place JSPB)
+                    // 100 KB is well below the smallest "rich" value and
+                    // safely above the largest "anemic" homepage value.
+                    if (json.length >= 100_000) return;
+                    // Confirm anemia: there's no JSPB payload either
+                    if (findJspbPayload(state)) return;
+
+                    try { sessionStorage.setItem('gmpAutoReloaded', '1'); } catch { return; }
+                    // eslint-disable-next-line no-console
+                    console.warn(
+                        '[GhostMap state-watcher] anemic state (' +
+                        Math.round(json.length / 1024) +
+                        'KB) on a search/place URL — auto-reloading ONCE to repopulate APP_INITIALIZATION_STATE with the current URL\'s data...'
+                    );
+                    // Defer the actual reload one tick so the warn flushes
+                    setTimeout(() => location.reload(), 50);
+                } catch { /* never throw from auto-reload */ }
+            }, 1500);
+        } catch { /* ignore */ }
+    }
+
+    maybeAutoReloadForState();
+
     tick();
     pollHandle = setInterval(tick, POLL_INTERVAL_MS);
 })();
