@@ -1,9 +1,16 @@
 # Ghost Map Pro
 
-**Estrazione lead B2B da Google Maps + Google Business Profile**, con email discovery e export CSV.
+**Estrazione lead B2B da Google Maps + Google Business Profile**, con email discovery, deep state extraction e export CSV.
 Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, locale `it_IT`, validazione decimali con virgola).
 
-> **Status:** v9.0.1 · Manifest V3 · Chrome ≥ 116 · Tested 2026-05-05 contro Google Maps live
+> **Status:** v9.6 · Manifest V3 · Chrome ≥ 116 · Tested 2026-05-05 contro Google Maps live · 49 colonne CSV · 211/211 test passing
+
+### Cosa è nuovo in v9.6
+
+- **R-STATE-FULL**: estrazione di **30+ campi per business direttamente da `window.APP_INITIALIZATION_STATE`** — telefono, decimal rating, review count, price histogram, hours weekly, owner info, service options, lat/lon, postcode, province, ecc. Tutto **senza aprire un singolo tab di dettaglio** per ciascun business.
+- **Auto-reload SPA-quirk**: detecta automaticamente quando state è anemico (es. tab loaded su `/maps` poi search via SPA) e fa un page-reload una volta sola con sentinel anti-loop. Zero conoscenza tecnica richiesta dall'utente.
+- **49 colonne CSV** (era 24): aggiunte Knowledge Graph ID, Latitude/Longitude, Postcode, Province, Country Code, Timezone, Admin Regions, Category Names/Codes, Search Result Type, Price Range, Price Histogram, Open Status, Hours Weekly, Reservation URL/Domain, Primary Photo URL, Owner Name/ID/Photo URL, Review Snippet, Service Options, Website Domain.
+- **Phone fix per ristoranti/pizzerie/pub**: la list-card DOM Maps NON espone il telefono per queste categorie. Ora estratto via state. Coverage misurata: 9/12 = ~75% dei card visibili (i 3 mancanti — sponsored + top-2 organici — fall back al detail-panel back-fill).
 
 ---
 
@@ -16,6 +23,7 @@ Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, loc
 - [Architettura](#architettura)
 - [Colonne CSV esportate](#colonne-csv-esportate)
 - [R-DETAIL: deep-extraction CSV-only](#r-detail-deep-extraction-csv-only-2026-05-05)
+- [R-STATE-FULL: zero-tab field extraction](#r-state-full-zero-tab-field-extraction-2026-05-05)
 - [Configurazione](#configurazione)
 - [Struttura del progetto](#struttura-del-progetto)
 - [Testing](#testing)
@@ -45,9 +53,11 @@ Output: CSV pronto per CRM/HubSpot/Salesforce con 24 colonne strutturate (vedi s
 
 ### Scraping Google Maps
 - **DOM extraction multi-strategy** (`lib/SelectorEngine.js`): per ogni campo (titolo, rating, recensioni, telefono, sito web, indirizzo, categoria) prova più selettori in ordine di stabilità (aria-label > data-attributes > role > CSS classes).
+- **State extraction zero-tab (R-STATE-FULL)** (`content/gmb/maps-state-watcher.js`): MAIN-world content script che decodifica il payload JSPB in `window.APP_INITIALIZATION_STATE` e estrae 30+ campi per business (telefono canonico, rating decimale, hours weekly strutturate, price histogram, owner info, lat/lon, ecc.). Usa CID `0xHEX:0xHEX` come chiave deterministica. Niente tab di dettaglio aperti, niente DOM rendering — tutto dal client-side state già caricato. Vedi [docs/MAPS_STATE_FIELD_CATALOG.md](docs/MAPS_STATE_FIELD_CATALOG.md).
 - **Telemetria selettori (R10)**: traccia hit-rate per ogni strategia → quando una classe Google cambia (es. `.DUwDvf` → `.NewClass`), il dashboard alerta prima che la copertura cali.
 - **Circuit breaker (R16)**: dopo 30 missing consecutivi su una strategia, viene saltata per 100 chiamate (CPU saving).
 - **Plausibility validation (R17)**: rifiuta valori improbabili (rating fuori [0–5], categoria con simbolo €, integer non-numerico). Catches stale selectors che catturano DOM sbagliato.
+- **Auto-reload SPA-quirk handler**: quando lo state è anemico su URL search/place (caso comune: tab loaded su `/maps` + SPA-search), reload UNA volta con `sessionStorage.gmpAutoReloaded` sentinel. Zero intervento utente.
 
 ### Email scraping
 - **Smart fallback chain** (`lib/EmailExtractor.js`): regex pattern multipli con confidence score, scartando UUID-like locals, email troncate, blacklist domini (configurabile in `lib/config.js`).
@@ -195,8 +205,34 @@ Per coprire una città intera con grid geografico, vedi `background/area-search.
 | **22** | **Last Updated By Owner** | detail panel orari aria-label | `6 giorni fa` |
 | **23** | **Review Distribution** | histogram `5★:N\|4★:N\|...` | `5★:953\|4★:397\|3★:100\|2★:41\|1★:46` |
 | **24** | **Review Themes** | radio chips `theme: count \| ...` | `pizza al trancio: 187 \| croccante: 34 \| storica: 16` |
+| **25** | **Knowledge Graph ID** | state `inner[89]` | `/g/11t6ttgf2k` |
+| **26** | **Latitude** | state `inner[9][2]` | `45.4790387` |
+| **27** | **Longitude** | state `inner[9][3]` | `9.1628567` |
+| **28** | **Postcode** | state `inner[183][1][4]` | `20149` |
+| **29** | **Province** | state `inner[183][1][5]` | `Città metropolitana di Milano` |
+| **30** | **Country Code** | state `inner[243]` | `IT` |
+| **31** | **Timezone** | state `inner[30]` | `Europe/Rome` |
+| **32** | **Admin Regions** | state `inner[245]` hierarchy | `Italia > Lombardia > Milano` |
+| **33** | **Category Names** | state `inner[13]` pipe-joined | `Pizzeria \| Ristorante italiano \| Pizzeria a domicilio` |
+| **34** | **Category Codes** | state `inner[76]` `code=display` | `pizza_restaurant=Pizza \| italian_restaurant=Italiana` |
+| **35** | **Search Result Type** | state `inner[88][1]` | `SearchResult.TYPE_PIZZA_RESTAURANT` |
+| **36** | **Price Range** | state `inner[4][2]` | `20-30 €` |
+| **37** | **Price Histogram** | state `inner[4][9][0]` review-perception buckets | `10-20€:581(29.4%) \| 20-30€:1021(51.6%)*PRIMARY \| 30-40€:225(11.4%)` |
+| **38** | **Open Status (Short)** | state `inner[203][1][8][0]` | `Aperto` / `Chiuso` |
+| **39** | **Open Status (Full)** | state `inner[203][1][4][0]` | `Aperto · Chiude alle ore 23` |
+| **40** | **Hours Weekly** | state `inner[203][0]` 7-day schedule | `mar:12:30–15,19:30–23 \| mer:12:30–15 \| lun:CLOSED` |
+| **41** | **Reservation URL** | state `inner[46][0][0]` | `https://maninpasta.guestplan.io/` |
+| **42** | **Reservation Domain** | state `inner[46][0][1]` | `guestplan.io` |
+| **43** | **Primary Photo URL** | state `inner[37][0][0][6][0]` | `https://lh3.googleusercontent.com/gps-cs-s/...` |
+| **44** | **Owner Name** | state `inner[57][1]` | `Mani in Pasta (Proprietario)` |
+| **45** | **Owner ID** | state `inner[57][2]` Google account ID | `114910747184612631499` |
+| **46** | **Owner Photo URL** | state `inner[157]` | `https://lh3.googleusercontent.com/-gYY.../photo.jpg` |
+| **47** | **Review Snippet** | state `inner[142][1][0][1][0][0]` top quote | `"Simpatici e alla mano, pizze e tiramisù top!"` |
+| **48** | **Service Options** | state `inner[100][1]` ~50 boolean flags | `Servizio:Tavoli all'aperto,Asporto ; Proposte:Vino,Birra ; Accessibilità:Bagno…` |
+| **49** | **Website Domain** | state `inner[7][1]` (display domain) | `maniinpastagroup.com` |
 
-Le ultime 6 colonne (R-DETAIL, in **grassetto**) compaiono **solo nel CSV**, non nel side panel UI — sono signal di qualificazione lead pensati per filtri Excel/HubSpot.
+Le colonne 19-24 (R-DETAIL) richiedono apertura del detail panel da parte dell'utente per essere popolate.
+Le colonne 25-49 (R-STATE-FULL) sono estratte **automaticamente** dal client-side state durante il normale scrolling — nessun click richiesto. Coverage misurata: ~75% delle list-card visibili.
 
 ---
 
@@ -226,6 +262,82 @@ Il SW fa **merge "fill the holes"** sul record esistente (mai sovrascrive valori
 ### Privacy
 
 I 6 campi non vengono renderizzati nel side panel UI — appaiono **solo** nel CSV exportato. Questa segregazione è verificata per costruzione (`ui/sidepanel.js` legge solo `state.stats.*` aggregate; nessun riferimento ai 6 campi).
+
+---
+
+## R-STATE-FULL: zero-tab field extraction (2026-05-05)
+
+Per **ristoranti, pizzerie, pub** il telefono **non è presente** nella DOM della list-card (verificato empiricamente 0/12 cards). Maps lo embedda solo nel **client-side state**: `window.APP_INITIALIZATION_STATE` contiene un payload JSPB-serialized di ~890KB con i dati di tutti i business della search corrente, telefoni inclusi.
+
+R-STATE-FULL legge quel payload **direttamente dal browser** — niente tab di dettaglio aperti, niente XHR aggiuntive.
+
+### Architettura
+
+```
+manifest.json:
+  content_scripts: [
+    { js: ["loader.js"],            world: ISOLATED }   ← observer.js
+    { js: ["maps-state-watcher.js"], world: MAIN }      ← decode JSPB payload
+  ]
+
+MAIN world (maps-state-watcher.js, ~270 LOC):
+  • Auto-reload guard: detect anemic state (< 100KB on /maps/search/) e reload una volta sola
+  • Poll APP_INITIALIZATION_STATE ogni 4s
+  • findJspbPayload(): trova string XSSI-prefixed (`)]}'`) più grande nello state tree
+  • Strip prefix → JSON.parse → walk del tree
+  • Per ogni nodo con shape `[_, inner]` dove `inner.length > 178`:
+      cid           = inner[10]   (validato regex `0xHEX:0xHEX`)
+      title         = inner[11]
+      placeId       = inner[78]
+      phone subtree = inner[178][0]  → digits, e164, display, tel:
+      website       = inner[7][0..1]
+      lat/lon       = inner[9][2..3]
+      hoursWeekly   = inner[203][0]  (per-day {dayName, dayIdx, date, periods})
+      ... (30+ campi totali, vedi catalog completo)
+  • postMessage({type: 'gmp:state-map', payload: {map, businesses}}, location.origin)
+  • Memoizzazione JSON-equality: re-post solo quando il map cambia
+
+ISOLATED world (observer.js):
+  • addEventListener('message') with origin filter (cross-world MV3 robust)
+  • Cache in `_stateCidPhoneMap` + `_stateBusinessMap`
+  • Public method: lookupStateBusiness(url) ritorna il record completo
+  • In extractBusinessData: state-derived fields fillano i null lasciati dal DOM
+
+Fallback paths se manifest world:MAIN non si registra:
+  1. Self-injection: <script src="chrome-extension://EXTID/content/gmb/maps-state-watcher.js">
+     dopo 3s di silenzio (web_accessible_resource già dichiarato)
+  2. Visible diagnostic in console (ogni 30s) che spiega il problema in chiaro
+```
+
+### Coverage
+
+Su una search "pizzerie milano" / "pizzeria modena":
+- 18 CIDs in state (Maps prefetcha ~6 ahead-of-viewport)
+- 9-12 visible list-cards
+- **9/12 mapped (~75%)** — i 3 mancanti sono sponsored card + top-2 organic results che Maps carica da una cache separata senza phone
+- Per quei 3, fallback al detail-panel back-fill (R-DETAIL) quando l'utente clicca
+
+### NON estraibile da state (richiede detail-panel)
+
+- Plus Code (`F53C+5W Milano`)
+- Description owner-pubblicata
+- Review themes filter chips (`pizza al trancio: 187`)
+- Distribuzione recensioni per stelle (`5⭐: 2213, 4⭐: 789, …`)
+- Galleria foto completa (>1)
+- claimStatus, lastUpdatedByOwner
+- Email — Maps non lo espone mai
+
+Catalog campi completo con paths JSPB: [docs/MAPS_STATE_FIELD_CATALOG.md](docs/MAPS_STATE_FIELD_CATALOG.md).
+
+### Auto-reload SPA-quirk
+
+Bug UX risolto: Maps server-renderizza APP_INITIALIZATION_STATE basandosi sull'URL della **navigazione iniziale**. Se l'utente apre `/maps` (homepage) e cerca via search bar in-page, Maps fa SPA-navigation a `/maps/search/<q>` ma lo state RESTA quello della homepage (32KB, niente JSPB). Risultato: estrazione vuota, CSV con colonne tutte empty.
+
+Fix: il watcher rileva state anemico (size < 100KB && no JSPB payload) su URL `/maps/(search|place)/`, setta `sessionStorage.gmpAutoReloaded = '1'`, e chiama `location.reload()` UNA VOLTA. Il flag previene loop infiniti. Costo: un singolo reload all'inizio della prima scrape, completamente automatico.
+
+### Privacy
+
+Il watcher posta solo il **mapping derivato** (CID + campi business strutturati) — mai il blob raw `APP_INITIALIZATION_STATE` che contiene telemetria account utente. `targetOrigin: location.origin` blocca leak cross-frame.
 
 ---
 
@@ -361,6 +473,21 @@ ghost_map_pro/
 I test usano un DOM shim minimale inline (vedi `tests/run-r10-node.mjs` per il pattern). Selectors supportati: `tag`, `.class`, `[attr]`, `[attr=val]`, `[attr*=val]`, `[attr^=val]`, `[attr*=val i]`, descendant combinator.
 
 ```bash
+# R-STATE-FULL: APP_INITIALIZATION_STATE parser (79 tests)
+node tests/test_maps_state_parser.js
+
+# R-STATE-FULL CSV export coverage (64 tests, every new column)
+node tests/test_csv_export_full_state.js
+
+# Phone end-to-end pipeline: state → observer → sanitize → CSV (37 tests)
+node tests/test_phone_e2e_pipeline.js
+
+# Phone restaurant regression: regex + isValidPhone (19 tests)
+node tests/test_phone_restaurant_regression.js
+
+# Phone normalization: IT 06/07 disambiguation (12 tests)
+node tests/test_phone_normalization.js
+
 # R-DETAIL extraction (33 tests)
 node tests/run-r-detail-extraction-node.mjs
 
@@ -378,7 +505,7 @@ node tests/run-r16-node.mjs        # Circuit breaker
 node tests/run-r20-e2e-node.mjs    # End-to-end pipeline
 ```
 
-Totale R-DETAIL: **108 test, 100% pass rate**.
+Totale: **211 test (R-STATE-FULL + phone) + 108 test (R-DETAIL) = 319 test, 100% pass rate**.
 
 ### Browser tests (Karma-style)
 
