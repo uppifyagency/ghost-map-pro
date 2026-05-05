@@ -89,6 +89,19 @@ export class DOMObserver {
         this._enrichedUrls = new Set();
         this._lastDetailUrl = null;
         this._detailDebounceTimer = null;
+
+        // R-STATE (2026-05-05): list-card phone via APP_INITIALIZATION_STATE.
+        // For restaurants/pizzerie/pub Maps does NOT render the phone in the
+        // list-card DOM, but it embeds it in window.APP_INITIALIZATION_STATE.
+        // The MAIN-world content script `maps-state-watcher.js` decodes the
+        // JSPB payload and posts a CID→phone map back via postMessage. We
+        // cache the latest map here and consult it during extractBusinessData.
+        // Coverage: ~75% of visible list-cards (sponsored + top-2 organic
+        // results are loaded from a separate cache without phone — those
+        // still rely on the detail-panel back-fill when the user clicks).
+        this._stateCidPhoneMap = new Map();
+        this._stateCidPhoneMapSize = 0;
+        this._stateMessageListener = null;
     }
 
     /**
@@ -132,7 +145,93 @@ export class DOMObserver {
         // MutationObserver via handleMutations + handles SPA URL changes.
         this._setupDetailWatcher();
 
+        // R-STATE: arm the APP_INITIALIZATION_STATE listener and request a
+        // first refresh from the MAIN-world watcher.
+        this._setupStateMapListener();
+
         logger.info('DOM observer started');
+    }
+
+    /**
+     * R-STATE (2026-05-05): listen for CID→phone map posts from the MAIN-
+     * world content script (`maps-state-watcher.js`). The watcher polls
+     * `window.APP_INITIALIZATION_STATE` every 4s and posts the derived map
+     * via `window.postMessage`. We dedupe via JSON-equality on the watcher
+     * side so we only get a message when the map actually changes.
+     * @private
+     */
+    _setupStateMapListener() {
+        try {
+            this._stateMessageListener = (event) => {
+                if (event.source !== window) return;
+                const data = event.data;
+                if (!data || data.type !== 'gmp:state-map') return;
+                const payload = data.payload;
+                if (!payload || !payload.map || typeof payload.map !== 'object') return;
+                this._stateCidPhoneMap = new Map();
+                for (const [cid, entry] of Object.entries(payload.map)) {
+                    if (cid && entry && (entry.formatted || entry.canonical)) {
+                        this._stateCidPhoneMap.set(cid.toLowerCase(), entry);
+                    }
+                }
+                this._stateCidPhoneMapSize = this._stateCidPhoneMap.size;
+                logger.debug(`[R-STATE] CID→phone map updated: ${this._stateCidPhoneMapSize} entries`);
+            };
+            window.addEventListener('message', this._stateMessageListener);
+
+            // Kick the watcher: ask for a fresh extraction now so we don't
+            // wait the 4s poll interval before the first map arrives.
+            window.postMessage({ type: 'gmp:state-map-request' }, location.origin);
+        } catch (err) {
+            logger.debug(`[R-STATE] listener setup skipped: ${err?.message}`);
+        }
+    }
+
+    /**
+     * R-STATE: detach the postMessage listener (called from stop()).
+     * @private
+     */
+    _teardownStateMapListener() {
+        try {
+            if (this._stateMessageListener) {
+                window.removeEventListener('message', this._stateMessageListener);
+                this._stateMessageListener = null;
+            }
+            this._stateCidPhoneMap.clear();
+            this._stateCidPhoneMapSize = 0;
+        } catch { /* best-effort */ }
+    }
+
+    /**
+     * R-STATE: extract Maps CID from a place URL.
+     * Format: `/maps/place/.../data=!4m7!3m6!1s{HEX:HEX}!8m2...`
+     * Returns lowercase CID or null. Tolerant of percent-encoded slashes.
+     * @private
+     */
+    _cidFromUrl(url) {
+        if (!url || typeof url !== 'string') return null;
+        const m = url.match(/!1s(0x[a-f0-9]+:0x[a-f0-9]+)/i);
+        return m ? m[1].toLowerCase() : null;
+    }
+
+    /**
+     * R-STATE: lookup a list-card phone in the cached state map.
+     * Prefers the formatted phone ("+39 02 8645 3482") when available,
+     * falls back to the canonical digit string ("0286453482"). Returns null
+     * when no entry is cached (caller falls through to selector / regex /
+     * detail-panel back-fill paths).
+     * @private
+     */
+    _lookupStatePhone(url) {
+        if (!this._stateCidPhoneMap || this._stateCidPhoneMap.size === 0) return null;
+        const cid = this._cidFromUrl(url);
+        if (!cid) return null;
+        const entry = this._stateCidPhoneMap.get(cid);
+        if (!entry) return null;
+        // Prefer formatted (locale-aware, +39 prefix already applied);
+        // canonical is a digit-only string suitable for tel: but less
+        // human-friendly in CSV.
+        return entry.formatted || entry.canonical || null;
     }
 
     /**
@@ -383,6 +482,9 @@ export class DOMObserver {
         // R-DETAIL: detach detail-panel watcher.
         this._teardownDetailWatcher();
 
+        // R-STATE: detach postMessage listener.
+        this._teardownStateMapListener();
+
         logger.info('DOM observer stopped');
     }
 
@@ -573,6 +675,13 @@ export class DOMObserver {
 
             const extractedData = this.selectorEngine.extractAll(container);
 
+            // R-STATE (2026-05-05): for restaurants/pizzerie/pub Maps does
+            // NOT render the phone in the list-card DOM. Before falling back
+            // to selector/regex extraction (which will return null for these
+            // categories), consult the APP_INITIALIZATION_STATE map cached
+            // by `_setupStateMapListener`. CID is parsed from the place URL.
+            const statePhone = this._lookupStatePhone(url);
+
             const business = {
                 googleMapsUrl: url,
                 timestamp: Date.now(),
@@ -581,7 +690,12 @@ export class DOMObserver {
                 rating: extractedData.rating ? parseFloat(extractedData.rating) : null,
                 reviews: extractedData.reviews ? parseInt(extractedData.reviews) : null,
                 website: extractedData.website,
-                phone: extractedData.phone,
+                // State-map phone wins over DOM extraction when the latter
+                // is null/empty (the typical case for pizzerie). When DOM
+                // extraction succeeded (e.g. amministrazioni pubbliche have
+                // phone in list-card text), we keep the DOM value — it
+                // reflects exactly what the user sees.
+                phone: extractedData.phone || statePhone,
                 address: extractedData.address,
                 category: extractedData.category || 'Uncategorized'
             };
