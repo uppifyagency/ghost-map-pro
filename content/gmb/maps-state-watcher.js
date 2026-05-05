@@ -413,6 +413,7 @@
         return map;
     }
 
+    let lastDiagWarnedAt = 0;
     function tick() {
         try {
             const state = window.APP_INITIALIZATION_STATE;
@@ -442,14 +443,37 @@
                     } catch { /* ignore */ }
                 }
             } else {
-                // Diagnostic: APP_INITIALIZATION_STATE missing/empty (e.g. on a
-                // non-search Maps page or before SPA hydration completes).
-                try {
-                    if (!state) {
-                        // eslint-disable-next-line no-console
-                        console.debug('[GhostMap state-watcher] no APP_INITIALIZATION_STATE yet');
-                    }
-                } catch { /* ignore */ }
+                // Discriminating diagnostic — emit AT MOST every 30s so we
+                // don't spam the console, and tell the user EXACTLY why
+                // there's no map: state missing, JSPB payload absent (most
+                // common cause: SPA-navigated to /maps/search/ from /maps
+                // homepage — page wasn't initially loaded as a search URL),
+                // or state present but no businesses extracted.
+                const now = Date.now();
+                if (now - lastDiagWarnedAt > 30000) {
+                    lastDiagWarnedAt = now;
+                    try {
+                        if (!state) {
+                            console.debug('[GhostMap state-watcher] no APP_INITIALIZATION_STATE yet');
+                        } else {
+                            const sizeKb = Math.round(JSON.stringify(state).length / 1024);
+                            const raw = findJspbPayload(state);
+                            if (!raw) {
+                                console.warn(
+                                    `[GhostMap state-watcher] state present (${sizeKb}KB) but NO JSPB payload found. ` +
+                                    `Likely cause: page was loaded on /maps (homepage) and search done via SPA — ` +
+                                    `state stays at the homepage value. FIX: refresh the page (Cmd+R) so Maps ` +
+                                    `reloads APP_INITIALIZATION_STATE with the current search URL's data.`
+                                );
+                            } else {
+                                console.warn(
+                                    `[GhostMap state-watcher] JSPB payload found (${raw.length} chars) but 0 businesses extracted. ` +
+                                    `Maps may have changed the field structure — open an issue with the page URL.`
+                                );
+                            }
+                        }
+                    } catch { /* ignore */ }
+                }
             }
         } catch (e) {
             try { console.debug('[GhostMap state-watcher] tick error:', e?.message); } catch { /* ignore */ }
