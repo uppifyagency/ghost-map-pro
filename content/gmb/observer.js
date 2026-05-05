@@ -285,15 +285,31 @@ export class DOMObserver {
     }
 
     /**
-     * R-STATE: extract Maps CID from a place URL.
-     * Format: `/maps/place/.../data=!4m7!3m6!1s{HEX:HEX}!8m2...`
-     * Returns lowercase CID or null. Tolerant of percent-encoded slashes.
+     * R-STATE: extract Maps CID from a place URL. Matches all three Maps URL
+     * shapes a list-card may have AND all post-normalization shapes the SW
+     * stores (so calling this on a saved URL also works):
+     *
+     *   1. `/maps/place/X/data=!4m…!1s0xHEX:0xHEX!8m…` — long form (list-card href)
+     *   2. `/maps/place/X?cid=0xHEX:0xHEX`            — short form, raw `:`
+     *   3. `/maps/place/X?cid=0xHEX%3A0xHEX`          — short form, URL-encoded
+     *
+     * The third form is what `lib/urlNormalizer.js` + `db._normalizeGoogleMapsUrl`
+     * produce as the canonical stored URL: extract from `data=`, rebuild as
+     * `?cid=`, then `new URL().toString()` percent-encodes `:` → `%3A`. This
+     * caused all state-derived columns to come up empty in CSVs.
+     *
+     * Returns lowercased CID `0xhex:0xhex` (canonical state-map key) or null.
      * @private
      */
     _cidFromUrl(url) {
         if (!url || typeof url !== 'string') return null;
-        const m = url.match(/!1s(0x[a-f0-9]+:0x[a-f0-9]+)/i);
-        return m ? m[1].toLowerCase() : null;
+        // Form 1: data=…!1s0xHEX:0xHEX (long form)
+        let m = url.match(/!1s(0x[a-f0-9]+:0x[a-f0-9]+)/i);
+        if (m) return m[1].toLowerCase();
+        // Form 2 + 3: ?cid=0xHEX(:|%3A)0xHEX (short form, raw or encoded `:`)
+        m = url.match(/[?&]cid=(0x[a-f0-9]+)(?::|%3A)(0x[a-f0-9]+)/i);
+        if (m) return `${m[1]}:${m[2]}`.toLowerCase();
+        return null;
     }
 
     /**
