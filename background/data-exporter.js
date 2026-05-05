@@ -129,17 +129,118 @@ function serializeReviewDistribution(dist) {
     return buckets.map(b => `${b}★:${Number(dist[b]) || 0}`).join('|');
 }
 
+/**
+ * R-STATE-FULL (2026-05-05): serialize array fields from
+ * APP_INITIALIZATION_STATE for CSV consumption. All separators use `|`
+ * because both `,` and `;` collide with CSV field delimiters in some
+ * locales. Output is human-scannable yet machine-parseable.
+ */
+
+/**
+ * Serialize categoryNames: ["Pizzeria", "Ristorante italiano"] → "Pizzeria | Ristorante italiano"
+ */
+function serializeCategoryNames(arr) {
+    if (!Array.isArray(arr)) return '';
+    return arr.filter(s => typeof s === 'string').map(s => s.replace(/[|]/g, '/')).join(' | ');
+}
+
+/**
+ * Serialize categoryCodes: [{code, display}, …] → "pizza_restaurant=Pizza | italian_restaurant=Italiana"
+ * The stable code (left of `=`) is what matters for downstream filtering.
+ */
+function serializeCategoryCodes(arr) {
+    if (!Array.isArray(arr)) return '';
+    return arr
+        .filter(c => c && typeof c.code === 'string')
+        .map(c => `${c.code}=${(c.display || '').replace(/[|=]/g, '/')}`)
+        .join(' | ');
+}
+
+/**
+ * Serialize adminRegions: ["Eurasia", "Italia", "Lombardia", …] → "Italia > Lombardia > Milano"
+ * We drop "Eurasia" (continental noise) and join with `>` for hierarchy clarity.
+ */
+function serializeAdminRegions(arr) {
+    if (!Array.isArray(arr)) return '';
+    return arr
+        .filter(s => typeof s === 'string' && !/^(eurasia|europa)/i.test(s))
+        .slice(0, 6)
+        .join(' > ');
+}
+
+/**
+ * Serialize priceHistogram: 3 buckets → "10-20€:581(29.4%) | 20-30€:1021(51.6%)*PRIMARY | 30-40€:225(11.4%)"
+ * The asterisk + "PRIMARY" annotation marks the bucket Maps surfaces in the UI.
+ */
+function serializePriceHistogram(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return '';
+    return arr
+        .filter(b => b && b.bucket)
+        .map(b => {
+            const pct = typeof b.ratio === 'number' ? `${(b.ratio * 100).toFixed(1)}%` : '';
+            const tag = b.isPrimary ? '*PRIMARY' : '';
+            const reviews = typeof b.reviewCount === 'number' ? `:${b.reviewCount}` : '';
+            return `${b.bucket.replace(/[ ]/g, '')}${reviews}(${pct})${tag}`;
+        })
+        .join(' | ');
+}
+
+/**
+ * Serialize hoursWeekly: 7 days × N periods → "lun:12:30-15,19-23 | mar:12:30-15,19:30-23 | …"
+ * Closed days emit `lun:CLOSED`. Day names are 3-letter abbreviations for compactness.
+ */
+function serializeHoursWeekly(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return '';
+    return arr.map(d => {
+        const day = (d?.dayName || '').slice(0, 3);
+        if (!Array.isArray(d?.periods) || d.periods.length === 0) return `${day}:CLOSED`;
+        const periods = d.periods.map(p => p?.display || '').filter(Boolean).join(',');
+        return `${day}:${periods || 'CLOSED'}`;
+    }).join(' | ');
+}
+
+/**
+ * Serialize serviceOptions: list of {category, name, present} → "Servizio:Tavoli all'aperto,Asporto;Accessibilità:Bagno…"
+ * Only positive flags are emitted (present=true) — absent flags add noise.
+ * Categories grouped with `;` separator, options within a category with `,`.
+ */
+function serializeServiceOptions(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return '';
+    const byCategory = new Map();
+    for (const opt of arr) {
+        if (!opt || !opt.present || typeof opt.name !== 'string') continue;
+        const cat = opt.category || 'Altri';
+        if (!byCategory.has(cat)) byCategory.set(cat, []);
+        byCategory.get(cat).push(opt.name.replace(/[,;|]/g, ' '));
+    }
+    const groups = [];
+    for (const [cat, names] of byCategory.entries()) {
+        groups.push(`${cat}:${names.join(',')}`);
+    }
+    return groups.join(' ; ');
+}
+
+/**
+ * Serialize a single coordinate as a fixed-precision float string.
+ * Returns '' for null/non-finite values so the CSV cell stays empty.
+ */
+function serializeCoordinate(n, precision = 7) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) return '';
+    return n.toFixed(precision);
+}
+
 export function generateCSV(businesses) {
     const headers = [
+        // ── CORE (existing — DO NOT REORDER, downstream consumers depend on column index) ──
         'Title',
         'Category',
         'Phone',
         'Website',
         'Email',
-        'Scrape Status',  // P2-004 FIX: Added status column
-        'Partita IVA',    // ITALIAN B2B FEATURE
-        'Codice Fiscale', // ITALIAN B2B FEATURE
-        'Opening Hours',  // ITALIAN B2B FEATURE
+        'Scrape Status',  // P2-004 FIX
+        'Partita IVA',    // ITALIAN B2B
+        'Codice Fiscale', // ITALIAN B2B
+        'Opening Hours',  // ITALIAN B2B (legacy DOM-extracted hours snippet)
         'Rating',
         'Reviews',
         'Address',
@@ -149,27 +250,60 @@ export function generateCSV(businesses) {
         'LinkedIn',
         'Google Maps URL',
         'Scraped At',
-        // R-DETAIL (2026-05-05): CSV-only deep-extraction fields. Appended at
-        // the end so existing consumers keyed on column position keep working.
-        // Order chosen for human-scan utility: identity → narrative → quality.
+        // ── R-DETAIL (2026-05-05): detail-panel back-fill fields ──
         'Place ID',
         'Description',
         'Claim Status',
         'Last Updated By Owner',
         'Review Distribution',
-        'Review Themes'
+        'Review Themes',
+        // ── R-STATE-FULL (2026-05-05): APP_INITIALIZATION_STATE catalog ──
+        // Identity
+        'Knowledge Graph ID',
+        // Geography
+        'Latitude',
+        'Longitude',
+        'Postcode',
+        'Province',
+        'Country Code',
+        'Timezone',
+        'Admin Regions',
+        // Categories
+        'Category Names',
+        'Category Codes',
+        'Search Result Type',
+        // Pricing
+        'Price Range',
+        'Price Histogram',
+        // Status / Hours
+        'Open Status (Short)',
+        'Open Status (Full)',
+        'Hours Weekly',
+        // Reservations / Media
+        'Reservation URL',
+        'Reservation Domain',
+        'Primary Photo URL',
+        // Owner
+        'Owner Name',
+        'Owner ID',
+        'Owner Photo URL',
+        // Quality signals
+        'Review Snippet',
+        'Service Options',
+        'Website Domain'
     ];
 
     const rows = businesses.map(b => [
+        // ── CORE ──
         escapeCsv(b.title),
         escapeCsv(b.category),
-        formatPhoneForCsv(b.phone),  // Use phone normalizer to preserve formatting
+        formatPhoneForCsv(b.phone),
         escapeCsv(b.website),
-        escapeCsv(cleanEmailsForCsv(b.email)),  // CSV FIX: Clean emails before export
-        b.emailScraped ? (b.email ? 'success' : 'no_email') : 'pending',  // Status
-        formatPartitaIvaForCsv(b.partitaIva || ''),      // ITALIAN B2B FEATURE - Preserves leading zeros
-        formatPartitaIvaForCsv(b.codiceFiscale || ''),   // ITALIAN B2B FEATURE - Preserves alphanumeric format
-        escapeCsv(b.openingHours || ''),    // ITALIAN B2B FEATURE
+        escapeCsv(cleanEmailsForCsv(b.email)),
+        b.emailScraped ? (b.email ? 'success' : 'no_email') : 'pending',
+        formatPartitaIvaForCsv(b.partitaIva || ''),
+        formatPartitaIvaForCsv(b.codiceFiscale || ''),
+        escapeCsv(b.openingHours || ''),
         b.rating || '',
         b.reviews || '',
         escapeCsv(b.address),
@@ -179,14 +313,47 @@ export function generateCSV(businesses) {
         escapeCsv(b.social?.linkedin),
         escapeCsv(b.googleMapsUrl),
         b.scrapedAt ? new Date(b.scrapedAt).toISOString() : '',
-        // R-DETAIL fields. Each goes through escapeCsv to neutralize formula
-        // injection (=, +, -, @ prefixes) and embedded commas/quotes/newlines.
+        // ── R-DETAIL ──
         escapeCsv(b.placeId || ''),
         escapeCsv(b.description || ''),
         escapeCsv(b.claimStatus || ''),
         escapeCsv(b.lastUpdatedByOwner || ''),
         escapeCsv(serializeReviewDistribution(b.reviewDistribution)),
-        escapeCsv(serializeReviewThemes(b.reviewThemes))
+        escapeCsv(serializeReviewThemes(b.reviewThemes)),
+        // ── R-STATE-FULL ──
+        // Identity
+        escapeCsv(b.knowledgeGraphId || ''),
+        // Geography
+        serializeCoordinate(b.latitude),
+        serializeCoordinate(b.longitude),
+        escapeCsv(b.postcode || ''),
+        escapeCsv(b.province || ''),
+        escapeCsv(b.countryCode || ''),
+        escapeCsv(b.timezone || ''),
+        escapeCsv(serializeAdminRegions(b.adminRegions)),
+        // Categories
+        escapeCsv(serializeCategoryNames(b.categoryNames)),
+        escapeCsv(serializeCategoryCodes(b.categoryCodes)),
+        escapeCsv(b.searchResultType || ''),
+        // Pricing
+        escapeCsv(b.priceRange || ''),
+        escapeCsv(serializePriceHistogram(b.priceHistogram)),
+        // Status / Hours
+        escapeCsv(b.openStatusShort || ''),
+        escapeCsv(b.openStatusFull || ''),
+        escapeCsv(serializeHoursWeekly(b.hoursWeekly)),
+        // Reservations / Media
+        escapeCsv(b.reservationUrl || ''),
+        escapeCsv(b.reservationDomain || ''),
+        escapeCsv(b.primaryPhotoUrl || ''),
+        // Owner
+        escapeCsv(b.ownerName || ''),
+        escapeCsv(b.ownerId || ''),
+        escapeCsv(b.ownerPhotoUrl || ''),
+        // Quality signals
+        escapeCsv(b.reviewSnippet || ''),
+        escapeCsv(serializeServiceOptions(b.serviceOptions)),
+        escapeCsv(b.websiteDomain || '')
     ]);
 
     return [
