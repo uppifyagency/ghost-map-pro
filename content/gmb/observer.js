@@ -101,6 +101,14 @@ export class DOMObserver {
         // still rely on the detail-panel back-fill when the user clicks).
         this._stateCidPhoneMap = new Map();
         this._stateCidPhoneMapSize = 0;
+        // R-STATE-FULL (2026-05-05): in addition to the phone-only legacy
+        // map, the watcher now ships the FULL field catalog per business
+        // (32+ fields including ratingDecimal, reviewsCount, hoursWeekly,
+        // serviceOptions, priceHistogram, owner info, etc). We cache it
+        // here and expose `_lookupStateBusiness(url)` for callers that
+        // want richer data than the phone fallback alone.
+        this._stateBusinessMap = new Map();
+        this._stateBusinessMapSize = 0;
         this._stateMessageListener = null;
     }
 
@@ -167,15 +175,28 @@ export class DOMObserver {
                 const data = event.data;
                 if (!data || data.type !== 'gmp:state-map') return;
                 const payload = data.payload;
-                if (!payload || !payload.map || typeof payload.map !== 'object') return;
-                this._stateCidPhoneMap = new Map();
-                for (const [cid, entry] of Object.entries(payload.map)) {
-                    if (cid && entry && (entry.formatted || entry.canonical)) {
-                        this._stateCidPhoneMap.set(cid.toLowerCase(), entry);
+                if (!payload) return;
+                // Phone-only map (legacy compat)
+                if (payload.map && typeof payload.map === 'object') {
+                    this._stateCidPhoneMap = new Map();
+                    for (const [cid, entry] of Object.entries(payload.map)) {
+                        if (cid && entry && (entry.formatted || entry.canonical)) {
+                            this._stateCidPhoneMap.set(cid.toLowerCase(), entry);
+                        }
                     }
+                    this._stateCidPhoneMapSize = this._stateCidPhoneMap.size;
                 }
-                this._stateCidPhoneMapSize = this._stateCidPhoneMap.size;
-                logger.debug(`[R-STATE] CID→phone map updated: ${this._stateCidPhoneMapSize} entries`);
+                // Full business field catalog
+                if (payload.businesses && typeof payload.businesses === 'object') {
+                    this._stateBusinessMap = new Map();
+                    for (const [cid, biz] of Object.entries(payload.businesses)) {
+                        if (cid && biz && typeof biz === 'object') {
+                            this._stateBusinessMap.set(cid.toLowerCase(), biz);
+                        }
+                    }
+                    this._stateBusinessMapSize = this._stateBusinessMap.size;
+                }
+                logger.debug(`[R-STATE] map updated: ${this._stateCidPhoneMapSize} phones, ${this._stateBusinessMapSize} full businesses`);
             };
             window.addEventListener('message', this._stateMessageListener);
 
@@ -199,7 +220,24 @@ export class DOMObserver {
             }
             this._stateCidPhoneMap.clear();
             this._stateCidPhoneMapSize = 0;
+            this._stateBusinessMap.clear();
+            this._stateBusinessMapSize = 0;
         } catch { /* best-effort */ }
+    }
+
+    /**
+     * R-STATE-FULL: lookup the FULL business field record by URL.
+     * Returns the catalog object (title, ratingDecimal, reviewsCount,
+     * categoryCodes, priceHistogram, hoursWeekly, serviceOptions, owner*,
+     * adminRegions, postcode, …) or null when no entry is cached. Used
+     * by callers that need richer data than the phone fallback alone.
+     * @public
+     */
+    lookupStateBusiness(url) {
+        if (!this._stateBusinessMap || this._stateBusinessMap.size === 0) return null;
+        const cid = this._cidFromUrl(url);
+        if (!cid) return null;
+        return this._stateBusinessMap.get(cid) || null;
     }
 
     /**
@@ -675,30 +713,72 @@ export class DOMObserver {
 
             const extractedData = this.selectorEngine.extractAll(container);
 
-            // R-STATE (2026-05-05): for restaurants/pizzerie/pub Maps does
-            // NOT render the phone in the list-card DOM. Before falling back
-            // to selector/regex extraction (which will return null for these
-            // categories), consult the APP_INITIALIZATION_STATE map cached
-            // by `_setupStateMapListener`. CID is parsed from the place URL.
+            // R-STATE (2026-05-05): consult APP_INITIALIZATION_STATE for
+            // fields Maps doesn't render in the list-card DOM. The watcher
+            // posts both a phone-only map (legacy) and the full business
+            // catalog (32+ fields). DOM-extracted values always win when
+            // present — state fills the holes.
             const statePhone = this._lookupStatePhone(url);
+            const stateBiz = this.lookupStateBusiness(url);
+
+            // Choose state-derived rating only when DOM didn't extract one.
+            // ratingDecimal is a number (e.g. 4.8); DOM rating may be string ("4,8") → parsed.
+            const stateRating = (stateBiz && typeof stateBiz.ratingDecimal === 'number') ? stateBiz.ratingDecimal : null;
+            const stateReviews = (stateBiz && typeof stateBiz.reviewsCount === 'number') ? stateBiz.reviewsCount : null;
+            const stateAddress = stateBiz?.addressFormatted || null;
+            const stateWebsite = stateBiz?.website || null;
+            const stateCategory = stateBiz?.primaryCategory || null;
+            const stateTitle = stateBiz?.title || null;
 
             const business = {
                 googleMapsUrl: url,
                 timestamp: Date.now(),
                 emailScraped: false,
-                title: extractedData.title || 'Unknown',
-                rating: extractedData.rating ? parseFloat(extractedData.rating) : null,
-                reviews: extractedData.reviews ? parseInt(extractedData.reviews) : null,
-                website: extractedData.website,
+                title: extractedData.title || stateTitle || 'Unknown',
+                rating: extractedData.rating ? parseFloat(extractedData.rating) : stateRating,
+                reviews: extractedData.reviews ? parseInt(extractedData.reviews) : stateReviews,
+                website: extractedData.website || stateWebsite,
                 // State-map phone wins over DOM extraction when the latter
                 // is null/empty (the typical case for pizzerie). When DOM
                 // extraction succeeded (e.g. amministrazioni pubbliche have
                 // phone in list-card text), we keep the DOM value — it
                 // reflects exactly what the user sees.
                 phone: extractedData.phone || statePhone,
-                address: extractedData.address,
-                category: extractedData.category || 'Uncategorized'
+                address: extractedData.address || stateAddress,
+                category: extractedData.category || stateCategory || 'Uncategorized'
             };
+
+            // R-STATE-FULL: attach extra state-derived fields. Sanitization
+            // below treats unknown fields conservatively (string-only path)
+            // so non-string fields (arrays, numbers, nested objects) pass
+            // through unchanged into the business record. They land in the
+            // SW for storage and CSV export.
+            if (stateBiz) {
+                if (stateBiz.placeId) business.placeId = business.placeId || stateBiz.placeId;
+                if (stateBiz.knowledgeGraphId) business.knowledgeGraphId = stateBiz.knowledgeGraphId;
+                if (typeof stateBiz.latitude === 'number') business.latitude = stateBiz.latitude;
+                if (typeof stateBiz.longitude === 'number') business.longitude = stateBiz.longitude;
+                if (stateBiz.postcode) business.postcode = stateBiz.postcode;
+                if (stateBiz.province) business.province = stateBiz.province;
+                if (stateBiz.countryCode) business.countryCode = stateBiz.countryCode;
+                if (stateBiz.timezone) business.timezone = stateBiz.timezone;
+                if (Array.isArray(stateBiz.adminRegions)) business.adminRegions = stateBiz.adminRegions;
+                if (Array.isArray(stateBiz.categoryNames)) business.categoryNames = stateBiz.categoryNames;
+                if (Array.isArray(stateBiz.categoryCodes)) business.categoryCodes = stateBiz.categoryCodes;
+                if (stateBiz.priceRangeText) business.priceRange = stateBiz.priceRangeText;
+                if (Array.isArray(stateBiz.priceHistogram)) business.priceHistogram = stateBiz.priceHistogram;
+                if (stateBiz.openStatusFull) business.openStatusFull = stateBiz.openStatusFull;
+                if (stateBiz.openStatusShort) business.openStatusShort = stateBiz.openStatusShort;
+                if (Array.isArray(stateBiz.hoursWeekly)) business.hoursWeekly = stateBiz.hoursWeekly;
+                if (stateBiz.reservationUrl) business.reservationUrl = stateBiz.reservationUrl;
+                if (stateBiz.reservationDomain) business.reservationDomain = stateBiz.reservationDomain;
+                if (stateBiz.primaryPhotoUrl) business.primaryPhotoUrl = stateBiz.primaryPhotoUrl;
+                if (stateBiz.ownerName) business.ownerName = stateBiz.ownerName;
+                if (stateBiz.ownerId) business.ownerId = stateBiz.ownerId;
+                if (stateBiz.reviewSnippet) business.reviewSnippet = stateBiz.reviewSnippet;
+                if (Array.isArray(stateBiz.serviceOptions)) business.serviceOptions = stateBiz.serviceOptions;
+                if (stateBiz.searchResultType) business.searchResultType = stateBiz.searchResultType;
+            }
 
             // ========== PATCH: Website fallback for hotels ==========
             // Now handled by SelectorEngine strategies

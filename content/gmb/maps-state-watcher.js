@@ -7,70 +7,118 @@
  * ──────────────────────────────────────────────────────────────────────────
  * WHY THIS EXISTS
  * ──────────────────────────────────────────────────────────────────────────
- * Google Maps DOES NOT render restaurant/pizzeria/pub phone numbers in the
- * search-results list-card DOM (empirically verified 0/12 cards across two
- * categories on 2026-05-05). The phone DOES exist client-side though — Maps
- * embeds it inside `window.APP_INITIALIZATION_STATE`, a deeply-nested
- * structure containing a JSPB-serialized payload (XSSI-prefixed JSON, ~890KB
- * for a typical pizzeria search). This script unpacks that payload, builds
- * a CID→phone lookup, and posts it to the ISOLATED-world observer via
- * `window.postMessage`.
+ * Google Maps does NOT render restaurant/pizzeria/pub phones in list-card
+ * DOM (empirically 0/12 pizzerie milano + 0/6 pub milano on 2026-05-05).
+ * Maps DOES embed phone — and a wealth of other detail-page fields — in
+ * `window.APP_INITIALIZATION_STATE`, a deeply-nested structure containing
+ * a JSPB-serialized payload (XSSI-prefixed JSON, ~890KB for a typical
+ * restaurant search). This watcher decodes the payload and ships a
+ * structured business-data map to the ISOLATED-world observer via
+ * `window.postMessage`. NO TABS OPENED. NO DOM RENDERING REQUIRED.
  *
- * Coverage measured on a live "pizzerie milano" search (after one scroll):
- *   - 9 of 12 visible list-cards mapped (~75%)
- *   - The 3 misses are the sponsored card and top-2 organic results which
- *     Maps loads from a separate cache without phone — for those, the
- *     existing detail-panel back-fill (extractDetailFields) still applies
- *     when the user clicks into them.
+ * ──────────────────────────────────────────────────────────────────────────
+ * EXTRACTED FIELDS (per business, keyed by CID)
+ * ──────────────────────────────────────────────────────────────────────────
+ * The structural paths below were reverse-engineered from a live audit
+ * (`pizzerie milano` search, 2026-05-05). Each numeric index references
+ * `business[1][N]` where N is a JSPB field tag stable for years.
+ *
+ *   IDENTITY
+ *     title              [11]   "Mani in Pasta"
+ *     cid                [10]   "0x...:0x..." (canonical Maps CID)
+ *     placeId            [78]   "ChIJ..." (Google Places API ID)
+ *     knowledgeGraphId   [89]   "/g/11t6ttgf2k"
+ *     allIdentifiers     [227][0]  [cid, _, _, kgId, placeId, ownerId1, ownerId2]
+ *
+ *   GEOGRAPHY
+ *     latitude           [9][2]
+ *     longitude          [9][3]
+ *     addressFormatted   [39]   "Via Giovanni da Procida, 1, 20149 Milano MI"
+ *     addressFull        [18]   "Mani in Pasta, Via Giovanni da Procida, 1, 20149 Milano MI"
+ *     addressLine1       [2][0]
+ *     addressLine2       [2][1]
+ *     street             [82][1]
+ *     city               [166]
+ *     adminRegions       [245][0][*][2][0][0]   ["Italia", "Lombardia", ...]
+ *     countryCode        [243]                  "IT"
+ *     languageCode       [110]                  "it"
+ *     timezone           [30]                   "Europe/Rome"
+ *     postcode           [183][1][4]            "20149"
+ *     province           [183][1][5]            "Città metropolitana di Milano"
+ *
+ *   CONTACT
+ *     phoneDigits        [178][0][3]            "3342887151"
+ *     phoneE164          [178][0][1][i].[0]     "+39 334 288 7151"  (where [1]===2)
+ *     phoneDisplay       [178][0][0]            "334 288 7151"
+ *     phoneTel           [178][0][5][0]         "tel:3342887151"
+ *     website            [7][0]                 "https://..."
+ *     websiteDomain      [7][1]                 "maniinpastagroup.com"
+ *     reservationUrl     [46][0][0]             "https://...guestplan.io/"
+ *     reservationDomain  [46][0][1]             "guestplan.io"
+ *
+ *   BUSINESS
+ *     categoryNames      [13]                   ["Pizzeria", "Ristorante italiano", ...]
+ *     categoryCodes      [76]                   [["pizza_restaurant","Pizza",2], ...]
+ *     primaryCategory    [13][0]                "Pizzeria"
+ *     searchResultType   [88][1]                "SearchResult.TYPE_PIZZA_RESTAURANT"
+ *
+ *   POPULARITY / PRICE
+ *     ratingDecimal      [4][7]                 4.8
+ *     reviewsCount       [4][8]                 3898 (integer)
+ *     reviewsText        [4][3][1]              "3.898 recensioni"
+ *     reviewsUrl         [4][3][0]              link to all reviews
+ *     priceRangeText     [4][2]                 "20-30 €"
+ *     priceHistogram     [4][9][0]              [{bucket, count, ratio}, ...] (review-perception)
+ *     reviewSnippet      [142][1][0][0][0][0]   "Simpatici e alla mano, pizze e tiramisù top!"
+ *
+ *   STATUS / HOURS
+ *     openStatusShort    [203][1][8][0]         "Aperto" / "Chiuso"
+ *     openStatusFull     [203][1][4][0]         "Aperto · Chiude alle ore 23"
+ *     hoursWeekly        [203][0]               [["martedì",2,[Y,M,D],[["12:30–15",[[12,30],[15]]]],0,1], ...]
+ *     diningPeriods      [118]                  [["Pranzo",...], ["Cena",...]]
+ *
+ *   MEDIA / OWNER
+ *     primaryPhotoUrl    [37][0][0][6][0]
+ *     ownerName          [57][1]                "Mani in Pasta (Proprietario)"
+ *     ownerId            [57][2]                Google account ID
+ *     ownerPhotoUrl      [157]
+ *
+ *   AMENITIES (variable count, ~13 categories × N options each)
+ *     serviceOptions     [100][1]               flat-extracted as [{category, name, present}]
+ *
+ * ──────────────────────────────────────────────────────────────────────────
+ * COVERAGE NOTES
+ * ──────────────────────────────────────────────────────────────────────────
+ * Across "pizzerie milano" + scroll, ~9 of 12 visible cards have full
+ * detail data; sponsored card + top-2 organic results load from a separate
+ * cache without phone (and without most other deep fields). Those 3 still
+ * rely on the detail-panel back-fill (extractDetailFields) when the user
+ * clicks into them.
  *
  * ──────────────────────────────────────────────────────────────────────────
  * SECURITY POSTURE
  * ──────────────────────────────────────────────────────────────────────────
- * - Read-only: never mutates any global, never overrides Maps internals.
- * - Posts ONLY a derived map (CID + phone strings) — never forwards the raw
- *   APP_INITIALIZATION_STATE blob, which contains user-account telemetry.
- * - Channel name `gmp:state-map` is namespaced and noise-tolerant.
- * - `targetOrigin: location.origin` on postMessage prevents leakage to
- *   cross-frame iframes.
- *
- * ──────────────────────────────────────────────────────────────────────────
- * STRUCTURAL PATTERN (live audit 2026-05-05)
- * ──────────────────────────────────────────────────────────────────────────
- * Inside the JSPB payload, each detail-rich business entry has shape:
- *
- *   business[1][10]   → "0x{HEX16}:0x{HEX16}"   (canonical CID)
- *   business[1][178]  → phone subtree:
- *     [0][1][1][0]    → "+39 XX XXXX XXXX"      (formatted, locale-aware)
- *     [0][5][0]       → "tel:NNNNNNNNNN"        (canonical digits)
- *
- * We do NOT hard-code the path `[64]` because Maps may re-shape the outer
- * structure between releases. Instead we walk the entire tree and recognize
- * the inner shape — this stays valid as long as Maps preserves the JSPB
- * field numbering for places, which it has done for years.
+ * - Read-only; never mutates Maps internals.
+ * - Posts only the derived business map (no raw state, no telemetry blobs).
+ * - `targetOrigin: location.origin` blocks cross-frame leaks.
+ * - Idempotent install guard.
  */
 
 (function gmpMapsStateWatcher() {
     'use strict';
 
-    // ─── Idempotency guard ────────────────────────────────────────────────
-    // Two MAIN-world content scripts may install on bfcache restore; bail
-    // cleanly if a watcher is already running in this page.
     if (window.__gmpMapsStateWatcherInstalled) return;
     window.__gmpMapsStateWatcherInstalled = true;
 
     const CHANNEL = 'gmp:state-map';
-    const POLL_INTERVAL_MS = 4000;     // Re-extract every 4s (Maps grows state on scroll)
-    const MAX_POLL_MS = 5 * 60 * 1000; // Stop after 5 minutes of activity
+    const POLL_INTERVAL_MS = 4000;
+    const MAX_POLL_MS = 5 * 60 * 1000;
     const CID_RE = /^0x[0-9a-f]{16}:0x[0-9a-f]{16}$/i;
 
-    let lastMapJson = '';   // Memoization to avoid posting unchanged maps
+    let lastMapJson = '';
     let pollStartedAt = Date.now();
     let pollHandle = null;
 
-    /**
-     * Find the largest XSSI-prefixed payload anywhere in APP_INITIALIZATION_STATE.
-     * Maps may stash multiple JSPB blobs; the place-detail one is the largest.
-     */
     function findJspbPayload(state) {
         let candidate = null;
         function search(node, depth) {
@@ -89,81 +137,306 @@
                 for (const k of Object.keys(node)) search(node[k], depth + 1);
             }
         }
-        try {
-            search(state, 0);
-        } catch { /* ignore traversal errors */ }
+        try { search(state, 0); } catch { /* ignore */ }
         return candidate;
     }
 
     /**
-     * Parse the JSPB payload and walk the tree, extracting CID→phone pairs.
-     * Returns a plain object map (postMessage-cloneable).
+     * Safe nested getter — returns null on any null/undefined link in the path.
      */
-    function buildCidPhoneMap(state) {
+    function get(root, path) {
+        let v = root;
+        for (const p of path) {
+            if (v == null) return null;
+            v = v[p];
+        }
+        return v == null ? null : v;
+    }
+
+    /**
+     * Parse `"3.898 recensioni"` / `"3,898 reviews"` → 3898. Italian uses
+     * "." as thousands separator; English uses ",". Both are normalized.
+     */
+    function parseReviewsCount(text) {
+        if (!text || typeof text !== 'string') return null;
+        const m = text.match(/[\d.,]+/);
+        if (!m) return null;
+        const n = parseInt(m[0].replace(/[.,]/g, ''), 10);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    /**
+     * Extract E.164 from phone subtree. Maps stores variants:
+     *   subtree[0][1] = [["3342887151", 1], ["+39 334 288 7151", 2]]
+     * Variant `[1]===2` is the international/E.164 form. We prefer it.
+     */
+    function pickE164(subtree) {
+        const variants = get(subtree, [0, 1]);
+        if (!Array.isArray(variants)) return null;
+        for (const v of variants) {
+            if (Array.isArray(v) && v[1] === 2 && typeof v[0] === 'string') return v[0];
+        }
+        return null;
+    }
+
+    /**
+     * Build the structured `phone` object from `inner[178]`.
+     */
+    function extractPhone(inner) {
+        const sub = inner[178];
+        if (!sub) return null;
+        const tel = get(sub, [0, 5, 0]);
+        const digits = get(sub, [0, 3]);
+        const display = get(sub, [0, 0]);
+        const e164 = pickE164(sub);
+        if (!digits && !tel && !display) return null;
+        return {
+            digits: typeof digits === 'string' ? digits : null,
+            e164: typeof e164 === 'string' ? e164 : null,
+            display: typeof display === 'string' ? display : null,
+            tel: typeof tel === 'string' ? tel : null
+        };
+    }
+
+    /**
+     * Service options: flatten `inner[100][1]` (array of categories, each
+     * with sub-options). Each option's `[2][0] === 1` means "present", `0`
+     * means "absent" (Maps shows them as ✓/✗ in the UI). We keep both.
+     */
+    function extractServiceOptions(inner) {
+        const cats = get(inner, [100, 1]);
+        if (!Array.isArray(cats)) return null;
+        const out = [];
+        for (const cat of cats) {
+            if (!Array.isArray(cat)) continue;
+            const catName = cat[1];
+            const opts = cat[2];
+            if (!Array.isArray(opts)) continue;
+            for (const opt of opts) {
+                if (!Array.isArray(opt)) continue;
+                const name = opt[1];
+                const present = get(opt, [2, 0]) === 1;
+                if (name) out.push({ category: catName, name, present });
+            }
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * Price histogram: `inner[4][9][0]` is the array of buckets. Each is:
+     *   [["E:EUR_10_TO_20","10-20 €","Da 10 € a 20 €"], [reviewCount, ratio, isPrimary], ...]
+     */
+    function extractPriceHistogram(inner) {
+        const buckets = get(inner, [4, 9, 0]);
+        if (!Array.isArray(buckets)) return null;
+        const out = [];
+        for (const b of buckets) {
+            if (!Array.isArray(b)) continue;
+            const labelArr = b[0];
+            const stats = b[1];
+            const bucketLabel = Array.isArray(labelArr) ? labelArr[1] : null;
+            const longLabel = Array.isArray(labelArr) ? labelArr[2] : null;
+            const reviewCount = Array.isArray(stats) ? stats[0] : null;
+            const ratio = Array.isArray(stats) ? stats[1] : null;
+            const isPrimary = Array.isArray(stats) && stats[2] === 1;
+            if (bucketLabel) out.push({ bucket: bucketLabel, longLabel, reviewCount, ratio, isPrimary });
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * Categories with stable codes: `inner[76]` is `[["pizza_restaurant","Pizza",2], ...]`.
+     */
+    function extractCategoryCodes(inner) {
+        const cats = inner[76];
+        if (!Array.isArray(cats)) return null;
+        const out = [];
+        for (const c of cats) {
+            if (!Array.isArray(c)) continue;
+            out.push({ code: c[0] || null, display: c[1] || null });
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * Weekly hours: `inner[203][0]` is per-day:
+     *   ["martedì", dayIdx, [Y,M,D], [["12:30–15",[[12,30],[15]]]], 0, 1]
+     */
+    function extractWeeklyHours(inner) {
+        const days = get(inner, [203, 0]);
+        if (!Array.isArray(days)) return null;
+        const out = [];
+        for (const d of days) {
+            if (!Array.isArray(d)) continue;
+            const dayName = d[0];
+            const dayIdx = d[1];
+            const date = Array.isArray(d[2]) ? { y: d[2][0], m: d[2][1], d: d[2][2] } : null;
+            const periods = (d[3] || []).map(p => {
+                if (!Array.isArray(p)) return null;
+                return { display: p[0], structured: p[1] };
+            }).filter(Boolean);
+            out.push({ dayName, dayIdx, date, periods });
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * Administrative regions: `inner[245][0]` is an array of [_, _, [[name, ...], ...], ...].
+     */
+    function extractAdminRegions(inner) {
+        const arr = get(inner, [245, 0]);
+        if (!Array.isArray(arr)) return null;
+        const out = [];
+        for (const r of arr) {
+            const name = get(r, [2, 0, 0]);
+            if (typeof name === 'string') out.push(name);
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * Build the FULL business record from a single business' inner array.
+     * Returns null when the entry isn't a valid business (no CID).
+     */
+    function extractBusiness(inner) {
+        if (!Array.isArray(inner) || inner.length < 11) return null;
+        const cid = inner[10];
+        if (typeof cid !== 'string' || !CID_RE.test(cid)) return null;
+
+        const phone = extractPhone(inner);
+        const reviewsText = get(inner, [4, 3, 1]);
+        const reviewsCount = typeof inner[4]?.[8] === 'number' ? inner[4][8] : parseReviewsCount(reviewsText);
+        const ratingDecimal = typeof inner[4]?.[7] === 'number' ? inner[4][7] : null;
+
+        return {
+            // identity
+            cid: cid.toLowerCase(),
+            title: typeof inner[11] === 'string' ? inner[11] : null,
+            placeId: typeof inner[78] === 'string' ? inner[78] : null,
+            knowledgeGraphId: typeof inner[89] === 'string' ? inner[89] : null,
+            // geography
+            latitude: typeof get(inner, [9, 2]) === 'number' ? inner[9][2] : null,
+            longitude: typeof get(inner, [9, 3]) === 'number' ? inner[9][3] : null,
+            addressFormatted: typeof inner[39] === 'string' ? inner[39] : null,
+            addressFull: typeof inner[18] === 'string' ? inner[18] : null,
+            addressLine1: typeof get(inner, [2, 0]) === 'string' ? inner[2][0] : null,
+            addressLine2: typeof get(inner, [2, 1]) === 'string' ? inner[2][1] : null,
+            street: typeof get(inner, [82, 1]) === 'string' ? inner[82][1] : null,
+            city: typeof inner[166] === 'string' ? inner[166] : null,
+            postcode: typeof get(inner, [183, 1, 4]) === 'string' ? inner[183][1][4] : null,
+            province: typeof get(inner, [183, 1, 5]) === 'string' ? inner[183][1][5] : null,
+            countryCode: typeof inner[243] === 'string' ? inner[243] : null,
+            languageCode: typeof inner[110] === 'string' ? inner[110] : null,
+            timezone: typeof inner[30] === 'string' ? inner[30] : null,
+            adminRegions: extractAdminRegions(inner),
+            // contact
+            phone,
+            website: typeof get(inner, [7, 0]) === 'string' ? inner[7][0] : null,
+            websiteDomain: typeof get(inner, [7, 1]) === 'string' ? inner[7][1] : null,
+            reservationUrl: typeof get(inner, [46, 0, 0]) === 'string' ? inner[46][0][0] : null,
+            reservationDomain: typeof get(inner, [46, 0, 1]) === 'string' ? inner[46][0][1] : null,
+            // business
+            categoryNames: Array.isArray(inner[13]) ? inner[13].filter(s => typeof s === 'string') : null,
+            primaryCategory: typeof get(inner, [13, 0]) === 'string' ? inner[13][0] : null,
+            categoryCodes: extractCategoryCodes(inner),
+            searchResultType: typeof get(inner, [88, 1]) === 'string' ? inner[88][1] : null,
+            // popularity / price
+            ratingDecimal,
+            reviewsCount,
+            reviewsText: typeof reviewsText === 'string' ? reviewsText : null,
+            reviewsUrl: typeof get(inner, [4, 3, 0]) === 'string' ? inner[4][3][0] : null,
+            priceRangeText: typeof get(inner, [4, 2]) === 'string' ? inner[4][2] : null,
+            priceHistogram: extractPriceHistogram(inner),
+            // Path: i[142][1][0] = [null, [[snippet_text, offsets], null, photo_url], null, total_reviews, ...]
+            reviewSnippet: typeof get(inner, [142, 1, 0, 1, 0, 0]) === 'string' ? inner[142][1][0][1][0][0] : null,
+            // status / hours
+            openStatusShort: typeof get(inner, [203, 1, 8, 0]) === 'string' ? inner[203][1][8][0] : null,
+            openStatusFull: typeof get(inner, [203, 1, 4, 0]) === 'string' ? inner[203][1][4][0] : null,
+            hoursWeekly: extractWeeklyHours(inner),
+            // media / owner
+            primaryPhotoUrl: typeof get(inner, [37, 0, 0, 6, 0]) === 'string' ? inner[37][0][0][6][0] : null,
+            ownerName: typeof get(inner, [57, 1]) === 'string' ? inner[57][1] : null,
+            ownerId: typeof get(inner, [57, 2]) === 'string' ? inner[57][2] : null,
+            ownerPhotoUrl: typeof inner[157] === 'string' ? inner[157] : null,
+            // amenities
+            serviceOptions: extractServiceOptions(inner)
+        };
+    }
+
+    /**
+     * Walk the parsed JSPB tree and collect every business entry into a
+     * map keyed by lowercased CID.
+     */
+    function buildBusinessMap(state) {
         if (!state) return null;
         const raw = findJspbPayload(state);
         if (!raw) return null;
-
         const trimmed = raw.slice(raw.indexOf('\n') + 1);
         let parsed;
-        try {
-            parsed = JSON.parse(trimmed);
-        } catch {
-            return null;
-        }
+        try { parsed = JSON.parse(trimmed); } catch { return null; }
 
         const map = {};
         function walk(node) {
             if (!Array.isArray(node)) return;
             const inner = node[1];
-            if (Array.isArray(inner) && inner.length > 178) {
-                const cid = inner[10];
-                const subtree = inner[178];
-                if (typeof cid === 'string' && CID_RE.test(cid) && subtree) {
-                    let formatted = null;
-                    let canonical = null;
-                    try {
-                        const f = subtree?.[0]?.[1]?.[1]?.[0];
-                        if (typeof f === 'string' && f.length >= 6) formatted = f;
-                        const tel = subtree?.[0]?.[5]?.[0];
-                        if (typeof tel === 'string' && tel.startsWith('tel:')) {
-                            canonical = tel.slice(4);
-                        }
-                    } catch { /* ignore */ }
-                    if (formatted || canonical) {
-                        map[cid.toLowerCase()] = { formatted, canonical };
-                    }
+            if (Array.isArray(inner) && inner.length > 10) {
+                const biz = extractBusiness(inner);
+                if (biz && biz.cid) {
+                    // First occurrence wins (deeper duplicates are usually the
+                    // less-rich variant pulled in by "related searches" carousels).
+                    if (!map[biz.cid]) map[biz.cid] = biz;
                 }
             }
-            for (let i = 0; i < node.length; i++) walk(node[i]);
+            for (let j = 0; j < node.length; j++) walk(node[j]);
         }
 
-        try {
-            walk(parsed);
-        } catch { /* ignore */ }
+        try { walk(parsed); } catch { /* ignore */ }
+        return map;
+    }
 
+    /**
+     * Backward-compat shim: the earlier observer.js builds a CID→{formatted,
+     * canonical} phone map. We expose that view as `map` AND ship the full
+     * business records under `businesses` so newer observer code can pick
+     * up the rich fields without breaking older deployments.
+     */
+    function buildCidPhoneMap(state) {
+        const businesses = buildBusinessMap(state);
+        if (!businesses) return null;
+        const map = {};
+        for (const [cid, biz] of Object.entries(businesses)) {
+            if (!biz.phone) continue;
+            const formatted = biz.phone.e164 || biz.phone.display || null;
+            const canonical = biz.phone.digits || null;
+            if (formatted || canonical) map[cid] = { formatted, canonical };
+        }
         return map;
     }
 
     function tick() {
         try {
             const state = window.APP_INITIALIZATION_STATE;
+            const businesses = buildBusinessMap(state);
             const map = buildCidPhoneMap(state);
-            if (map && Object.keys(map).length > 0) {
-                const json = JSON.stringify(map);
-                // Only post if changed from previous tick (memoization)
+            if (businesses && Object.keys(businesses).length > 0) {
+                const json = JSON.stringify({ b: businesses, m: map });
                 if (json !== lastMapJson) {
                     lastMapJson = json;
                     window.postMessage({
                         type: CHANNEL,
-                        payload: { map, size: Object.keys(map).length, ts: Date.now() }
+                        payload: {
+                            map,                                  // legacy phone map
+                            businesses,                           // full field catalog
+                            size: Object.keys(businesses).length,
+                            phoneSize: map ? Object.keys(map).length : 0,
+                            ts: Date.now()
+                        }
                     }, location.origin);
                 }
             }
         } catch { /* never throw from a watcher */ }
 
         if (Date.now() - pollStartedAt > MAX_POLL_MS) {
-            // Stop polling; observer can request a one-shot via `gmp:state-map-request`.
             if (pollHandle) {
                 clearInterval(pollHandle);
                 pollHandle = null;
@@ -171,24 +444,15 @@
         }
     }
 
-    // Listen for on-demand re-extract requests from the isolated world
     window.addEventListener('message', (event) => {
         if (event.source !== window) return;
         if (event.data?.type !== 'gmp:state-map-request') return;
-        // Reset memoization so the next post fires even if the map is unchanged
         lastMapJson = '';
-        // Reset poll window so we keep polling for another 5min after the user
-        // actively requested a refresh (typically when they kicked off a scrape).
         pollStartedAt = Date.now();
-        if (!pollHandle) {
-            pollHandle = setInterval(tick, POLL_INTERVAL_MS);
-        }
+        if (!pollHandle) pollHandle = setInterval(tick, POLL_INTERVAL_MS);
         tick();
     });
 
-    // Initial tick (Maps' state is usually populated by the time content
-    // scripts run at document_idle, but we re-poll because the state grows
-    // as the user scrolls and Maps fetches more results).
     tick();
     pollHandle = setInterval(tick, POLL_INTERVAL_MS);
 })();
