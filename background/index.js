@@ -1006,19 +1006,30 @@ async function handleBusinessEnrichment(payload) {
         if (!payload || !payload.googleMapsUrl || !payload.fields) {
             return { status: 'rejected', error: 'invalid_payload' };
         }
-        // Two-step URL normalization to match the DB key produced by
-        // saveBusiness:
-        //   1. urlNormalizer.normalizeGoogleMapsUrl  → "?cid=0x...:0x..." (raw ':')
-        //   2. db._normalizeGoogleMapsUrl runs `new URL(x).toString()` which
-        //      URL-encodes the ':' to '%3A' before storing the record.
-        // Without step 2, getBusiness() looks up a key with raw ':' and never
-        // matches the saved record (key has '%3A') — silent enrichment loss.
-        // 2026-05-06 (v9.8): regression observed in real-Chrome smoke test —
-        // 65 cards extracted, ~46 fired detail-fetch successfully, but only
-        // 19 phones in the CSV (all from APP_INITIALIZATION_STATE prefetch).
+        // Replicate db.js _normalizeGoogleMapsUrl EXACTLY — saveBusiness uses
+        // it to compute the DB key. The key trick: `new URL(x).toString()`
+        // alone preserves ':' in the query (it's a sub-delim, valid). But
+        // calling `urlObj.searchParams.delete(...)` forces re-serialization
+        // through URLSearchParams, which percent-encodes ':' → '%3A'.
+        // Verified empirically 2026-05-06 in MCP browser:
+        //   new URL('?cid=0x:0x').toString()              → '?cid=0x:0x'
+        //   urlObj.searchParams.delete('hl'); toString() → '?cid=0x%3A0x'
+        // Without replicating the searchParams operation, getBusiness misses.
         const normalizedUrl = normalizeGoogleMapsUrl(payload.googleMapsUrl);
         let dbKey = normalizedUrl;
-        try { dbKey = new URL(normalizedUrl).toString(); } catch { /* keep raw */ }
+        try {
+            let s = String(normalizedUrl).replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+            const u = new URL(s);
+            // Same param drops as db.js _normalizeGoogleMapsUrl — even if not
+            // present, calling delete() forces re-serialization which encodes
+            // ':' → '%3A' to match the stored key.
+            u.searchParams.delete('hl');
+            u.searchParams.delete('authuser');
+            u.searchParams.delete('biw');
+            u.searchParams.delete('bih');
+            u.searchParams.delete('dpr');
+            dbKey = u.toString();
+        } catch { /* keep raw */ }
         let existing = await getBusiness(dbKey);
         if (!existing && dbKey !== normalizedUrl) {
             // Defensive: also try the raw-':' form in case of legacy records
