@@ -1006,10 +1006,26 @@ async function handleBusinessEnrichment(payload) {
         if (!payload || !payload.googleMapsUrl || !payload.fields) {
             return { status: 'rejected', error: 'invalid_payload' };
         }
+        // Two-step URL normalization to match the DB key produced by
+        // saveBusiness:
+        //   1. urlNormalizer.normalizeGoogleMapsUrl  → "?cid=0x...:0x..." (raw ':')
+        //   2. db._normalizeGoogleMapsUrl runs `new URL(x).toString()` which
+        //      URL-encodes the ':' to '%3A' before storing the record.
+        // Without step 2, getBusiness() looks up a key with raw ':' and never
+        // matches the saved record (key has '%3A') — silent enrichment loss.
+        // 2026-05-06 (v9.8): regression observed in real-Chrome smoke test —
+        // 65 cards extracted, ~46 fired detail-fetch successfully, but only
+        // 19 phones in the CSV (all from APP_INITIALIZATION_STATE prefetch).
         const normalizedUrl = normalizeGoogleMapsUrl(payload.googleMapsUrl);
-        const existing = await getBusiness(normalizedUrl);
+        let dbKey = normalizedUrl;
+        try { dbKey = new URL(normalizedUrl).toString(); } catch { /* keep raw */ }
+        let existing = await getBusiness(dbKey);
+        if (!existing && dbKey !== normalizedUrl) {
+            // Defensive: also try the raw-':' form in case of legacy records
+            existing = await getBusiness(normalizedUrl);
+        }
         if (!existing) {
-            logger.debug(`[ENRICH] No existing business for ${normalizedUrl} — skip`);
+            logger.info(`[ENRICH] No existing business for ${dbKey} — skip`);
             return { status: 'not_found' };
         }
 
