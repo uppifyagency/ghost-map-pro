@@ -587,9 +587,12 @@
         try {
             const url = location.href;
             if (!/\/maps\/(search|place)\//.test(url)) return;
-            // Already reloaded once this session — don't loop
+            // Sentinel keyed by pathname — a previous reload on /maps/search/X
+            // must NOT block a new reload on /maps/search/Y (SPA navigation
+            // between distinct queries). Each search URL gets one chance.
+            const pathKey = 'gmpAutoReloaded:' + location.pathname;
             try {
-                if (sessionStorage.getItem('gmpAutoReloaded') === '1') return;
+                if (sessionStorage.getItem(pathKey) === '1') return;
             } catch { return; /* sessionStorage blocked → bail safely */ }
 
             // Wait briefly so async hydration has a chance to finish first.
@@ -609,18 +612,61 @@
                     if (json.length >= 100_000) return;
                     // Confirm anemia: there's no JSPB payload either
                     if (findJspbPayload(state)) return;
+                    // If the network interceptor has already populated the
+                    // accumulator (post-v9.7 SCROLL-CAPTURE), reloading would
+                    // throw away that work. Skip when we already have data.
+                    if (Object.keys(accumulatedBusinesses).length >= 5) return;
 
-                    try { sessionStorage.setItem('gmpAutoReloaded', '1'); } catch { return; }
+                    try { sessionStorage.setItem(pathKey, '1'); } catch { return; }
                     // eslint-disable-next-line no-console
                     console.warn(
                         '[GhostMap state-watcher] anemic state (' +
                         Math.round(json.length / 1024) +
-                        'KB) on a search/place URL — auto-reloading ONCE to repopulate APP_INITIALIZATION_STATE with the current URL\'s data...'
+                        'KB) on ' + location.pathname +
+                        ' — auto-reloading ONCE to repopulate APP_INITIALIZATION_STATE.'
                     );
                     // Defer the actual reload one tick so the warn flushes
                     setTimeout(() => location.reload(), 50);
                 } catch { /* never throw from auto-reload */ }
             }, 1500);
+        } catch { /* ignore */ }
+    }
+
+    /**
+     * Re-run the auto-reload check whenever Maps SPA-navigates. Maps does
+     * NOT do a real page reload when the user types a new search; it only
+     * mutates `location` via `history.pushState/replaceState`. Without this
+     * hook, the auto-reload guard fires only once at install time — when
+     * the user is still on `/maps` (homepage) — and never again when they
+     * search and the URL transitions to `/maps/search/X` (where state is
+     * still the anemic homepage value because Maps never re-rendered).
+     *
+     * We monkey-patch history.pushState/replaceState (idempotent), listen
+     * to the synthetic `ghostmap:locationchange` event we dispatch from
+     * inside, and re-evaluate. Per-pathname sentinel above ensures one
+     * reload per distinct search URL.
+     */
+    function installUrlChangeWatcher() {
+        if (window.__gmpUrlChangeHooked) return;
+        window.__gmpUrlChangeHooked = true;
+        try {
+            const origPush = history.pushState;
+            const origReplace = history.replaceState;
+            history.pushState = function (...args) {
+                const r = origPush.apply(this, args);
+                try { window.dispatchEvent(new Event('gmp:urlchange')); } catch { /* ignore */ }
+                return r;
+            };
+            history.replaceState = function (...args) {
+                const r = origReplace.apply(this, args);
+                try { window.dispatchEvent(new Event('gmp:urlchange')); } catch { /* ignore */ }
+                return r;
+            };
+            const onChange = () => {
+                try { maybeAutoReloadForState(); } catch { /* ignore */ }
+            };
+            window.addEventListener('popstate', onChange);
+            window.addEventListener('gmp:urlchange', onChange);
         } catch { /* ignore */ }
     }
 
@@ -720,6 +766,7 @@
     }
 
     installNetworkInterceptor();
+    installUrlChangeWatcher();
     maybeAutoReloadForState();
 
     tick();
