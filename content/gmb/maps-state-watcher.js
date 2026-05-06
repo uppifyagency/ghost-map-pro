@@ -119,8 +119,13 @@
     // this flag so the production console isn't noisy with extension chatter.
     // `warn` calls (anemic state, JSPB-with-zero-businesses, auto-reload)
     // are always visible — they signal real problems users should see.
-    // Flip to true via `window.__gmpStateWatcherDebug = true` then reload.
-    const DEBUG = !!window.__gmpStateWatcherDebug;
+    // Two enable paths:
+    //   1. `localStorage.setItem('gmp.stateWatcherDebug','1')` — survives reload
+    //   2. `window.__gmpStateWatcherDebug = true` — volatile, lost on reload
+    function lsFlag(key) {
+        try { return localStorage.getItem(key) === '1'; } catch { return false; }
+    }
+    const DEBUG = lsFlag('gmp.stateWatcherDebug') || !!window.__gmpStateWatcherDebug;
 
     let lastMapJson = '';
     let pollStartedAt = Date.now();

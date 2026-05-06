@@ -387,13 +387,17 @@ export class DOMObserver {
      */
     _maybeFireDetailFetch(business) {
         try {
-            // 3 ways to enable, in priority order:
+            // 4 ways to enable, in priority order:
             //   1. CONFIG.detailFetch.enabled = true (file-based, requires extension reload)
-            //   2. _detailFetchFlagFromMain (cached from MAIN→ISOLATED postMessage bridge —
-            //      set when user does `window.__gmpEnableDetailFetch=true` then page reload)
-            //   3. window.__gmpEnableDetailFetch (ISOLATED-world only — set by other ISOLATED-world
-            //      scripts; cross-world toggles need path #2)
+            //   2. localStorage `gmp.detailFetchEnabled === '1'` (per-origin, survives page reload)
+            //   3. _detailFetchFlagFromMain (cached from MAIN→ISOLATED postMessage bridge —
+            //      set when user did `window.__gmpEnableDetailFetch=true` then page reload)
+            //   4. window.__gmpEnableDetailFetch (ISOLATED-world only — volatile, redundant
+            //      with #3 when MAIN→ISOLATED bridge is intact)
+            let lsEnabled = false;
+            try { lsEnabled = localStorage.getItem('gmp.detailFetchEnabled') === '1'; } catch { /* ignore */ }
             const flagOn = (CONFIG.detailFetch && CONFIG.detailFetch.enabled === true)
+                || lsEnabled
                 || this._detailFetchFlagFromMain === true
                 || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
             if (!flagOn) return;

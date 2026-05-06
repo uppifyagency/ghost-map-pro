@@ -39,9 +39,25 @@
     const FLAG_STATE_CHANNEL = 'gmp:detail:flag-state';
     const FLAG_REQUEST_CHANNEL = 'gmp:detail:flag-request';
 
-    // Verbose diagnostic toggle. Flip to true via
-    // `window.__gmpDetailFetcherDebug = true` then reload.
-    const DEBUG = !!window.__gmpDetailFetcherDebug;
+    // Read a localStorage flag without throwing if storage is blocked
+    // (some private-browsing modes). Falls back to false on any failure.
+    function lsFlag(key) {
+        try { return localStorage.getItem(key) === '1'; } catch { return false; }
+    }
+
+    // Verbose diagnostic toggle. Two enable paths:
+    //   1. `localStorage.setItem('gmp.detailFetcherDebug','1')` — survives reload
+    //   2. `window.__gmpDetailFetcherDebug = true` — volatile, lost on reload
+    const DEBUG = lsFlag('gmp.detailFetcherDebug') || !!window.__gmpDetailFetcherDebug;
+
+    // Feature flag — re-read on every broadcast so DevTools toggles
+    // mid-session are reflected on the next observer query. Two paths:
+    //   1. `localStorage.setItem('gmp.detailFetchEnabled','1')` — survives reload
+    //   2. `window.__gmpEnableDetailFetch = true` — volatile, lost on reload
+    // Either path works; localStorage is the persistent dev-test path.
+    function isFeatureEnabled() {
+        return lsFlag('gmp.detailFetchEnabled') || !!window.__gmpEnableDetailFetch;
+    }
 
     const CONFIG = {
         concurrency: 3,
@@ -270,7 +286,7 @@
      * work end-to-end after a Maps page reload.
      */
     function broadcastFlagState() {
-        const enabled = !!window.__gmpEnableDetailFetch;
+        const enabled = isFeatureEnabled();
         try {
             window.postMessage({ type: FLAG_STATE_CHANNEL, enabled }, location.origin);
             if (DEBUG) {

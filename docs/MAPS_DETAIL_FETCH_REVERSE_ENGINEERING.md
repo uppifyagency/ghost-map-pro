@@ -327,13 +327,23 @@ This is the test session you run **before** flipping `CONFIG.detailFetch.enabled
 
 There are **two paths** to enable the feature flag — pick whichever fits your test loop:
 
-**Path 1 — File-based (no browser ceremony, requires extension reload)**
+**Path 1 — localStorage (RECOMMENDED for dev iteration)**
 
-Edit `lib/config.js`, set `detailFetch.enabled: true`. Then `chrome://extensions` → click the reload arrow on the Ghost Map Pro card.
+Paste once in DevTools console of any Maps tab:
 
-**Path 2 — Console toggle (no file edit, requires Maps page reload only)**
+```js
+localStorage.setItem('gmp.stateWatcherDebug', '1');
+localStorage.setItem('gmp.detailFetcherDebug', '1');
+localStorage.setItem('gmp.detailFetchEnabled', '1');
+```
 
-Paste in DevTools console (Maps tab):
+These keys are **per-origin** (google.com) and **persist across page reloads, tab closes, browser restarts**. Reload the Maps page (Cmd+R) once and the new flag is picked up. To disable, replace `'1'` with `localStorage.removeItem(...)` and reload.
+
+**Path 2 — File-based (for production rollout)**
+
+Edit `lib/config.js`, set `detailFetch.enabled: true`. Then `chrome://extensions` → click the reload arrow on the Ghost Map Pro card. Best for releasing the feature to all users.
+
+**Path 3 — Window-based (volatile, NOT recommended)**
 
 ```js
 window.__gmpStateWatcherDebug = true;
@@ -341,7 +351,9 @@ window.__gmpDetailFetcherDebug = true;
 window.__gmpEnableDetailFetch = true;
 ```
 
-Reload the Maps page (Cmd+R). You should see in console:
+These are lost on every page reload (each Cmd+R creates a fresh `window`). Useful only for "I want to test this once without persisting state". For real iterative testing always use Path 1.
+
+After enabling via any of the 3 paths, you should see in console:
 
 ```
 [GhostMap state-watcher] installed (MAIN world)
