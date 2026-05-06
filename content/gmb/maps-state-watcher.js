@@ -115,6 +115,13 @@
     const MAX_POLL_MS = 5 * 60 * 1000;
     const CID_RE = /^0x[0-9a-f]{16}:0x[0-9a-f]{16}$/i;
 
+    // Verbose diagnostic toggle. `info` and `debug` calls are gated behind
+    // this flag so the production console isn't noisy with extension chatter.
+    // `warn` calls (anemic state, JSPB-with-zero-businesses, auto-reload)
+    // are always visible — they signal real problems users should see.
+    // Flip to true via `window.__gmpStateWatcherDebug = true` then reload.
+    const DEBUG = !!window.__gmpStateWatcherDebug;
+
     let lastMapJson = '';
     let pollStartedAt = Date.now();
     let pollHandle = null;
@@ -426,20 +433,6 @@
     }
 
     /**
-     * Strip the XSSI prefix from a Maps XHR/fetch response body and merge
-     * any business entries it contains. Maps streams JSPB blobs as plain
-     * text starting with `)]}'\n`. Returns count of NEW businesses added.
-     */
-    function mergeFromResponseText(text) {
-        if (!text || typeof text !== 'string') return 0;
-        if (!text.startsWith(")]}'")) return 0;
-        const trimmed = text.slice(text.indexOf('\n') + 1);
-        let parsed;
-        try { parsed = JSON.parse(trimmed); } catch { return 0; }
-        return mergeFromParsedJspb(parsed);
-    }
-
-    /**
      * Backward-compat shim: the earlier observer.js builds a CID→{formatted,
      * canonical} phone map. We expose that view as `map` AND ship the full
      * business records under `businesses` so newer observer code can pick
@@ -482,10 +475,12 @@
                             ts: Date.now()
                         }
                     }, location.origin);
-                    try {
-                        // eslint-disable-next-line no-console
-                        console.info(`[GhostMap state-watcher] posted map: ${sizeB} businesses, ${sizeP} phones`);
-                    } catch { /* ignore */ }
+                    if (DEBUG) {
+                        try {
+                            // eslint-disable-next-line no-console
+                            console.info(`[GhostMap state-watcher] posted map: ${sizeB} businesses, ${sizeP} phones`);
+                        } catch { /* ignore */ }
+                    }
                 }
             } else {
                 // Discriminating diagnostic — emit AT MOST every 30s so we
@@ -499,7 +494,7 @@
                     lastDiagWarnedAt = now;
                     try {
                         if (!state) {
-                            console.debug('[GhostMap state-watcher] no APP_INITIALIZATION_STATE yet');
+                            if (DEBUG) console.debug('[GhostMap state-watcher] no APP_INITIALIZATION_STATE yet');
                         } else {
                             const sizeKb = Math.round(JSON.stringify(state).length / 1024);
                             const raw = findJspbPayload(state);
@@ -516,7 +511,7 @@
                                         `state stays at the homepage value. FIX: refresh the page (Cmd+R) so Maps ` +
                                         `reloads APP_INITIALIZATION_STATE with the current search URL's data.`
                                     );
-                                } else {
+                                } else if (DEBUG) {
                                     // Bare /maps homepage (or other non-search URL): expected idle state.
                                     console.debug(
                                         `[GhostMap state-watcher] idle on Maps homepage (${sizeKb}KB state, no search active). ` +
@@ -534,7 +529,9 @@
                 }
             }
         } catch (e) {
-            try { console.debug('[GhostMap state-watcher] tick error:', e?.message); } catch { /* ignore */ }
+            if (DEBUG) {
+                try { console.debug('[GhostMap state-watcher] tick error:', e?.message); } catch { /* ignore */ }
+            }
         }
 
         if (Date.now() - pollStartedAt > MAX_POLL_MS) {
@@ -555,10 +552,12 @@
     });
 
     // Loaded — visible signal for diagnostic
-    try {
-        // eslint-disable-next-line no-console
-        console.info('[GhostMap state-watcher] installed (MAIN world)');
-    } catch { /* ignore */ }
+    if (DEBUG) {
+        try {
+            // eslint-disable-next-line no-console
+            console.info('[GhostMap state-watcher] installed (MAIN world)');
+        } catch { /* ignore */ }
+    }
 
     /**
      * Auto-reload guard for the SPA navigation case.
@@ -612,9 +611,9 @@
                     if (json.length >= 100_000) return;
                     // Confirm anemia: there's no JSPB payload either
                     if (findJspbPayload(state)) return;
-                    // If the network interceptor has already populated the
-                    // accumulator (post-v9.7 SCROLL-CAPTURE), reloading would
-                    // throw away that work. Skip when we already have data.
+                    // If the accumulator already has data from a prior tick
+                    // (initial-state read on a previous poll cycle), reloading
+                    // would throw away that work. Skip when we already have data.
                     if (Object.keys(accumulatedBusinesses).length >= 5) return;
 
                     try { sessionStorage.setItem(pathKey, '1'); } catch { return; }
@@ -671,150 +670,21 @@
     }
 
     /**
-     * SCROLL-CAPTURE: install a network interceptor that mirrors every
-     * Maps XHR/fetch response into our JSPB merger. Maps streams new list
-     * cards (pagination, scroll, place detail) via JSPB-encoded responses
-     * to `/maps/preview/*`, `/maps/rpc/*`, and a handful of internal RPC
-     * endpoints — none of which update `APP_INITIALIZATION_STATE`.
+     * SCROLL-CAPTURE: REMOVED in v9.8 (2026-05-06). The premise of v9.7 —
+     * "Maps streams new list-cards via JSPB XHR/fetch during scroll" — was
+     * empirically REFUTED: the interceptor saw 99 XHRs and 3 fetches during
+     * a 60s scroll session, but ZERO of them carried business records
+     * (only batchexecute-201B, pegman, passiveassist — autocomplete data).
+     * Maps actually loads 17-19 cards into APP_INITIALIZATION_STATE up
+     * front and serves the rest of the list-view from a backend that the
+     * page only contacts when the user clicks a card detail panel.
      *
-     * Posture:
-     * - Same-origin only — we filter on URL pathname containing `/maps/`
-     *   to avoid mirroring third-party requests Maps may proxy.
-     * - Read-only — we clone the response body before reading. The original
-     *   response goes back to Maps untouched.
-     * - Best-effort — every failure path is swallowed so we never break the
-     *   page's network behavior. If our merger throws or the body isn't
-     *   JSPB, the request continues to work normally.
-     * - Idempotent — guarded by `__gmpNetIntercepted` so repeated installs
-     *   (extension reload, fallback inject) don't double-wrap fetch/XHR.
+     * Phone/website/etc enrichment for the cards beyond the initial 17-19
+     * is now handled by `content/gmb/detail-fetcher.js`, which calls
+     * `/maps/preview/place` programmatically with the (CID, FID, placeId,
+     * lat, lng) tuple extracted from each card's href. See
+     * `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md`.
      */
-    function installNetworkInterceptor() {
-        if (window.__gmpNetIntercepted) return;
-        window.__gmpNetIntercepted = true;
-
-        // SCROLL-CAPTURE v2 (2026-05-06): drop URL pre-filter entirely.
-        // Empirical test (pizzeria Modena audit, 78 cards): URL pattern
-        // `/maps/|\/_\/Maps` matched the initial APP_INITIALIZATION_STATE
-        // but ZERO scroll-batch fetches. Maps uses pagination endpoints
-        // whose path does not contain `/maps/` (likely query-string-only
-        // routes or path-rewrites). Cloning every response is cheap; the
-        // XSSI prefix check inside mergeFromResponseText is the real
-        // filter and is O(1).
-
-        // Diagnostic counters — surfaced via tick() every 10s to reveal
-        // what the interceptor is seeing without flooding the console.
-        const stats = { fetchSeen: 0, fetchJspb: 0, xhrSeen: 0, xhrJspb: 0 };
-        window.__gmpInterceptStats = stats;
-
-        // ── fetch ──────────────────────────────────────────────────────
-        try {
-            const origFetch = window.fetch;
-            if (typeof origFetch === 'function') {
-                window.fetch = function gmpFetch(input, init) {
-                    const p = origFetch.apply(this, arguments);
-                    try {
-                        const url = (typeof input === 'string')
-                            ? input
-                            : (input && input.url) || '';
-                        stats.fetchSeen++;
-                        p.then((resp) => {
-                            try {
-                                resp.clone().text().then((text) => {
-                                    try {
-                                        if (typeof text === 'string' && text.startsWith(")]}'")) {
-                                            stats.fetchJspb++;
-                                            const added = mergeFromResponseText(text);
-                                            if (added > 0) {
-                                                // eslint-disable-next-line no-console
-                                                console.debug(`[GhostMap state-watcher] intercepted +${added} from fetch ${(url || '').split('?')[0]}`);
-                                            } else {
-                                                // JSPB but extracted 0 — useful to know the URL for catalog updates
-                                                // eslint-disable-next-line no-console
-                                                console.debug(`[GhostMap state-watcher] JSPB fetch with 0 businesses: ${(url || '').split('?')[0]} (${text.length}B)`);
-                                            }
-                                        }
-                                    } catch { /* ignore */ }
-                                }).catch(() => { /* ignore */ });
-                            } catch { /* ignore */ }
-                        }).catch(() => { /* ignore */ });
-                    } catch { /* ignore */ }
-                    return p;
-                };
-            }
-        } catch { /* ignore */ }
-
-        // ── XMLHttpRequest ────────────────────────────────────────────
-        try {
-            const origOpen = XMLHttpRequest.prototype.open;
-            const origSend = XMLHttpRequest.prototype.send;
-            XMLHttpRequest.prototype.open = function gmpXhrOpen(method, url) {
-                try { this.__gmpUrl = typeof url === 'string' ? url : ''; } catch { /* ignore */ }
-                return origOpen.apply(this, arguments);
-            };
-            XMLHttpRequest.prototype.send = function gmpXhrSend() {
-                try {
-                    const url = this.__gmpUrl || '';
-                    stats.xhrSeen++;
-                    this.addEventListener('load', () => {
-                        try {
-                            // Try multiple paths to read the body as text.
-                            // Maps may use responseType='arraybuffer' for protobuf-binary
-                            // endpoints; we decode those with TextDecoder. JSPB endpoints
-                            // typically return text/plain so responseText works directly.
-                            let text = null;
-                            const rt = this.responseType;
-                            if (!rt || rt === 'text') {
-                                try { text = this.responseText; } catch { /* invalid state */ }
-                            } else if (rt === 'arraybuffer' && this.response) {
-                                try { text = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(this.response)); } catch { /* ignore */ }
-                            } else if (rt === 'blob' && this.response) {
-                                // Skip blob — would need async read; rarely JSPB anyway
-                                return;
-                            }
-                            if (typeof text === 'string' && text.startsWith(")]}'")) {
-                                stats.xhrJspb++;
-                                const added = mergeFromResponseText(text);
-                                if (added > 0) {
-                                    // eslint-disable-next-line no-console
-                                    console.debug(`[GhostMap state-watcher] intercepted +${added} from xhr ${url.split('?')[0]}`);
-                                } else {
-                                    // eslint-disable-next-line no-console
-                                    console.debug(`[GhostMap state-watcher] JSPB xhr with 0 businesses: ${url.split('?')[0]} (${text.length}B)`);
-                                }
-                            }
-                        } catch { /* ignore */ }
-                    });
-                } catch { /* ignore */ }
-                return origSend.apply(this, arguments);
-            };
-        } catch { /* ignore */ }
-
-        try {
-            // eslint-disable-next-line no-console
-            console.info('[GhostMap state-watcher] network interceptor installed (fetch + XHR, no URL filter)');
-        } catch { /* ignore */ }
-    }
-
-    // Diagnostic — every 10s log the intercept counters so users can see
-    // at a glance how many requests pass through and how many of them
-    // contain JSPB. If `xhrJspb` and `fetchJspb` stay at 0 while the
-    // counts climb during scroll, Maps likely uses a different transport
-    // (EventSource, WebSocket) we don't intercept.
-    setInterval(() => {
-        try {
-            const s = window.__gmpInterceptStats;
-            if (!s) return;
-            // eslint-disable-next-line no-console
-            console.debug(
-                `[GhostMap state-watcher] intercept stats: ` +
-                `fetch=${s.fetchSeen} (${s.fetchJspb} JSPB), ` +
-                `xhr=${s.xhrSeen} (${s.xhrJspb} JSPB), ` +
-                `accumulator=${Object.keys(accumulatedBusinesses).length}`
-            );
-        } catch { /* ignore */ }
-    }, 10000);
-
-    installNetworkInterceptor();
     installUrlChangeWatcher();
     maybeAutoReloadForState();
 
