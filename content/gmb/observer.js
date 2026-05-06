@@ -402,24 +402,39 @@ export class DOMObserver {
                 || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
             if (!flagOn) return;
             if (!business || !business.googleMapsUrl) return;
-            if (business.phone) return;                      // nothing to enrich
-            if (!this._idsFromUrl(business.googleMapsUrl)) return;
+            if (business.phone) {
+                logger.info(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: already has phone`);
+                return;
+            }
+            const ids = this._idsFromUrl(business.googleMapsUrl);
+            if (!ids) {
+                logger.info(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: href ids unparseable`);
+                return;
+            }
             if (!this._detailFetchAttempted) this._detailFetchAttempted = new Set();
             if (this._detailFetchAttempted.has(business.googleMapsUrl)) return;
             this._detailFetchAttempted.add(business.googleMapsUrl);
+
+            logger.info(`[R-DETAIL-FETCH] FIRE for ${business.title?.slice(0,40)} (cid=${ids.cid.slice(0,20)}...)`);
 
             // Async fire-and-forget. Errors are swallowed — the kill-switch
             // and backoff inside detail-fetcher.js handle systemic failures;
             // single-card failures should not noise the console.
             this.fetchDetailViaNetwork(business.googleMapsUrl).then((result) => {
-                if (!result || !result.ok || !result.fields) return;
-                // Drop fields that are falsy/empty — nothing to merge.
+                if (!result || !result.ok || !result.fields) {
+                    logger.info(`[R-DETAIL-FETCH] no-result for ${business.title?.slice(0,40)}: ok=${result?.ok} status=${result?.status} err=${result?.error}`);
+                    return;
+                }
                 const fields = {};
                 if (result.fields.phone)   fields.phone   = result.fields.phone;
                 if (result.fields.website) fields.website = result.fields.website;
                 if (result.fields.address) fields.address = result.fields.address;
                 if (result.fields.rating != null) fields.rating = result.fields.rating;
-                if (Object.keys(fields).length === 0) return;
+                if (Object.keys(fields).length === 0) {
+                    logger.info(`[R-DETAIL-FETCH] empty fields for ${business.title?.slice(0,40)}`);
+                    return;
+                }
+                logger.info(`[R-DETAIL-FETCH] enriched ${business.title?.slice(0,40)}: phone=${fields.phone || 'n/a'} website=${fields.website ? 'yes' : 'no'} (${result.latencyMs}ms)`);
                 try {
                     chrome.runtime.sendMessage({
                         action: 'business_enrichment',
