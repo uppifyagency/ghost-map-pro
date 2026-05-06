@@ -119,6 +119,22 @@
     let pollStartedAt = Date.now();
     let pollHandle = null;
 
+    // ──────────────────────────────────────────────────────────────────────
+    // SCROLL-CAPTURE (2026-05-06): Maps populates `APP_INITIALIZATION_STATE`
+    // ONCE at document-load with the initial batch of list-card data. As the
+    // user scrolls, Maps streams more cards via XHR/fetch (`/maps/preview/*`,
+    // `/maps/rpc/*`) — those payloads are JSPB-encoded with the same `)]}'`
+    // XSSI prefix and the same business-record shape. They are NEVER folded
+    // back into `APP_INITIALIZATION_STATE`, so a state-only watcher misses
+    // every business loaded after page render.
+    //
+    // We accumulate businesses across the entire session: initial state +
+    // every intercepted JSPB response. First-occurrence wins (the initial
+    // batch and detail XHRs tend to be richer than scroll-batch entries).
+    // ──────────────────────────────────────────────────────────────────────
+    const accumulatedBusinesses = {};
+    const ACCUMULATOR_CAP = 5000; // safety bound per session
+
     function findJspbPayload(state) {
         let candidate = null;
         function search(node, depth) {
@@ -364,34 +380,63 @@
     }
 
     /**
-     * Walk the parsed JSPB tree and collect every business entry into a
-     * map keyed by lowercased CID.
+     * Walk a parsed JSPB tree and merge every business entry into the
+     * session accumulator (keyed by lowercased CID). First occurrence
+     * wins — deeper duplicates are usually the less-rich variant pulled
+     * in by "related searches" carousels.
+     *
+     * Returns the count of NEW businesses added (0 when the payload only
+     * contained CIDs already in the accumulator). Used by callers that
+     * want to know whether the post-channel needs a fresh dispatch.
      */
-    function buildBusinessMap(state) {
-        if (!state) return null;
-        const raw = findJspbPayload(state);
-        if (!raw) return null;
-        const trimmed = raw.slice(raw.indexOf('\n') + 1);
-        let parsed;
-        try { parsed = JSON.parse(trimmed); } catch { return null; }
-
-        const map = {};
+    function mergeFromParsedJspb(parsed) {
+        if (parsed == null) return 0;
+        let added = 0;
         function walk(node) {
             if (!Array.isArray(node)) return;
             const inner = node[1];
             if (Array.isArray(inner) && inner.length > 10) {
                 const biz = extractBusiness(inner);
-                if (biz && biz.cid) {
-                    // First occurrence wins (deeper duplicates are usually the
-                    // less-rich variant pulled in by "related searches" carousels).
-                    if (!map[biz.cid]) map[biz.cid] = biz;
+                if (biz && biz.cid && !accumulatedBusinesses[biz.cid]) {
+                    if (Object.keys(accumulatedBusinesses).length < ACCUMULATOR_CAP) {
+                        accumulatedBusinesses[biz.cid] = biz;
+                        added++;
+                    }
                 }
             }
             for (let j = 0; j < node.length; j++) walk(node[j]);
         }
-
         try { walk(parsed); } catch { /* ignore */ }
-        return map;
+        return added;
+    }
+
+    /**
+     * Refresh the accumulator from `APP_INITIALIZATION_STATE`. Idempotent:
+     * the initial batch's CIDs are already in the accumulator after the
+     * first call, so subsequent calls are no-ops (first-occurrence wins).
+     */
+    function mergeFromInitialState(state) {
+        if (!state) return 0;
+        const raw = findJspbPayload(state);
+        if (!raw) return 0;
+        const trimmed = raw.slice(raw.indexOf('\n') + 1);
+        let parsed;
+        try { parsed = JSON.parse(trimmed); } catch { return 0; }
+        return mergeFromParsedJspb(parsed);
+    }
+
+    /**
+     * Strip the XSSI prefix from a Maps XHR/fetch response body and merge
+     * any business entries it contains. Maps streams JSPB blobs as plain
+     * text starting with `)]}'\n`. Returns count of NEW businesses added.
+     */
+    function mergeFromResponseText(text) {
+        if (!text || typeof text !== 'string') return 0;
+        if (!text.startsWith(")]}'")) return 0;
+        const trimmed = text.slice(text.indexOf('\n') + 1);
+        let parsed;
+        try { parsed = JSON.parse(trimmed); } catch { return 0; }
+        return mergeFromParsedJspb(parsed);
     }
 
     /**
@@ -400,8 +445,7 @@
      * business records under `businesses` so newer observer code can pick
      * up the rich fields without breaking older deployments.
      */
-    function buildCidPhoneMap(state) {
-        const businesses = buildBusinessMap(state);
+    function buildCidPhoneMap(businesses) {
         if (!businesses) return null;
         const map = {};
         for (const [cid, biz] of Object.entries(businesses)) {
@@ -417,14 +461,17 @@
     function tick() {
         try {
             const state = window.APP_INITIALIZATION_STATE;
-            const businesses = buildBusinessMap(state);
-            const map = buildCidPhoneMap(state);
-            if (businesses && Object.keys(businesses).length > 0) {
+            // Refresh from initial state (idempotent — re-merges the same CIDs).
+            // Most new entries arrive via the network interceptor (XHR/fetch).
+            mergeFromInitialState(state);
+            const businesses = accumulatedBusinesses;
+            const sizeB = Object.keys(businesses).length;
+            if (sizeB > 0) {
+                const map = buildCidPhoneMap(businesses) || {};
                 const json = JSON.stringify({ b: businesses, m: map });
                 if (json !== lastMapJson) {
                     lastMapJson = json;
-                    const sizeB = Object.keys(businesses).length;
-                    const sizeP = map ? Object.keys(map).length : 0;
+                    const sizeP = Object.keys(map).length;
                     window.postMessage({
                         type: CHANNEL,
                         payload: {
@@ -435,8 +482,6 @@
                             ts: Date.now()
                         }
                     }, location.origin);
-                    // Visible console diagnostic — surfaces in DevTools so
-                    // users can verify the watcher is alive and posting.
                     try {
                         // eslint-disable-next-line no-console
                         console.info(`[GhostMap state-watcher] posted map: ${sizeB} businesses, ${sizeP} phones`);
@@ -458,13 +503,26 @@
                         } else {
                             const sizeKb = Math.round(JSON.stringify(state).length / 1024);
                             const raw = findJspbPayload(state);
+                            // URL-aware messaging: on the bare /maps homepage
+                            // there is no search active, so there is nothing
+                            // to extract — refreshing won't help. Only suggest
+                            // a reload on /maps/search/ or /maps/place/.
+                            const onSearchOrPlace = /\/maps\/(search|place)\//.test(location.href);
                             if (!raw) {
-                                console.warn(
-                                    `[GhostMap state-watcher] state present (${sizeKb}KB) but NO JSPB payload found. ` +
-                                    `Likely cause: page was loaded on /maps (homepage) and search done via SPA — ` +
-                                    `state stays at the homepage value. FIX: refresh the page (Cmd+R) so Maps ` +
-                                    `reloads APP_INITIALIZATION_STATE with the current search URL's data.`
-                                );
+                                if (onSearchOrPlace) {
+                                    console.warn(
+                                        `[GhostMap state-watcher] state present (${sizeKb}KB) but NO JSPB payload found. ` +
+                                        `Likely cause: page was loaded on /maps (homepage) and search done via SPA — ` +
+                                        `state stays at the homepage value. FIX: refresh the page (Cmd+R) so Maps ` +
+                                        `reloads APP_INITIALIZATION_STATE with the current search URL's data.`
+                                    );
+                                } else {
+                                    // Bare /maps homepage (or other non-search URL): expected idle state.
+                                    console.debug(
+                                        `[GhostMap state-watcher] idle on Maps homepage (${sizeKb}KB state, no search active). ` +
+                                        `Perform a search to begin extracting business data.`
+                                    );
+                                }
                             } else {
                                 console.warn(
                                     `[GhostMap state-watcher] JSPB payload found (${raw.length} chars) but 0 businesses extracted. ` +
@@ -566,6 +624,102 @@
         } catch { /* ignore */ }
     }
 
+    /**
+     * SCROLL-CAPTURE: install a network interceptor that mirrors every
+     * Maps XHR/fetch response into our JSPB merger. Maps streams new list
+     * cards (pagination, scroll, place detail) via JSPB-encoded responses
+     * to `/maps/preview/*`, `/maps/rpc/*`, and a handful of internal RPC
+     * endpoints — none of which update `APP_INITIALIZATION_STATE`.
+     *
+     * Posture:
+     * - Same-origin only — we filter on URL pathname containing `/maps/`
+     *   to avoid mirroring third-party requests Maps may proxy.
+     * - Read-only — we clone the response body before reading. The original
+     *   response goes back to Maps untouched.
+     * - Best-effort — every failure path is swallowed so we never break the
+     *   page's network behavior. If our merger throws or the body isn't
+     *   JSPB, the request continues to work normally.
+     * - Idempotent — guarded by `__gmpNetIntercepted` so repeated installs
+     *   (extension reload, fallback inject) don't double-wrap fetch/XHR.
+     */
+    function installNetworkInterceptor() {
+        if (window.__gmpNetIntercepted) return;
+        window.__gmpNetIntercepted = true;
+
+        // Match Maps internal endpoints that return JSPB. The XSSI prefix
+        // check inside `mergeFromResponseText` is the actual filter — this
+        // pattern is just a cheap pre-check to avoid cloning every response.
+        const URL_PAT = /\/maps\/|\/_\/Maps/;
+
+        // ── fetch ──────────────────────────────────────────────────────
+        try {
+            const origFetch = window.fetch;
+            if (typeof origFetch === 'function') {
+                window.fetch = function gmpFetch(input, init) {
+                    const p = origFetch.apply(this, arguments);
+                    try {
+                        const url = (typeof input === 'string')
+                            ? input
+                            : (input && input.url) || '';
+                        if (URL_PAT.test(url)) {
+                            p.then((resp) => {
+                                try {
+                                    // Clone before consuming — caller still owns the original.
+                                    resp.clone().text().then((text) => {
+                                        try {
+                                            const added = mergeFromResponseText(text);
+                                            if (added > 0) {
+                                                // eslint-disable-next-line no-console
+                                                console.debug(`[GhostMap state-watcher] intercepted +${added} businesses from fetch ${url.split('?')[0]}`);
+                                            }
+                                        } catch { /* ignore */ }
+                                    }).catch(() => { /* ignore */ });
+                                } catch { /* ignore */ }
+                            }).catch(() => { /* ignore */ });
+                        }
+                    } catch { /* ignore */ }
+                    return p;
+                };
+            }
+        } catch { /* ignore */ }
+
+        // ── XMLHttpRequest ────────────────────────────────────────────
+        try {
+            const origOpen = XMLHttpRequest.prototype.open;
+            const origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function gmpXhrOpen(method, url) {
+                try { this.__gmpUrl = typeof url === 'string' ? url : ''; } catch { /* ignore */ }
+                return origOpen.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function gmpXhrSend() {
+                try {
+                    const url = this.__gmpUrl || '';
+                    if (URL_PAT.test(url)) {
+                        this.addEventListener('load', () => {
+                            try {
+                                // Only readable as text when responseType is '' or 'text'.
+                                if (this.responseType && this.responseType !== 'text') return;
+                                const text = this.responseText;
+                                const added = mergeFromResponseText(text);
+                                if (added > 0) {
+                                    // eslint-disable-next-line no-console
+                                    console.debug(`[GhostMap state-watcher] intercepted +${added} businesses from xhr ${url.split('?')[0]}`);
+                                }
+                            } catch { /* ignore */ }
+                        });
+                    }
+                } catch { /* ignore */ }
+                return origSend.apply(this, arguments);
+            };
+        } catch { /* ignore */ }
+
+        try {
+            // eslint-disable-next-line no-console
+            console.info('[GhostMap state-watcher] network interceptor installed (fetch + XHR)');
+        } catch { /* ignore */ }
+    }
+
+    installNetworkInterceptor();
     maybeAutoReloadForState();
 
     tick();
