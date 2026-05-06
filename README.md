@@ -3,14 +3,20 @@
 **Estrazione lead B2B da Google Maps + Google Business Profile**, con email discovery, deep state extraction e export CSV.
 Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, locale `it_IT`, validazione decimali con virgola).
 
-> **Status:** v9.6 · Manifest V3 · Chrome ≥ 116 · Tested 2026-05-05 contro Google Maps live · 49 colonne CSV · 211/211 test passing
+> **Status:** v9.7 · Manifest V3 · Chrome ≥ 116 · Tested 2026-05-06 contro Google Maps live · 49 colonne CSV · 211/211 test passing
+
+### Cosa è nuovo in v9.7
+
+- **R-STATE-SCROLL: network interceptor JSPB**. Maps stream-loada nuovi business via XHR/fetch incrementali (`/maps/preview/*`, `/maps/rpc/*`) man mano che l'utente scrolla — e quei payload **non aggiornano** mai `APP_INITIALIZATION_STATE`. Il watcher ora wrappa `window.fetch` + `XMLHttpRequest.prototype.open/send` (read-only, response `clone()`-ata) e mergea in tempo reale ogni JSPB intercettato. Risolve un miss-rate empirico di ~66% sul telefono per scroll lunghi (Salerno bars/pubs: 31/47 mancanti pre-fix → previsti 0-2 mancanti post-fix). Vedi [docs/MAPS_STATE_FIELD_CATALOG.md](docs/MAPS_STATE_FIELD_CATALOG.md) e sezione [R-STATE-FULL](#r-state-full-zero-tab-field-extraction-2026-05-05).
+- **Hero card UI: contatore telefoni** accanto a emails e websites. Sotto "Businesses Found" ora vedi `📧 emails • 🌐 websites • 📞 phones` con highlight on-change. Stat già tracciato in `state.stats.withPhone` (mancava solo il render).
+- **Diagnostica state-watcher URL-aware**: il warning "FIX: refresh page" parte solo su `/maps/search/` o `/maps/place/`. Sulla bare `/maps` homepage (nessuna search attiva) emette un `console.debug` informativo invece di spammare warn ogni 30s.
 
 ### Cosa è nuovo in v9.6
 
 - **R-STATE-FULL**: estrazione di **30+ campi per business direttamente da `window.APP_INITIALIZATION_STATE`** — telefono, decimal rating, review count, price histogram, hours weekly, owner info, service options, lat/lon, postcode, province, ecc. Tutto **senza aprire un singolo tab di dettaglio** per ciascun business.
 - **Auto-reload SPA-quirk**: detecta automaticamente quando state è anemico (es. tab loaded su `/maps` poi search via SPA) e fa un page-reload una volta sola con sentinel anti-loop. Zero conoscenza tecnica richiesta dall'utente.
 - **49 colonne CSV** (era 24): aggiunte Knowledge Graph ID, Latitude/Longitude, Postcode, Province, Country Code, Timezone, Admin Regions, Category Names/Codes, Search Result Type, Price Range, Price Histogram, Open Status, Hours Weekly, Reservation URL/Domain, Primary Photo URL, Owner Name/ID/Photo URL, Review Snippet, Service Options, Website Domain.
-- **Phone fix per ristoranti/pizzerie/pub**: la list-card DOM Maps NON espone il telefono per queste categorie. Ora estratto via state. Coverage misurata: 9/12 = ~75% dei card visibili (i 3 mancanti — sponsored + top-2 organici — fall back al detail-panel back-fill).
+- **Phone fix per ristoranti/pizzerie/pub**: la list-card DOM Maps NON espone il telefono per queste categorie. Ora estratto via state.
 
 ---
 
@@ -24,6 +30,7 @@ Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, loc
 - [Colonne CSV esportate](#colonne-csv-esportate)
 - [R-DETAIL: deep-extraction CSV-only](#r-detail-deep-extraction-csv-only-2026-05-05)
 - [R-STATE-FULL: zero-tab field extraction](#r-state-full-zero-tab-field-extraction-2026-05-05)
+- [R-STATE-SCROLL: network interception](#r-state-scroll-network-interception-2026-05-06)
 - [Configurazione](#configurazione)
 - [Struttura del progetto](#struttura-del-progetto)
 - [Testing](#testing)
@@ -280,9 +287,14 @@ manifest.json:
     { js: ["maps-state-watcher.js"], world: MAIN }      ← decode JSPB payload
   ]
 
-MAIN world (maps-state-watcher.js, ~270 LOC):
+MAIN world (maps-state-watcher.js):
   • Auto-reload guard: detect anemic state (< 100KB on /maps/search/) e reload una volta sola
   • Poll APP_INITIALIZATION_STATE ogni 4s
+  • Network interceptor (R-STATE-SCROLL, v9.7): wrap di window.fetch e
+    XMLHttpRequest.prototype.open/send. Ogni response a URL `/maps/*`
+    o `/_/Maps*` viene clone()-ata e controllata per il prefisso XSSI
+    `)]}'`. Quando matcha → JSON.parse → walk → merge nei business
+    accumulati (CIDs già visti vengono skippati: first-occurrence wins).
   • findJspbPayload(): trova string XSSI-prefixed (`)]}'`) più grande nello state tree
   • Strip prefix → JSON.parse → walk del tree
   • Per ogni nodo con shape `[_, inner]` dove `inner.length > 178`:
@@ -294,6 +306,7 @@ MAIN world (maps-state-watcher.js, ~270 LOC):
       lat/lon       = inner[9][2..3]
       hoursWeekly   = inner[203][0]  (per-day {dayName, dayIdx, date, periods})
       ... (30+ campi totali, vedi catalog completo)
+  • Accumulator persistente (cap 5000 business/sessione)
   • postMessage({type: 'gmp:state-map', payload: {map, businesses}}, location.origin)
   • Memoizzazione JSON-equality: re-post solo quando il map cambia
 
@@ -311,11 +324,36 @@ Fallback paths se manifest world:MAIN non si registra:
 
 ### Coverage
 
-Su una search "pizzerie milano" / "pizzeria modena":
+Pre-v9.7 (solo APP_INITIALIZATION_STATE):
 - 18 CIDs in state (Maps prefetcha ~6 ahead-of-viewport)
-- 9-12 visible list-cards
-- **9/12 mapped (~75%)** — i 3 mancanti sono sponsored card + top-2 organic results che Maps carica da una cache separata senza phone
-- Per quei 3, fallback al detail-panel back-fill (R-DETAIL) quando l'utente clicca
+- 9-12 visible list-cards al primo render
+- ~75% mapped al primo render — sponsored + top-2 organici fall-back al detail-panel
+- **Drop dopo scroll lungo**: lo state non si aggiorna mai per scroll-loaded cards. Empirical Salerno bars: 31/47 (66%) senza telefono dopo ~2min di scroll.
+
+Post-v9.7 (state + R-STATE-SCROLL network interceptor):
+- L'accumulator si popola dal merge di TUTTI i payload JSPB intercettati durante la sessione
+- Coverage attesa: ~99% per scroll arbitrari; sponsored card residuali fall-back al detail-panel
+- Cap di safety: 5000 business per sessione
+
+### R-STATE-SCROLL: network interception (2026-05-06)
+
+Problema individuato (audit Salerno bars/pubs, 47 business, 31 senza telefono): `APP_INITIALIZATION_STATE` viene popolato server-side **una sola volta** al document load. Maps stream-loada nuovi list-card via XHR/fetch incrementali a endpoints come `/maps/preview/place`, `/maps/rpc/listentitiesbyarea`, `/_/MapsLocationServiceLightUi/...` — quei JSPB non rientrano mai nello state. Risultato: scroll oltre il primo viewport perde tutti i campi state-derived (telefono in primis).
+
+Soluzione: il watcher wrappa `window.fetch` e `XMLHttpRequest.prototype.open/send` in MAIN world. Per ogni response a URL Maps:
+
+1. URL pre-filter `/maps/|\/_\/Maps` (cheap, evita di clonare response di tile/photo CDN)
+2. `response.clone().text()` — non-invasive, caller riceve la response intatta
+3. Check XSSI prefix `)]}'`
+4. Strip prefix → `JSON.parse` → walk → `extractBusiness(inner)` per ogni nodo valido
+5. Merge nell'accumulator (first-occurrence wins, dedup per CID)
+
+Posture sicurezza:
+- **Read-only**: zero mutazione delle response originali
+- **Best-effort**: ogni step in try/catch, fallimento non rompe Maps
+- **Idempotente**: `__gmpNetIntercepted` blocca double-wrap su extension reload
+- **Diagnostic**: ogni merge nuovo emette `console.debug([+N businesses from <url-path>])`
+
+Diagnostica utente: in DevTools console filtrando `intercepted` si vede in tempo reale il merge mentre si scrolla. Ogni `posted map: N businesses, M phones` riflette il totale cumulato.
 
 ### NON estraibile da state (richiede detail-panel)
 
