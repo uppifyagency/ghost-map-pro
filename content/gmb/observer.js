@@ -402,13 +402,10 @@ export class DOMObserver {
                 || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
             if (!flagOn) return;
             if (!business || !business.googleMapsUrl) return;
-            if (business.phone) {
-                logger.info(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: already has phone`);
-                return;
-            }
+            if (business.phone) return;       // common path, no log noise
             const ids = this._idsFromUrl(business.googleMapsUrl);
             if (!ids) {
-                logger.info(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: href ids unparseable`);
+                logger.debug(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: href ids unparseable`);
                 return;
             }
             if (!this._detailFetchAttempted) this._detailFetchAttempted = new Set();
