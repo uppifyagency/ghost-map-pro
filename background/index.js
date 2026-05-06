@@ -1047,6 +1047,18 @@ async function handleBusinessEnrichment(payload) {
         if (!merged.phone && f.phone) {
             merged.phone = f.phone;
         }
+        // 2026-05-06 (v9.8): address/website/rating back-fill from the
+        // /maps/preview/place detail-fetcher. Fill-the-holes — never
+        // overwrite populated values from the list-card scrape.
+        if (!merged.address && f.address) {
+            merged.address = f.address;
+        }
+        if (!merged.website && f.website) {
+            merged.website = f.website;
+        }
+        if ((merged.rating == null || merged.rating === '') && f.rating != null) {
+            merged.rating = f.rating;
+        }
 
         await saveBusiness(merged);
         logger.info(`[ENRICH] Merged deep-fields for ${merged.title || normalizedUrl}`);

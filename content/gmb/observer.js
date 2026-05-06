@@ -351,6 +351,65 @@ export class DOMObserver {
      *
      * @public
      */
+    /**
+     * R-DETAIL-FETCH: opportunistic auto-fire of the place-detail fetcher
+     * for a discovered card. Fire-and-forget — the result is dispatched
+     * to the SW via the existing `business_enrichment` action, which
+     * fills phone/website/address/rating holes in the saved record.
+     *
+     * Skips when:
+     *   - feature flag disabled (CONFIG.detailFetch.enabled === false AND
+     *     window.__gmpEnableDetailFetch !== true)
+     *   - business already has a phone (nothing to enrich for the most
+     *     valuable field — rating/address are usually populated from
+     *     state-map already)
+     *   - href doesn't parse to all 5 ids (rare, but skip rather than
+     *     send a known-bad request)
+     *   - this URL was already submitted in the current session (dedup)
+     *
+     * @private
+     */
+    _maybeFireDetailFetch(business) {
+        try {
+            const flagOn = (CONFIG.detailFetch && CONFIG.detailFetch.enabled === true)
+                || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
+            if (!flagOn) return;
+            if (!business || !business.googleMapsUrl) return;
+            if (business.phone) return;                      // nothing to enrich
+            if (!this._idsFromUrl(business.googleMapsUrl)) return;
+            if (!this._detailFetchAttempted) this._detailFetchAttempted = new Set();
+            if (this._detailFetchAttempted.has(business.googleMapsUrl)) return;
+            this._detailFetchAttempted.add(business.googleMapsUrl);
+
+            // Async fire-and-forget. Errors are swallowed — the kill-switch
+            // and backoff inside detail-fetcher.js handle systemic failures;
+            // single-card failures should not noise the console.
+            this.fetchDetailViaNetwork(business.googleMapsUrl).then((result) => {
+                if (!result || !result.ok || !result.fields) return;
+                // Drop fields that are falsy/empty — nothing to merge.
+                const fields = {};
+                if (result.fields.phone)   fields.phone   = result.fields.phone;
+                if (result.fields.website) fields.website = result.fields.website;
+                if (result.fields.address) fields.address = result.fields.address;
+                if (result.fields.rating != null) fields.rating = result.fields.rating;
+                if (Object.keys(fields).length === 0) return;
+                try {
+                    chrome.runtime.sendMessage({
+                        action: 'business_enrichment',
+                        payload: {
+                            googleMapsUrl: business.googleMapsUrl,
+                            fields,
+                        },
+                    });
+                } catch (err) {
+                    logger.debug('[R-DETAIL-FETCH] sendMessage failed:', err?.message);
+                }
+            }).catch(() => { /* best-effort */ });
+        } catch (err) {
+            logger.debug('[R-DETAIL-FETCH] fire skipped:', err?.message);
+        }
+    }
+
     fetchDetailViaNetwork(href, { timeoutMs = 12000, query = 'place' } = {}) {
         return new Promise((resolve) => {
             const ids = this._idsFromUrl(href);
@@ -787,6 +846,14 @@ export class DOMObserver {
 
                 if (business) {
                     this.onNewBusiness(business);
+                    // R-DETAIL-FETCH (v9.8): if the card has no phone after
+                    // DOM + state-watcher lookups, fire a network detail-fetch
+                    // and merge the result via business_enrichment. Fire-and-
+                    // forget — the call queues on the MAIN-world fetcher's
+                    // 3-slot concurrency limiter, so card-discovery is never
+                    // blocked. Gated behind CONFIG.detailFetch.enabled or
+                    // window.__gmpEnableDetailFetch (console toggle).
+                    this._maybeFireDetailFetch(business);
                 }
             } catch (error) {
                 logger.error('Error extracting business:', error);
