@@ -73,6 +73,7 @@ const elements = {
     heroNumber: document.getElementById('heroNumber'),
     emailCount: document.getElementById('emailCount'),
     websiteCount: document.getElementById('websiteCount'),
+    phoneCount: document.getElementById('phoneCount'),
 
     // Phase 1: Discover
     startBtn: document.getElementById('startBtn'),
@@ -858,6 +859,7 @@ function updateStatsDebounced(stats, queueStatus = null) {
         // v9.5: Highlight substats on change
         const emailSubstat = document.getElementById('emailSubstat');
         const websiteSubstat = document.getElementById('websiteSubstat');
+        const phoneSubstat = document.getElementById('phoneSubstat');
         if (emailSubstat && state.stats.withEmail > 0) {
             emailSubstat.classList.add('highlight');
             setTimeout(() => emailSubstat.classList.remove('highlight'), 1000);
@@ -865,6 +867,10 @@ function updateStatsDebounced(stats, queueStatus = null) {
         if (websiteSubstat && state.stats.withWebsite > 0) {
             websiteSubstat.classList.add('highlight');
             setTimeout(() => websiteSubstat.classList.remove('highlight'), 1000);
+        }
+        if (phoneSubstat && state.stats.withPhone > 0) {
+            phoneSubstat.classList.add('highlight');
+            setTimeout(() => phoneSubstat.classList.remove('highlight'), 1000);
         }
 
         // Milestone celebration
@@ -883,6 +889,7 @@ function updateStatsDebounced(stats, queueStatus = null) {
     // Update other displays
     elements.emailCount.textContent = state.stats.withEmail;
     elements.websiteCount.textContent = state.stats.withWebsite;
+    if (elements.phoneCount) elements.phoneCount.textContent = state.stats.withPhone;
 
     // Phase counts
     elements.phaseCounts[1].textContent = state.stats.total;
@@ -1139,6 +1146,7 @@ async function resetAll() {
         elements.heroNumber.textContent = '0';
         elements.emailCount.textContent = '0';
         elements.websiteCount.textContent = '0';
+        if (elements.phoneCount) elements.phoneCount.textContent = '0';
 
         // FIX: Reset email progress bar UI to 0%
         elements.emailProgressBar.style.width = '0%';
