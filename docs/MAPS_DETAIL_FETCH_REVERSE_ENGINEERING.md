@@ -325,7 +325,15 @@ This is the test session you run **before** flipping `CONFIG.detailFetch.enabled
 
 ### Enable verbose logs + feature flag
 
-Paste in DevTools console:
+There are **two paths** to enable the feature flag — pick whichever fits your test loop:
+
+**Path 1 — File-based (no browser ceremony, requires extension reload)**
+
+Edit `lib/config.js`, set `detailFetch.enabled: true`. Then `chrome://extensions` → click the reload arrow on the Ghost Map Pro card.
+
+**Path 2 — Console toggle (no file edit, requires Maps page reload only)**
+
+Paste in DevTools console (Maps tab):
 
 ```js
 window.__gmpStateWatcherDebug = true;
@@ -333,14 +341,17 @@ window.__gmpDetailFetcherDebug = true;
 window.__gmpEnableDetailFetch = true;
 ```
 
-Reload the page (Cmd+R). You should see in console:
+Reload the Maps page (Cmd+R). You should see in console:
 
 ```
 [GhostMap state-watcher] installed (MAIN world)
 [GhostMap detail-fetcher] installed (MAIN world, conc=3)
+[GhostMap detail-fetcher] flag broadcast: enabled=true
 ```
 
-If either is missing → manifest didn't pick up the new content_script. Check `chrome://extensions` for errors.
+If `[GhostMap detail-fetcher] flag broadcast: enabled=true` is missing → flag wasn't picked up. Re-check the paste. If `flag broadcast: enabled=false` appears → toggle didn't survive the reload (DevTools console state is per-tab; reopening the tab loses it). Re-paste and reload again.
+
+**How the bridge works**: `detail-fetcher.js` runs in the page's MAIN world (where `window.__gmpEnableDetailFetch` lives). At install it broadcasts the flag value via `postMessage({type: 'gmp:detail:flag-state', enabled})`. `observer.js` runs in the extension's ISOLATED world (its `window` is separate from the page) and listens for that message, caching the value. Without this bridge the documented Path-2 toggle would be silently no-op because the two worlds cannot share `window` properties.
 
 ### Run the test
 

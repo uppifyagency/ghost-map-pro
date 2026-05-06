@@ -32,6 +32,12 @@
 
     const REQUEST_CHANNEL = 'gmp:detail:request';
     const RESPONSE_CHANNEL = 'gmp:detail:response';
+    // Bridge channel — MAIN-world flag → ISOLATED-world consumers.
+    // Observer (ISOLATED) cannot read `window.__gmpEnableDetailFetch`
+    // set by the DevTools console (MAIN world), so we broadcast the
+    // flag value at install time and on demand.
+    const FLAG_STATE_CHANNEL = 'gmp:detail:flag-state';
+    const FLAG_REQUEST_CHANNEL = 'gmp:detail:flag-request';
 
     // Verbose diagnostic toggle. Flip to true via
     // `window.__gmpDetailFetcherDebug = true` then reload.
@@ -253,6 +259,41 @@
             });
         }
     }
+
+    /**
+     * Bridge MAIN→ISOLATED: announce the current value of the
+     * `window.__gmpEnableDetailFetch` MAIN-world flag to ISOLATED
+     * consumers (observer.js). The observer cannot read MAIN-world
+     * window state directly because content scripts run in an
+     * isolated execution context. This bridge lets the documented
+     * console-toggle path (`window.__gmpEnableDetailFetch = true`)
+     * work end-to-end after a Maps page reload.
+     */
+    function broadcastFlagState() {
+        const enabled = !!window.__gmpEnableDetailFetch;
+        try {
+            window.postMessage({ type: FLAG_STATE_CHANNEL, enabled }, location.origin);
+            if (DEBUG) {
+                // eslint-disable-next-line no-console
+                console.info('[GhostMap detail-fetcher] flag broadcast: enabled=' + enabled);
+            }
+        } catch { /* ignore */ }
+    }
+
+    // Announce the flag at install. Observer is set up to listen
+    // unconditionally and cache the value, so it doesn't matter
+    // which side wins the install race.
+    broadcastFlagState();
+
+    // Re-broadcast on demand — observer asks at start() in case it
+    // missed the install-time broadcast (race condition between
+    // ISOLATED-world DOMContentLoaded and MAIN-world document_start).
+    window.addEventListener('message', (event) => {
+        if (event.source !== window) return;
+        if (event.data?.type === FLAG_REQUEST_CHANNEL) {
+            broadcastFlagState();
+        }
+    });
 
     /** Public message API — observer.js sends here. */
     window.addEventListener('message', (event) => {

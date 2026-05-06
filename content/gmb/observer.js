@@ -181,6 +181,17 @@ export class DOMObserver {
                 // additionally validated below.
                 if (event.origin && event.origin !== location.origin) return;
                 const data = event.data;
+                // R-DETAIL-FETCH (v9.8): bridge MAIN→ISOLATED for the
+                // detail-fetcher feature flag. detail-fetcher.js (MAIN)
+                // reads window.__gmpEnableDetailFetch and broadcasts the
+                // value here at install + on demand. We cache it on the
+                // observer instance so _maybeFireDetailFetch can consult
+                // it across the world boundary.
+                if (data && data.type === 'gmp:detail:flag-state') {
+                    this._detailFetchFlagFromMain = !!data.enabled;
+                    logger.debug(`[R-DETAIL-FETCH] flag from MAIN world: ${this._detailFetchFlagFromMain}`);
+                    return;
+                }
                 if (!data || data.type !== 'gmp:state-map') return;
                 const payload = data.payload;
                 if (!payload) return;
@@ -213,6 +224,11 @@ export class DOMObserver {
             // Kick the watcher: ask for a fresh extraction now so we don't
             // wait the 4s poll interval before the first map arrives.
             window.postMessage({ type: 'gmp:state-map-request' }, location.origin);
+            // R-DETAIL-FETCH (v9.8): also ask the detail-fetcher (MAIN
+            // world) to re-broadcast the current value of its feature
+            // flag — covers the case where the install-time broadcast
+            // landed before our listener was armed.
+            window.postMessage({ type: 'gmp:detail:flag-request' }, location.origin);
 
             // R-STATE FALLBACK (2026-05-05): if the manifest-declared MAIN-
             // world content script failed to install (Chrome version, race
@@ -371,7 +387,14 @@ export class DOMObserver {
      */
     _maybeFireDetailFetch(business) {
         try {
+            // 3 ways to enable, in priority order:
+            //   1. CONFIG.detailFetch.enabled = true (file-based, requires extension reload)
+            //   2. _detailFetchFlagFromMain (cached from MAIN→ISOLATED postMessage bridge —
+            //      set when user does `window.__gmpEnableDetailFetch=true` then page reload)
+            //   3. window.__gmpEnableDetailFetch (ISOLATED-world only — set by other ISOLATED-world
+            //      scripts; cross-world toggles need path #2)
             const flagOn = (CONFIG.detailFetch && CONFIG.detailFetch.enabled === true)
+                || this._detailFetchFlagFromMain === true
                 || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
             if (!flagOn) return;
             if (!business || !business.googleMapsUrl) return;
