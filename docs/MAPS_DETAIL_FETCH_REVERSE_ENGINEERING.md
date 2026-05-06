@@ -311,6 +311,76 @@ Nessun 429 osservato a 5 concurrency su 5 calls. Ma:
 
 ---
 
+## Manual QA — Real Chrome smoke test
+
+This is the test session you run **before** flipping `CONFIG.detailFetch.enabled = true` in a production build. Takes ~10 minutes.
+
+### Prereqs
+
+- Build / source extension installed in Chrome via `chrome://extensions` → "Load unpacked"
+- Hard reload the extension after pulling v9.8: `chrome://extensions` → click the reload arrow on the extension card
+- Open a fresh Maps tab (`https://www.google.com/maps`) — close any pre-existing Maps tabs (their content scripts are stale)
+- Open extension sidepanel
+- Open DevTools (Cmd+Opt+J on Mac) — both **Console** tab AND **Network** tab visible (filter Network by `preview/place`)
+
+### Enable verbose logs + feature flag
+
+Paste in DevTools console:
+
+```js
+window.__gmpStateWatcherDebug = true;
+window.__gmpDetailFetcherDebug = true;
+window.__gmpEnableDetailFetch = true;
+```
+
+Reload the page (Cmd+R). You should see in console:
+
+```
+[GhostMap state-watcher] installed (MAIN world)
+[GhostMap detail-fetcher] installed (MAIN world, conc=3)
+```
+
+If either is missing → manifest didn't pick up the new content_script. Check `chrome://extensions` for errors.
+
+### Run the test
+
+1. In Maps search bar type `pizzeria` and press Enter (or navigate directly to `https://www.google.com/maps/search/pizzeria/@44.527,10.873,15z`)
+2. In the extension sidepanel click **Start Monitoring**
+3. Scroll the list panel to the bottom (cards 1 → ~78). Take ~30 seconds.
+4. Watch the sidepanel hero card counters.
+
+### Three GOLD signals
+
+Pass criteria — **all three must hold**:
+
+| # | Signal | Where to check | Pass condition |
+|---|---|---|---|
+| 1 | Network requests | DevTools → Network → filter `preview/place` | One GET per card without state-map phone (~50-60 requests for pizzeria scenario) |
+| 2 | Phone counter | Sidepanel hero card "📞 N phones" | Grows beyond 17-19 (the prefetch ceiling), should land ~70-78 for the pizzeria scenario |
+| 3 | CSV export | Sidepanel "Export" → open CSV → count non-empty `phone` column | Same number as signal 2 (consistency check) |
+
+### Failure mode triage
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Signal 1 zero requests | Feature flag not picked up | Re-paste `__gmpEnableDetailFetch = true`, reload, re-run |
+| Signal 1 OK, Signal 2 still 17-19 | postMessage `business_enrichment` not arriving at SW | Check sidepanel/SW console for `[ENRICH] Merged...` or `[ENRICH] No existing business...` |
+| Signal 1 OK, Signal 2 grows, Signal 3 mismatch | CSV exporter projection misses new fields | Out-of-scope of this PR — file separate issue |
+| Many `[detail-fetcher] kill switch tripped` warnings | Real rate-limit (different IP/ASN behavior) | Reduce `CONFIG.detailFetch.concurrency` to 2 in lib/config.js |
+| `[ENRICH] No existing business for ...` repeatedly | observer fires before `onNewBusiness` save completes | Race; not catastrophic — next mutation refire merges. If persistent, debounce the fire by 500ms |
+
+### Kill-switch test (optional)
+
+To verify the kill-switch path:
+
+1. With dev tools open, throttle network to "Offline" mid-scroll
+2. Wait ~10s for 3 timeouts to accumulate
+3. Console should show: `[GhostMap detail-fetcher] kill switch tripped after 3 consecutive failures`
+4. Re-enable network. Run `window.__ghostMapDetailFetcherReset()` in console
+5. Continue scroll → fetches resume
+
+---
+
 ## Note etiche / ToS
 
 - Le request usate sono le STESSE che Maps fa quando l'utente clicca un pin. Nessun bypass auth, nessun endpoint nascosto.
