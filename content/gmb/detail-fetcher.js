@@ -140,16 +140,35 @@
             const nat = text.match(/"(0\d{1,4}[\s\-]?\d{4,}[\s\d]*)"/);
             if (nat) fields.phone = nat[1].trim();
         }
-        // Address — IT/EU street prefixes (extend later for other locales)
-        const addr = text.match(/"((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"]{4,120})"/);
-        if (addr) fields.address = addr[1].trim();
-        // Website — exclude any google.com / gstatic / googleapis subdomain.
-        // A real business website is NEVER hosted on google.com. Including
-        // support.google.com, policies.google.com, accounts.google.com, etc.
+        // Address — three layers, first match wins:
+        //   1. Full IT/EU street prefixes (Via, Viale, ...)
+        //   2. Italian abbreviated prefixes (Str., V.le, P.zza, C.so, ...)
+        //   3. Fallback: ZIP-anchored — find the Italian postal pattern
+        //      "<5 digits> <City> <PR>" and capture the quoted string
+        //      that immediately precedes it (the street line).
+        // Maps stores some places as "Str. Cognento, 5" or "P.zza Roma, 1"
+        // — pure prefix regex misses those.
+        let addr = text.match(/((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"\\]{4,120})/);
+        if (!addr) {
+            addr = text.match(/((?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
+        }
+        if (addr) {
+            fields.address = addr[1].trim();
+        } else {
+            // Layer 3: anchor on Italian ZIP+city pattern, capture preceding street.
+            // Format: "<street>","<5digits> <City> <PR>" inside a 2-element array.
+            const zipAnchor = text.match(/"([^"\\]{4,80})","\d{5}\s[A-Z][^"\\]{2,40}\s[A-Z]{2}"/);
+            if (zipAnchor) fields.address = zipAnchor[1].trim();
+        }
+        // Website — exclude any google.com / gstatic / googleapis subdomain
+        // AND ad/tracking networks (googlesyndication, doubleclick,
+        // googleadservices, googletagmanager). A real business website is
+        // never on these. Sponsored places have ad-asset URLs first in the
+        // response — without these exclusions we'd misreport the asset.
         const sites = [...text.matchAll(/"(https?:\/\/[^"\\]+)"/g)];
         for (const m of sites) {
             const u = m[1];
-            if (/^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.com|gstatic\.com|googleapis\.com|googleusercontent\.com|youtube\.com|youtu\.be|ggpht\.com|googlemapsurl\.com)\b/i.test(u)) continue;
+            if (/^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.com|gstatic\.com|googleapis\.com|googleusercontent\.com|youtube\.com|youtu\.be|ggpht\.com|googlemapsurl\.com|googlesyndication\.com|doubleclick\.net|googleadservices\.com|googletagmanager\.com|google-analytics\.com)\b/i.test(u)) continue;
             if (u.length > 200) continue; // tracking URLs are usually huge
             fields.website = u;
             break;
