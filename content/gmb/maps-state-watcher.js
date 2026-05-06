@@ -692,10 +692,19 @@
         if (window.__gmpNetIntercepted) return;
         window.__gmpNetIntercepted = true;
 
-        // Match Maps internal endpoints that return JSPB. The XSSI prefix
-        // check inside `mergeFromResponseText` is the actual filter — this
-        // pattern is just a cheap pre-check to avoid cloning every response.
-        const URL_PAT = /\/maps\/|\/_\/Maps/;
+        // SCROLL-CAPTURE v2 (2026-05-06): drop URL pre-filter entirely.
+        // Empirical test (pizzeria Modena audit, 78 cards): URL pattern
+        // `/maps/|\/_\/Maps` matched the initial APP_INITIALIZATION_STATE
+        // but ZERO scroll-batch fetches. Maps uses pagination endpoints
+        // whose path does not contain `/maps/` (likely query-string-only
+        // routes or path-rewrites). Cloning every response is cheap; the
+        // XSSI prefix check inside mergeFromResponseText is the real
+        // filter and is O(1).
+
+        // Diagnostic counters — surfaced via tick() every 10s to reveal
+        // what the interceptor is seeing without flooding the console.
+        const stats = { fetchSeen: 0, fetchJspb: 0, xhrSeen: 0, xhrJspb: 0 };
+        window.__gmpInterceptStats = stats;
 
         // ── fetch ──────────────────────────────────────────────────────
         try {
@@ -707,22 +716,27 @@
                         const url = (typeof input === 'string')
                             ? input
                             : (input && input.url) || '';
-                        if (URL_PAT.test(url)) {
-                            p.then((resp) => {
-                                try {
-                                    // Clone before consuming — caller still owns the original.
-                                    resp.clone().text().then((text) => {
-                                        try {
+                        stats.fetchSeen++;
+                        p.then((resp) => {
+                            try {
+                                resp.clone().text().then((text) => {
+                                    try {
+                                        if (typeof text === 'string' && text.startsWith(")]}'")) {
+                                            stats.fetchJspb++;
                                             const added = mergeFromResponseText(text);
                                             if (added > 0) {
                                                 // eslint-disable-next-line no-console
-                                                console.debug(`[GhostMap state-watcher] intercepted +${added} businesses from fetch ${url.split('?')[0]}`);
+                                                console.debug(`[GhostMap state-watcher] intercepted +${added} from fetch ${(url || '').split('?')[0]}`);
+                                            } else {
+                                                // JSPB but extracted 0 — useful to know the URL for catalog updates
+                                                // eslint-disable-next-line no-console
+                                                console.debug(`[GhostMap state-watcher] JSPB fetch with 0 businesses: ${(url || '').split('?')[0]} (${text.length}B)`);
                                             }
-                                        } catch { /* ignore */ }
-                                    }).catch(() => { /* ignore */ });
-                                } catch { /* ignore */ }
-                            }).catch(() => { /* ignore */ });
-                        }
+                                        }
+                                    } catch { /* ignore */ }
+                                }).catch(() => { /* ignore */ });
+                            } catch { /* ignore */ }
+                        }).catch(() => { /* ignore */ });
                     } catch { /* ignore */ }
                     return p;
                 };
@@ -740,20 +754,36 @@
             XMLHttpRequest.prototype.send = function gmpXhrSend() {
                 try {
                     const url = this.__gmpUrl || '';
-                    if (URL_PAT.test(url)) {
-                        this.addEventListener('load', () => {
-                            try {
-                                // Only readable as text when responseType is '' or 'text'.
-                                if (this.responseType && this.responseType !== 'text') return;
-                                const text = this.responseText;
+                    stats.xhrSeen++;
+                    this.addEventListener('load', () => {
+                        try {
+                            // Try multiple paths to read the body as text.
+                            // Maps may use responseType='arraybuffer' for protobuf-binary
+                            // endpoints; we decode those with TextDecoder. JSPB endpoints
+                            // typically return text/plain so responseText works directly.
+                            let text = null;
+                            const rt = this.responseType;
+                            if (!rt || rt === 'text') {
+                                try { text = this.responseText; } catch { /* invalid state */ }
+                            } else if (rt === 'arraybuffer' && this.response) {
+                                try { text = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(this.response)); } catch { /* ignore */ }
+                            } else if (rt === 'blob' && this.response) {
+                                // Skip blob — would need async read; rarely JSPB anyway
+                                return;
+                            }
+                            if (typeof text === 'string' && text.startsWith(")]}'")) {
+                                stats.xhrJspb++;
                                 const added = mergeFromResponseText(text);
                                 if (added > 0) {
                                     // eslint-disable-next-line no-console
-                                    console.debug(`[GhostMap state-watcher] intercepted +${added} businesses from xhr ${url.split('?')[0]}`);
+                                    console.debug(`[GhostMap state-watcher] intercepted +${added} from xhr ${url.split('?')[0]}`);
+                                } else {
+                                    // eslint-disable-next-line no-console
+                                    console.debug(`[GhostMap state-watcher] JSPB xhr with 0 businesses: ${url.split('?')[0]} (${text.length}B)`);
                                 }
-                            } catch { /* ignore */ }
-                        });
-                    }
+                            }
+                        } catch { /* ignore */ }
+                    });
                 } catch { /* ignore */ }
                 return origSend.apply(this, arguments);
             };
@@ -761,9 +791,28 @@
 
         try {
             // eslint-disable-next-line no-console
-            console.info('[GhostMap state-watcher] network interceptor installed (fetch + XHR)');
+            console.info('[GhostMap state-watcher] network interceptor installed (fetch + XHR, no URL filter)');
         } catch { /* ignore */ }
     }
+
+    // Diagnostic — every 10s log the intercept counters so users can see
+    // at a glance how many requests pass through and how many of them
+    // contain JSPB. If `xhrJspb` and `fetchJspb` stay at 0 while the
+    // counts climb during scroll, Maps likely uses a different transport
+    // (EventSource, WebSocket) we don't intercept.
+    setInterval(() => {
+        try {
+            const s = window.__gmpInterceptStats;
+            if (!s) return;
+            // eslint-disable-next-line no-console
+            console.debug(
+                `[GhostMap state-watcher] intercept stats: ` +
+                `fetch=${s.fetchSeen} (${s.fetchJspb} JSPB), ` +
+                `xhr=${s.xhrSeen} (${s.xhrJspb} JSPB), ` +
+                `accumulator=${Object.keys(accumulatedBusinesses).length}`
+            );
+        } catch { /* ignore */ }
+    }, 10000);
 
     installNetworkInterceptor();
     installUrlChangeWatcher();
