@@ -1,0 +1,319 @@
+/**
+ * Ghost Map — detail fetcher (MAIN world)
+ *
+ * Reverse-engineered detail endpoint `/maps/preview/place` lets us pull
+ * the full place record (phone, address, website, hours, ...) for any
+ * known CID without the user having to open the detail panel manually.
+ *
+ * Architecture:
+ *   - Runs in MAIN world (same-origin fetch + first-party cookies, no
+ *     SAPISIDHASH required — verified empirically 2026-05-06).
+ *   - ISOLATED world (observer.js) sends `gmp:detail:request`
+ *     postMessage with {id, cid, fid, placeId, lat, lng}; we reply
+ *     with `gmp:detail:response` carrying the parsed fields.
+ *   - Concurrency hard-cap = 3, jitter 50-150ms, exponential backoff
+ *     on rate-limit signals (429 / HTML response / non-XSSI body).
+ *
+ * Failure modes guarded:
+ *   - 429 / 503: retry up to MAX_RETRIES with exponential backoff.
+ *   - Body is HTML (not JSON): treat as soft rate-limit, backoff.
+ *   - Three consecutive failures: trip kill-switch, refuse new
+ *     requests until reset() is called from ISOLATED side.
+ *
+ * See `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md` for the pb
+ * structure decode and the empirical performance baseline.
+ */
+
+(function () {
+    'use strict';
+
+    if (window.__ghostMapDetailFetcherInstalled) return;
+    window.__ghostMapDetailFetcherInstalled = true;
+
+    const REQUEST_CHANNEL = 'gmp:detail:request';
+    const RESPONSE_CHANNEL = 'gmp:detail:response';
+
+    // Verbose diagnostic toggle. Flip to true via
+    // `window.__gmpDetailFetcherDebug = true` then reload.
+    const DEBUG = !!window.__gmpDetailFetcherDebug;
+
+    const CONFIG = {
+        concurrency: 3,
+        jitterMinMs: 50,
+        jitterMaxMs: 150,
+        timeoutMs: 10000,
+        maxRetries: 2,
+        backoffBaseMs: 2000,         // 2s, 4s, 8s
+        killSwitchAfterFails: 3,     // consecutive failures
+    };
+
+    /** Active in-flight count + queue (concurrency limiter). */
+    const queue = [];
+    let inflight = 0;
+
+    /** Kill switch — set true after N consecutive failures. */
+    let killSwitchTripped = false;
+    let consecutiveFails = 0;
+
+    /** Diagnostic counters (logged on demand). */
+    const stats = {
+        requested: 0,
+        succeeded: 0,
+        failed: 0,
+        retried: 0,
+        rateLimited: 0,
+        latencyMs: [],
+    };
+
+    /** Encode CID/FID for pb (URL-safe) — matches Maps' own encoding. */
+    function buildDetailUrl({ cid, fid, placeId, lat, lng, locale = 'it', country = 'it', query = 'place' }) {
+        const cidEnc = encodeURIComponent(cid);
+        const fidEnc = encodeURIComponent(fid);
+        const pidSafe = String(placeId || '');
+        const querySafe = String(query || 'place').replace(/[^a-zA-Z0-9_-]/g, '');
+        const pb =
+            `!1m21` +
+            `!1s${cidEnc}` +
+            `!3m9!1m3!1d11022!2d${lng}!3d${lat}!2m0!3m2!1i624!2i744!4f13.1` +
+            `!4m2!3d${lat}!4d${lng}` +
+            `!15m6` +
+            `!1m5!1s${cidEnc}!4s${fidEnc}!5s${pidSafe}!6s0!7s0` +
+            `!6s${querySafe}`;
+        return (
+            `https://www.google.com/maps/preview/place` +
+            `?authuser=0&hl=${locale}&gl=${country}` +
+            `&pb=${pb}` +
+            `&q=${encodeURIComponent(querySafe)}`
+        );
+    }
+
+    /**
+     * Strip XSSI prefix `)]}'\n` and parse JSON.
+     * Returns null on parse failure (caller treats as rate-limit / shape change).
+     */
+    function parseXssiJson(text) {
+        if (typeof text !== 'string') return null;
+        if (!text.startsWith(")]}'")) return null;
+        try {
+            return JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Extract fields from the place-detail response. Uses regex on the
+     * stringified JSON because the JSPB shape is fragile and changes
+     * between place types (restaurant vs retail vs services). Regex on
+     * known-stable patterns (E.164, address prefixes) is more durable.
+     */
+    function extractFieldsFromBody(text) {
+        const fields = {};
+        // Phone — try E.164 (+CC ...) first, then plain national format.
+        const e164 = text.match(/"\+\d{1,3}\s[\d\s]{6,18}"/);
+        if (e164) {
+            fields.phone = e164[0].slice(1, -1).trim();
+        } else {
+            // National formats: leading 0 (IT), 1-4 digits prefix, then 4+ digits
+            const nat = text.match(/"(0\d{1,4}[\s\-]?\d{4,}[\s\d]*)"/);
+            if (nat) fields.phone = nat[1].trim();
+        }
+        // Address — IT/EU street prefixes (extend later for other locales)
+        const addr = text.match(/"((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"]{4,120})"/);
+        if (addr) fields.address = addr[1].trim();
+        // Website — exclude any google.com / gstatic / googleapis subdomain.
+        // A real business website is NEVER hosted on google.com. Including
+        // support.google.com, policies.google.com, accounts.google.com, etc.
+        const sites = [...text.matchAll(/"(https?:\/\/[^"\\]+)"/g)];
+        for (const m of sites) {
+            const u = m[1];
+            if (/^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.com|gstatic\.com|googleapis\.com|googleusercontent\.com|youtube\.com|youtu\.be|ggpht\.com|googlemapsurl\.com)\b/i.test(u)) continue;
+            if (u.length > 200) continue; // tracking URLs are usually huge
+            fields.website = u;
+            break;
+        }
+        // Rating — first decimal x.y after "4," or "4." in plausible range
+        const rating = text.match(/\b([1-5][.,]\d)\b/);
+        if (rating) fields.rating = parseFloat(rating[1].replace(',', '.'));
+        return fields;
+    }
+
+    /**
+     * Sleep with jitter. The jitter is applied BEFORE the call (not after)
+     * to spread out the start of bursty parallel calls.
+     */
+    function jitter() {
+        const { jitterMinMs, jitterMaxMs } = CONFIG;
+        const ms = jitterMinMs + Math.random() * (jitterMaxMs - jitterMinMs);
+        return new Promise(r => setTimeout(r, ms));
+    }
+
+    /** AbortController-backed timeout for fetch. */
+    function fetchWithTimeout(url, ms) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), ms);
+        return fetch(url, { credentials: 'include', signal: ctrl.signal })
+            .finally(() => clearTimeout(t));
+    }
+
+    /**
+     * One attempt. Returns { ok, status, text, fields?, latencyMs }
+     * or { ok:false, error, status }.
+     */
+    async function tryFetchOnce(url) {
+        const t0 = performance.now();
+        try {
+            const r = await fetchWithTimeout(url, CONFIG.timeoutMs);
+            const text = await r.text();
+            const latencyMs = Math.round(performance.now() - t0);
+            const ct = r.headers.get('content-type') || '';
+            // Rate-limit signals
+            if (r.status === 429 || r.status === 503) {
+                return { ok: false, status: r.status, latencyMs, rateLimited: true, error: 'http_' + r.status };
+            }
+            if (!ct.includes('application/json') || !text.startsWith(")]}'")) {
+                // Soft rate-limit / CAPTCHA / 400 with HTML body
+                return { ok: false, status: r.status, latencyMs, rateLimited: r.status !== 400, error: 'non_json_body', bodyKB: Math.round(text.length / 1024) };
+            }
+            if (r.status !== 200) {
+                return { ok: false, status: r.status, latencyMs, error: 'http_' + r.status };
+            }
+            const fields = extractFieldsFromBody(text);
+            return { ok: true, status: 200, latencyMs, fields, bodyKB: Math.round(text.length / 1024) };
+        } catch (e) {
+            return { ok: false, latencyMs: Math.round(performance.now() - t0), error: e?.name === 'AbortError' ? 'timeout' : (e?.message || String(e)) };
+        }
+    }
+
+    /**
+     * Fetch with retry + exponential backoff on rate-limit signals.
+     */
+    async function fetchPlaceDetail(payload) {
+        if (killSwitchTripped) {
+            return { ok: false, error: 'kill_switch_tripped' };
+        }
+        const url = buildDetailUrl(payload);
+        let attempt = 0;
+        let lastResult = null;
+        while (attempt <= CONFIG.maxRetries) {
+            await jitter();
+            const result = await tryFetchOnce(url);
+            lastResult = result;
+            if (result.ok) {
+                consecutiveFails = 0;
+                stats.succeeded++;
+                stats.latencyMs.push(result.latencyMs);
+                if (stats.latencyMs.length > 200) stats.latencyMs.shift();
+                return result;
+            }
+            // Non-retryable
+            if (result.status === 400 && !result.rateLimited) {
+                stats.failed++;
+                consecutiveFails++;
+                break;
+            }
+            if (result.rateLimited) stats.rateLimited++;
+            attempt++;
+            if (attempt > CONFIG.maxRetries) break;
+            stats.retried++;
+            const backoff = CONFIG.backoffBaseMs * Math.pow(2, attempt - 1);
+            await new Promise(r => setTimeout(r, backoff));
+        }
+        consecutiveFails++;
+        stats.failed++;
+        if (consecutiveFails >= CONFIG.killSwitchAfterFails) {
+            killSwitchTripped = true;
+            try { console.warn('[GhostMap detail-fetcher] kill switch tripped after', consecutiveFails, 'consecutive failures'); } catch { /* ignore */ }
+        }
+        return lastResult || { ok: false, error: 'unknown' };
+    }
+
+    /** Concurrency-limited dispatcher. Returns when slot frees. */
+    function dispatch(task) {
+        return new Promise((resolve) => {
+            queue.push(async () => {
+                try {
+                    const r = await task();
+                    resolve(r);
+                } catch (e) {
+                    resolve({ ok: false, error: e?.message || String(e) });
+                }
+            });
+            pump();
+        });
+    }
+
+    function pump() {
+        while (inflight < CONFIG.concurrency && queue.length > 0) {
+            const fn = queue.shift();
+            inflight++;
+            fn().finally(() => {
+                inflight--;
+                pump();
+            });
+        }
+    }
+
+    /** Public message API — observer.js sends here. */
+    window.addEventListener('message', (event) => {
+        if (event.source !== window) return;
+        const msg = event.data;
+        if (!msg || msg.type !== REQUEST_CHANNEL) return;
+        const { id, payload } = msg;
+        if (!id || !payload) return;
+        if (!payload.cid || !payload.fid || !payload.placeId || payload.lat == null || payload.lng == null) {
+            window.postMessage({
+                type: RESPONSE_CHANNEL,
+                id,
+                ok: false,
+                error: 'missing_fields',
+            }, location.origin);
+            return;
+        }
+        stats.requested++;
+        dispatch(() => fetchPlaceDetail(payload)).then((result) => {
+            window.postMessage({
+                type: RESPONSE_CHANNEL,
+                id,
+                ok: result.ok,
+                status: result.status || null,
+                fields: result.fields || null,
+                latencyMs: result.latencyMs || null,
+                bodyKB: result.bodyKB || null,
+                error: result.error || null,
+            }, location.origin);
+        });
+    });
+
+    /**
+     * Diagnostic — exposed as window.__ghostMapDetailFetcherStats for
+     * console debugging. Includes the kill-switch state and reset hook.
+     */
+    window.__ghostMapDetailFetcherStats = function () {
+        const lat = stats.latencyMs.slice().sort((a, b) => a - b);
+        const p = (q) => lat[Math.floor(lat.length * q)] || null;
+        return {
+            ...stats,
+            inflight,
+            queued: queue.length,
+            killSwitch: killSwitchTripped,
+            consecutiveFails,
+            latencyP50: p(0.5),
+            latencyP95: p(0.95),
+            latencyP99: p(0.99),
+            avgLatency: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : null,
+        };
+    };
+    window.__ghostMapDetailFetcherReset = function () {
+        killSwitchTripped = false;
+        consecutiveFails = 0;
+        try { console.info('[GhostMap detail-fetcher] kill switch reset'); } catch { /* ignore */ }
+    };
+
+    if (DEBUG) {
+        try {
+            // eslint-disable-next-line no-console
+            console.info('[GhostMap detail-fetcher] installed (MAIN world, conc=' + CONFIG.concurrency + ')');
+        } catch { /* ignore */ }
+    }
+})();

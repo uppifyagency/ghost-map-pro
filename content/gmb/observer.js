@@ -313,6 +313,71 @@ export class DOMObserver {
     }
 
     /**
+     * R-DETAIL-FETCH: extract every identifier needed to call
+     * /maps/preview/place programmatically (CID, FID, placeId, lat,
+     * lng) from the long-form list-card href. Returns null when the
+     * href lacks any required field.
+     *
+     * Long form: /maps/place/<name>/data=!4m7!3m6
+     *   !1s<CID>!8m2!3d<lat>!4d<lng>!16s<FID>!19s<placeId>
+     *
+     * @private
+     */
+    _idsFromUrl(url) {
+        if (!url || typeof url !== 'string') return null;
+        const cid = this._cidFromUrl(url);
+        if (!cid) return null;
+        const fidMatch = url.match(/!16s([^!?&#]+)/);
+        const pidMatch = url.match(/!19s([A-Za-z0-9_-]+)/);
+        const latMatch = url.match(/!8m2!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+        if (!fidMatch || !pidMatch || !latMatch) return null;
+        const fidRaw = decodeURIComponent(fidMatch[1]);
+        return {
+            cid,
+            fid: fidRaw.startsWith('/') ? fidRaw : `/${fidRaw}`,
+            placeId: pidMatch[1],
+            lat: parseFloat(latMatch[1]),
+            lng: parseFloat(latMatch[2]),
+        };
+    }
+
+    /**
+     * R-DETAIL-FETCH: programmatically pull the place detail (phone,
+     * address, website, ...) via the /maps/preview/place endpoint
+     * without simulating a DOM click. The fetch runs in the MAIN-world
+     * helper (`detail-fetcher.js`); we relay the request via
+     * postMessage and resolve when the response arrives or after
+     * `timeoutMs`. Returns `{ ok, fields, error }`.
+     *
+     * @public
+     */
+    fetchDetailViaNetwork(href, { timeoutMs = 12000, query = 'place' } = {}) {
+        return new Promise((resolve) => {
+            const ids = this._idsFromUrl(href);
+            if (!ids) { resolve({ ok: false, error: 'href_missing_ids' }); return; }
+            const id = `gmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            const handler = (event) => {
+                if (event.source !== window) return;
+                const data = event.data;
+                if (!data || data.type !== 'gmp:detail:response' || data.id !== id) return;
+                window.removeEventListener('message', handler);
+                clearTimeout(timer);
+                resolve({ ok: !!data.ok, fields: data.fields || null, status: data.status, latencyMs: data.latencyMs, error: data.error || null });
+            };
+            const timer = setTimeout(() => {
+                window.removeEventListener('message', handler);
+                resolve({ ok: false, error: 'timeout' });
+            }, timeoutMs);
+            window.addEventListener('message', handler);
+            window.postMessage({
+                type: 'gmp:detail:request',
+                id,
+                payload: { ...ids, query },
+            }, location.origin);
+        });
+    }
+
+    /**
      * R-STATE: lookup a list-card phone in the cached state map.
      * Prefers the formatted phone ("+39 02 8645 3482") when available,
      * falls back to the canonical digit string ("0286453482"). Returns null

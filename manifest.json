@@ -52,7 +52,8 @@
         "https://www.google.com/maps/*"
       ],
       "js": [
-        "content/gmb/maps-state-watcher.js"
+        "content/gmb/maps-state-watcher.js",
+        "content/gmb/detail-fetcher.js"
       ],
       "world": "MAIN",
       "run_at": "document_start"
