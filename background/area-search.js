@@ -25,6 +25,7 @@
 // LEVELUP INTEGRATION - Crawlee-inspired Components
 // =====================================================
 
+import { CONFIG } from '../lib/config.js';
 import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
 import { getTimerRegistry } from '../lib/TimerRegistry.js';
@@ -948,6 +949,134 @@ function estimateMessageSize(batch) {
     }
 }
 
+// =====================================================
+// v9.11 — DETAIL-FETCH MIRROR (Area Search ↔ manual mode)
+// =====================================================
+//
+// In v9.10 manual mode, the user clicks "Start Monitoring" → observer.start
+// → DOM mutations during scroll → business_found + auto-fire detail-fetch
+// → ≥99% phone coverage. In Area Search the manifest already injects
+// observer + detail-fetcher into every popup tab (matches /maps/*) but
+// observer never starts (no `start_scraping` message) and the tab is
+// closed before any in-flight /maps/preview/place fetches can complete.
+//
+// These helpers bridge the gap. They depend ONLY on:
+//   - chrome.tabs.sendMessage  → wakes observer in ISOLATED world
+//   - chrome.scripting.executeScript({ world: 'MAIN' })
+//                              → reads __ghostMapDetailFetcherStats
+//                              → exposed by content/gmb/detail-fetcher.js
+//
+// Both helpers are no-throw and degrade gracefully:
+//   - chrome.tabs.sendMessage failure on a single tab → that tab is
+//     covered only by extractEnhanced (current path, no regression)
+//   - __ghostMapDetailFetcherStats undefined → treat as idle (e.g.
+//     feature flag off, page not yet mounted, content script error)
+
+/**
+ * Wake the manual-mode observer in each Area Search popup tab.
+ * Sends `start_scraping`. Retries 3× with 200ms backoff to cover the
+ * window where content_scripts at document_idle haven't finished
+ * loading lib/observer.js yet.
+ *
+ * Fire-and-forget per tab — a failure leaves that tab on the legacy
+ * extractEnhanced-only path. Returns the count of tabs that ack'd.
+ *
+ * @param {Array<{tab: {id: number}}>} tabs
+ * @returns {Promise<{woken: number, failed: number}>}
+ */
+async function _wakeObserversInTabs(tabs) {
+    let woken = 0;
+    let failed = 0;
+    await Promise.allSettled(tabs.map(async ({ tab }) => {
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+                const r = await chrome.tabs.sendMessage(tab.id, { action: 'start_scraping' });
+                if (r && (r.status === 'started' || r.status === 'already_running')) {
+                    woken++;
+                    return;
+                }
+            } catch (e) {
+                if (attempt < 3) {
+                    await sleep(200);
+                    continue;
+                }
+            }
+        }
+        failed++;
+    }));
+    return { woken, failed };
+}
+
+/**
+ * Snapshot the detail-fetcher MAIN-world stats in each tab. Used twice:
+ *   - inside the drain poll loop, to decide whether to keep waiting
+ *   - after the loop, to log the post-drain summary
+ *
+ * Returns an array aligned with `tabs` — entries may have `idle:true`
+ * with no other fields if the fetcher isn't installed (manifest mismatch
+ * or page error). Errors per-tab don't propagate.
+ *
+ * @param {Array<{tab: {id: number}}>} tabs
+ * @returns {Promise<Array<{tabId: number, idle: boolean, inflight?: number, queued?: number, requested?: number, succeeded?: number, killSwitch?: boolean}>>}
+ */
+async function _collectDetailFetcherStats(tabs) {
+    const out = [];
+    for (const { tab } of tabs) {
+        try {
+            const [r] = await chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                world: 'MAIN',
+                func: () => {
+                    if (typeof window.__ghostMapDetailFetcherStats !== 'function') {
+                        return { idle: true, missing: true };
+                    }
+                    const s = window.__ghostMapDetailFetcherStats();
+                    return {
+                        idle: (s.inflight || 0) === 0 && (s.queued || 0) === 0,
+                        inflight: s.inflight || 0,
+                        queued: s.queued || 0,
+                        requested: s.requested || 0,
+                        succeeded: s.succeeded || 0,
+                        failed: s.failed || 0,
+                        killSwitch: !!s.killSwitch
+                    };
+                }
+            });
+            out.push({ tabId: tab.id, ...(r?.result || { idle: true }) });
+        } catch (e) {
+            // Tab closed or scripting failed — treat as idle so drain doesn't hang.
+            out.push({ tabId: tab.id, idle: true, error: e?.message });
+        }
+    }
+    return out;
+}
+
+/**
+ * Block until every tab's detail-fetcher reports inflight=0 && queued=0,
+ * or the timeout expires. Polls every 500ms.
+ *
+ * Returns the elapsed time + final stats. Caller logs them and proceeds
+ * to cleanupTabs whether we drained fully or not.
+ *
+ * @param {Array<{tab: {id: number}}>} tabs
+ * @param {number} timeoutMs
+ * @param {number} [pollMs=500]
+ * @returns {Promise<{drainedFully: boolean, elapsedMs: number, stats: Array}>}
+ */
+async function _waitForDetailFetcherIdle(tabs, timeoutMs, pollMs = 500) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        const stats = await _collectDetailFetcherStats(tabs);
+        const allIdle = stats.every(s => s.idle);
+        if (allIdle) {
+            return { drainedFully: true, elapsedMs: Date.now() - start, stats };
+        }
+        await sleep(pollMs);
+    }
+    const finalStats = await _collectDetailFetcherStats(tabs);
+    return { drainedFully: false, elapsedMs: Date.now() - start, stats: finalStats };
+}
+
 async function runTurboV3() {
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
@@ -988,6 +1117,18 @@ async function runTurboV3() {
             // ===== 2. WAIT FOR PAGE LOAD =====
             console.log(`  ⏳ Waiting ${pageLoadWait}ms for page load...`);
             await sleep(pageLoadWait);
+
+            // ===== 2b. v9.11 WAKE MANUAL-MODE OBSERVER IN EACH TAB =====
+            // Sends `start_scraping` so DOMObserver in ISOLATED world
+            // attaches BEFORE injectHumanScroll fires the scroll events.
+            // MutationObserver must be already listening or it misses
+            // virtual-list mounts that flash in/out during fast scroll.
+            // Fire-and-forget; tabs that fail still get extractEnhanced.
+            if (CONFIG.areaSearch && CONFIG.areaSearch.useDetailFetch) {
+                const wakeStart = Date.now();
+                const { woken, failed } = await _wakeObserversInTabs(createdTabs);
+                console.log(`  🔔 Observer wake: ${woken} ack / ${failed} fail (${Date.now() - wakeStart}ms)`);
+            }
 
             // ===== 3. SCROLL ALL TABS =====
             console.log(`  📜 Scrolling ${createdTabs.length} tabs...`);
@@ -1147,6 +1288,41 @@ async function runTurboV3() {
             }
 
         } finally {
+            // ===== v9.11 DRAIN DETAIL-FETCHER BEFORE CLOSING TABS =====
+            // Wait for in-flight /maps/preview/place fetches to land their
+            // `business_enrichment` messages at the SW. Without this, the
+            // popup window close (in cleanupTabs) aborts pending fetches
+            // mid-flight and the enrichment payload is lost — exactly the
+            // gap that kept Area Search at ~22% phone coverage in v9.10.
+            //
+            // Hard timeout from CONFIG.areaSearch.drainTimeoutMs (default 15s).
+            // Sized for ~30 cards/tab × 500ms latency / 3 concurrency.
+            // Stats logged on every batch — used to right-size the timeout
+            // post-deploy.
+            if (CONFIG.areaSearch && CONFIG.areaSearch.useDetailFetch && createdTabs.length > 0) {
+                const drainTimeout = CONFIG.areaSearch.drainTimeoutMs || 15_000;
+                const drainResult = await _waitForDetailFetcherIdle(createdTabs, drainTimeout);
+                const totRequested = drainResult.stats.reduce((a, s) => a + (s.requested || 0), 0);
+                const totSucceeded = drainResult.stats.reduce((a, s) => a + (s.succeeded || 0), 0);
+                const totInflight = drainResult.stats.reduce((a, s) => a + (s.inflight || 0), 0);
+                const totQueued = drainResult.stats.reduce((a, s) => a + (s.queued || 0), 0);
+                const trippedTabs = drainResult.stats.filter(s => s.killSwitch).length;
+                if (drainResult.drainedFully) {
+                    console.log(`  ✓ detail-fetcher drained: ${totSucceeded}/${totRequested} succeeded across ${createdTabs.length} tabs in ${drainResult.elapsedMs}ms (kill-switch: ${trippedTabs})`);
+                } else {
+                    console.warn(`  ⚠️  detail-fetcher drain TIMEOUT after ${drainResult.elapsedMs}ms: ${totSucceeded}/${totRequested} succeeded, ${totInflight} inflight + ${totQueued} queued aborted by tab close (kill-switch: ${trippedTabs})`);
+                }
+                // Update aggregate stats so the UI/sidepanel can show how
+                // many of the cumulative phones came from detail-fetch.
+                if (!TURBO_STATE.stats.detailFetch) {
+                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0 };
+                }
+                TURBO_STATE.stats.detailFetch.requested += totRequested;
+                TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
+                TURBO_STATE.stats.detailFetch.killSwitchTrips += trippedTabs;
+                if (!drainResult.drainedFully) TURBO_STATE.stats.detailFetch.drainTimeouts++;
+            }
+
             // ===== GUARANTEED CLEANUP (CRITICAL SECURITY) =====
             // This ALWAYS runs, even if there were errors
             await cleanupTabs(createdTabs);
@@ -2380,4 +2556,7 @@ Add to background/index.js:
 // =====================================================
 
 export { startTurboV3, pauseTurbo, resumeTurbo, stopTurbo, getTurboStatus, setSaveHandler };
+// v9.11: Exported for unit tests in tests/area_search_detail_drain.test.js.
+// These are NOT part of the public API — internal helpers used by runTurboV3.
+export { _wakeObserversInTabs, _waitForDetailFetcherIdle, _collectDetailFetcherStats };
 export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler };
