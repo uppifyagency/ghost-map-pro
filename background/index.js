@@ -25,7 +25,8 @@ import {
     deleteBusiness  // BROKEN CODE FIX: Added for storage-modal delete functionality
 } from '../lib/db.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
-import { normalizeGoogleMapsUrl } from '../lib/urlNormalizer.js';
+import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
+import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 import { syncToOpportuni } from '../lib/opportuni-auth.js';
 import {
     logger,
@@ -941,16 +942,22 @@ async function handleUrlImport(urls) {
  */
 async function handleBusinessFound(business) {
     try {
-        // AUDIT FIX #6: Normalize URL before checking duplicates
-        const normalizedUrl = normalizeGoogleMapsUrl(business.googleMapsUrl);
+        // v9.10: lookup MUST use canonical DB key form (`%3A` encoded), not
+        // the raw `:` form from `normalizeGoogleMapsUrl` alone — `saveBusiness`
+        // stores under the canonical key, so a non-canonical lookup would
+        // miss every existing record. Discovered during URL refactor audit:
+        // same bug class as enrichment Bug #4 (HANDOFF_v9.9.0_DETAIL_FETCH).
+        // Pre-v9.10 this path silently degraded to "always saved" (store.put
+        // is upsert so no DB corruption, but `result.duplicates` was always
+        // 0 — duplicate detection was effectively dead code).
+        const dbKey = getCanonicalDbKey(business.googleMapsUrl);
         logger.debug(`[BUSINESS] Original URL: ${business.googleMapsUrl}`);
-        logger.debug(`[BUSINESS] Normalized URL: ${normalizedUrl}`);
+        logger.debug(`[BUSINESS] Canonical DB key: ${dbKey}`);
 
-        // Update business object with normalized URL
-        business.googleMapsUrl = normalizedUrl;
+        business.googleMapsUrl = dbKey;
+        const normalizedUrl = dbKey;
 
-        // Check for duplicate (by normalized Google Maps URL)
-        const existing = await getBusiness(normalizedUrl);
+        const existing = await getBusiness(dbKey);
         if (existing) {
             logger.debug('[BUSINESS] Already exists, skipping:', business.title);
             return { status: 'duplicate', id: normalizedUrl };
@@ -960,6 +967,19 @@ async function handleBusinessFound(business) {
         await saveBusiness(business);
         logger.info('[BUSINESS] Saved:', business.title);
         logger.info('[STEP 3] Email saved. Moving to next job...');
+
+        // v9.10: post-save retry-queue drain. If a business_enrichment for
+        // this dbKey arrived BEFORE this save completed (~2-3% on v9.9.0),
+        // it's queued waiting for the row to exist. Drain it now — faster
+        // than the 500ms timer in the queue.
+        const queuedPayload = enrichmentRetryQueue.takeIfReady(dbKey);
+        if (queuedPayload) {
+            try {
+                await _doEnrichmentMerge(business, queuedPayload.fields, dbKey);
+            } catch (mergeErr) {
+                logger.warn(`[ENRICH] post-save drain failed for ${dbKey}: ${mergeErr?.message}`);
+            }
+        }
 
         // Check auto-scrape setting
         // PHASE 4 FIX: Disable auto-scrape on discovery to separate processes
@@ -1006,94 +1026,89 @@ async function handleBusinessEnrichment(payload) {
         if (!payload || !payload.googleMapsUrl || !payload.fields) {
             return { status: 'rejected', error: 'invalid_payload' };
         }
-        // Replicate db.js _normalizeGoogleMapsUrl EXACTLY — saveBusiness uses
-        // it to compute the DB key. The key trick: `new URL(x).toString()`
-        // alone preserves ':' in the query (it's a sub-delim, valid). But
-        // calling `urlObj.searchParams.delete(...)` forces re-serialization
-        // through URLSearchParams, which percent-encodes ':' → '%3A'.
-        // Verified empirically 2026-05-06 in MCP browser:
-        //   new URL('?cid=0x:0x').toString()              → '?cid=0x:0x'
-        //   urlObj.searchParams.delete('hl'); toString() → '?cid=0x%3A0x'
-        // Without replicating the searchParams operation, getBusiness misses.
-        const normalizedUrl = normalizeGoogleMapsUrl(payload.googleMapsUrl);
-        let dbKey = normalizedUrl;
-        try {
-            let s = String(normalizedUrl).replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
-            const u = new URL(s);
-            // Same param drops as db.js _normalizeGoogleMapsUrl — even if not
-            // present, calling delete() forces re-serialization which encodes
-            // ':' → '%3A' to match the stored key.
-            u.searchParams.delete('hl');
-            u.searchParams.delete('authuser');
-            u.searchParams.delete('biw');
-            u.searchParams.delete('bih');
-            u.searchParams.delete('dpr');
-            dbKey = u.toString();
-        } catch { /* keep raw */ }
+        // v9.10: single canonical helper. Previously this block manually
+        // replicated db._normalizeGoogleMapsUrl's searchParams.delete trick
+        // (commit eb60ab4) — error-prone. getCanonicalDbKey owns the full
+        // pipeline (urlNormalizer step + searchParams.delete encoding).
+        const dbKey = getCanonicalDbKey(payload.googleMapsUrl);
         let existing = await getBusiness(dbKey);
-        if (!existing && dbKey !== normalizedUrl) {
-            // Defensive: also try the raw-':' form in case of legacy records
-            existing = await getBusiness(normalizedUrl);
+        if (!existing) {
+            // TODO-2026-05-21: Remove legacy-shape fallback after 2 weeks
+            // of clean SW logs (no `[ENRICH] legacy-shape match` lines).
+            // Was the safety net during the 2-fn → 1-fn migration; if
+            // canonical helper is truly canonical, this is dead code.
+            const legacyShape = normalizeGoogleMapsUrl(payload.googleMapsUrl);
+            if (legacyShape && legacyShape !== dbKey) {
+                existing = await getBusiness(legacyShape);
+                if (existing) logger.info(`[ENRICH] legacy-shape match for ${legacyShape}`);
+            }
         }
         if (!existing) {
-            logger.info(`[ENRICH] No existing business for ${dbKey} — skip`);
-            return { status: 'not_found' };
+            // v9.10: race-window retry queue. If business_enrichment beat
+            // business_found to the SW (~2-3% on v9.9.0), enqueue and let
+            // either (a) the post-save hook in handleBusinessFound or (b) a
+            // 500ms/1s/2s timer drain it. Hard expiry at 30s.
+            enrichmentRetryQueue.enqueue(dbKey, payload, async (key, p) => {
+                const e = await getBusiness(key);
+                if (!e) return false;
+                await _doEnrichmentMerge(e, p.fields, key);
+                return true;
+            });
+            logger.info(`[ENRICH] No existing business for ${dbKey} — queued for retry`);
+            return { status: 'queued', id: dbKey };
         }
-
-        // Strict "fill the holes" merge — never overwrite populated values.
-        const f = payload.fields || {};
-        const merged = { ...existing };
-        if (!merged.placeId && f.placeId) merged.placeId = f.placeId;
-        if (!merged.description && f.description) merged.description = f.description;
-        // claimStatus: 'unknown' is treated as "no info"; replace freely.
-        if ((!merged.claimStatus || merged.claimStatus === 'unknown') && f.claimStatus && f.claimStatus !== 'unknown') {
-            merged.claimStatus = f.claimStatus;
-        }
-        if (!merged.lastUpdatedByOwner && f.lastUpdatedByOwner) {
-            merged.lastUpdatedByOwner = f.lastUpdatedByOwner;
-        }
-        // reviewThemes / reviewDistribution: replace if richer.
-        if (Array.isArray(f.reviewThemes) && f.reviewThemes.length > 0) {
-            const existingCount = Array.isArray(merged.reviewThemes) ? merged.reviewThemes.length : 0;
-            if (f.reviewThemes.length >= existingCount) {
-                merged.reviewThemes = f.reviewThemes;
-            }
-        }
-        if (f.reviewDistribution && typeof f.reviewDistribution === 'object') {
-            // Sum of distribution counts as "richness" proxy.
-            const sum = (d) => Object.values(d || {}).reduce((a, b) => a + (Number(b) || 0), 0);
-            if (sum(f.reviewDistribution) >= sum(merged.reviewDistribution)) {
-                merged.reviewDistribution = f.reviewDistribution;
-            }
-        }
-        // 2026-05-05: phone back-fill from detail panel. The list-card scrape
-        // for restaurants/pizzerie/pub frequently produces phone=null because
-        // Maps does not surface the number in list text. The detail panel is
-        // the canonical surface (`button[data-item-id^="phone"]`). We never
-        // overwrite an already-populated phone — list-card hits win.
-        if (!merged.phone && f.phone) {
-            merged.phone = f.phone;
-        }
-        // 2026-05-06 (v9.8): address/website/rating back-fill from the
-        // /maps/preview/place detail-fetcher. Fill-the-holes — never
-        // overwrite populated values from the list-card scrape.
-        if (!merged.address && f.address) {
-            merged.address = f.address;
-        }
-        if (!merged.website && f.website) {
-            merged.website = f.website;
-        }
-        if ((merged.rating == null || merged.rating === '') && f.rating != null) {
-            merged.rating = f.rating;
-        }
-
-        await saveBusiness(merged);
-        logger.info(`[ENRICH] Merged deep-fields for ${merged.title || normalizedUrl}`);
-        return { status: 'enriched', id: normalizedUrl };
+        await _doEnrichmentMerge(existing, payload.fields, dbKey);
+        return { status: 'enriched', id: dbKey };
     } catch (error) {
         logger.error('[ENRICH] failed:', error);
         return { status: 'error', error: error.message };
     }
+}
+
+/**
+ * Strict "fill the holes" merge of detail-fetch fields into an existing
+ * business record, then persist via saveBusiness. Extracted v9.10 so the
+ * retry queue can call the merge directly without recursing through
+ * handleBusinessEnrichment.
+ *
+ * Idempotent: re-running with same inputs is a no-op (saveBusiness
+ * upserts, merge never overwrites a populated field).
+ *
+ * @param {object} existing - Current DB record (must be non-null)
+ * @param {object} fields - Detail-fetch payload.fields
+ * @param {string} dbKey - Canonical DB key (for logging only)
+ */
+async function _doEnrichmentMerge(existing, fields, dbKey) {
+    const f = fields || {};
+    const merged = { ...existing };
+    if (!merged.placeId && f.placeId) merged.placeId = f.placeId;
+    if (!merged.description && f.description) merged.description = f.description;
+    if ((!merged.claimStatus || merged.claimStatus === 'unknown') && f.claimStatus && f.claimStatus !== 'unknown') {
+        merged.claimStatus = f.claimStatus;
+    }
+    if (!merged.lastUpdatedByOwner && f.lastUpdatedByOwner) {
+        merged.lastUpdatedByOwner = f.lastUpdatedByOwner;
+    }
+    if (Array.isArray(f.reviewThemes) && f.reviewThemes.length > 0) {
+        const existingCount = Array.isArray(merged.reviewThemes) ? merged.reviewThemes.length : 0;
+        if (f.reviewThemes.length >= existingCount) {
+            merged.reviewThemes = f.reviewThemes;
+        }
+    }
+    if (f.reviewDistribution && typeof f.reviewDistribution === 'object') {
+        const sum = (d) => Object.values(d || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+        if (sum(f.reviewDistribution) >= sum(merged.reviewDistribution)) {
+            merged.reviewDistribution = f.reviewDistribution;
+        }
+    }
+    if (!merged.phone && f.phone) merged.phone = f.phone;
+    if (!merged.address && f.address) merged.address = f.address;
+    if (!merged.website && f.website) merged.website = f.website;
+    if ((merged.rating == null || merged.rating === '') && f.rating != null) {
+        merged.rating = f.rating;
+    }
+    await saveBusiness(merged);
+    logger.info(`[ENRICH] Merged deep-fields for ${merged.title || dbKey}`);
 }
 
 /**

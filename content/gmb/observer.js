@@ -562,7 +562,7 @@ export class DOMObserver {
             // Only act on /maps/place/ pages — list/search pages have no detail panel.
             if (!url.includes('/maps/place/')) return;
             // Skip if we've already enriched this URL this session.
-            const normalized = this._normalizeMapsUrl(url);
+            const normalized = this._sessionEnrichmentKey(url);
             if (!normalized || this._enrichedUrls.has(normalized)) return;
             // Debounce — Maps re-renders the panel in chunks; wait for it to settle.
             if (this._detailDebounceTimer) {
@@ -584,7 +584,7 @@ export class DOMObserver {
     _tryEnrichDetail(normalizedUrl) {
         try {
             // Re-check URL — user may have navigated away during the debounce.
-            if (this._normalizeMapsUrl(window.location.href) !== normalizedUrl) return;
+            if (this._sessionEnrichmentKey(window.location.href) !== normalizedUrl) return;
 
             const main = document.querySelector('div[role="main"][aria-label]')
                       || document.querySelector('[role="main"]');
@@ -667,11 +667,18 @@ export class DOMObserver {
     }
 
     /**
-     * R-DETAIL: normalize a Google Maps URL the same way the SW does
-     * (origin + pathname). Falls back to raw URL on parse failure.
+     * R-DETAIL: session-level enrichment dedup key (origin + pathname only).
+     *
+     * NOT a DB key. The DB key is produced by `urlNormalizer.getCanonicalDbKey`
+     * (used in the SW). This is intentionally coarser — it groups together
+     * different `?cid=...` shapes of the same `/maps/place/X` path so that
+     * scrolling through SPA-nav variations doesn't re-fire enrichment N times.
+     *
+     * Renamed from `_normalizeMapsUrl` (v9.10, 2026-05-07) — old name implied
+     * "canonical normalize" but the function deliberately drops the query.
      * @private
      */
-    _normalizeMapsUrl(url) {
+    _sessionEnrichmentKey(url) {
         try {
             const u = new URL(url);
             return u.origin + u.pathname;

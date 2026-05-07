@@ -179,6 +179,11 @@
         import './r16-selector-circuit-breaker.test.js';
         import './r20-e2e-pipeline.test.js';
 
+        // v9.10 (2026-05-07): URL canonical DB key snapshot
+        import './url_canonical.test.js';
+        // v9.10 (2026-05-07): enrichment retry queue race-window coverage
+        import './enrichment_retry_queue.test.js';
+
         document.getElementById('runBtn').addEventListener('click', runTests);
 
         // Show version/timestamp to help verify refresh
