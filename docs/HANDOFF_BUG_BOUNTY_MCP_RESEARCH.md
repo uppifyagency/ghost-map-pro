@@ -464,6 +464,85 @@ Verdict: **CLEAN** (3000ms abbastanza per DOMContentLoaded a 105ms; G-01 è opti
 Places: Bar Pizzeria Anna, Pizzeria Nettuno, Ristorante Oberdan da Mario
 Verdict: **CLEAN** — fix MCP-1 robusti su 4 field × 3 places = 12 verifiche, zero regression
 
+### 2026-05-08 — MCP-B — extractEnhanced list-card address parser
+
+Branch: `mcp-bounty/MCP-B-list-card-extraction` (PR pending)
+PR: https://github.com/uppifyagency/ghost-map-pro/pull/2
+Verdict: **BUG (3 classes trovati)** on `/maps/search/ristoranti+Milano`
+sample of 6 cards (50% combined bug rate).
+
+Findings:
+  - **BUG-EE-1 (title-trap, 1/6 cards)**: case-insensitive `/i` flag +
+    greedy `[^·\n]+` regex matched the card TITLE when the title contained
+    "Via X". Card "Via Pasteria - Daniele Crespi" (restaurant name) was
+    captured as address. Same archetype as the MCP-A review-text-trap
+    but via the title slot on list cards instead of review prose on
+    detail bodies.
+  - **BUG-EE-2 (prefix-gap, 1/6 cards)**: prefix list missing
+    "Piazzetta", "Vico", "Calata", "Discesa", "Traversa", "Galleria",
+    "Riva". Card "Etereo" had address "2 Piazzetta Maurilio Bossi" —
+    pre-fix returned null. Same gap as the MCP-A side finding (Brandi
+    "Salita S. Anna di Palazzo").
+  - **BUG-EE-3 (civico-lost, 1/6 cards, cosmetic)**: "<civico> <prefix>"
+    format lost the leading civico. Fixed structurally by capturing the
+    full row segment.
+
+Fix mechanism (`background/area-search.js` extractEnhanced):
+  - Anchor address extraction on `.W4Efsd` DOM rows (Maps cards use
+    those for category/address/hours layout). The title is never inside
+    `.W4Efsd`, so the title-trap is structurally impossible.
+  - Maps nests two `.W4Efsd` rows inside a parent `.W4Efsd`, so
+    `querySelectorAll` returns BOTH the parent (collapsed concat) and
+    the children (clean). Collect ALL candidates matching the prefix
+    pattern across all rows; return the SHORTEST (clean dedicated row
+    by construction).
+  - Prefix list extended with the same regional gap MCP-A closed:
+    Piazzetta, Vico, Calata, Discesa, Traversa, Galleria, Riva.
+  - `^(\d+\s+)?` capture group preserves the leading civico (BUG-EE-3
+    fixed cosmetically).
+
+Fixture: `tests/fixtures/list-cards-ristoranti-milano.json` — 6 cards
+captured live via chrome-devtools-mcp (anonymous session). Each card
+carries title, w4efsdRows (DOM rows verbatim), humanReadableAddress
+(structural ground-truth), preFixAddress (buggy regex output),
+preFixVerdict (BUG class label), and innerText for replay.
+
+Tests: `tests/run-list-card-extractor-node.mjs` (26 asserts, 3 sections):
+  Section A — pre-fix bug REPRO (3 bug classes asserted explicitly via
+              `extractAddressFromTextPreFix` helper, same pattern as
+              Test E5 and the MCP-A Section F2 pre-fix replication)
+  Section B — post-fix matches `humanReadableAddress` for ALL 6 cards
+  Section C — structural defenses (rating-only / hours-only rows skip,
+              title NEVER reaches scope, null/empty inputs safe, all 7
+              new prefixes supported, foreign address dropped — residual
+              risk, documented)
+
+No-regression: 145/145 baseline green
+  (h02 7, f02 15, f01b 24, f03 18, detail-fields 55, list-card 26).
+
+Manifest: bumped 9.12.0 → 9.12.1 (parallel with MCP-A; coordinate at
+double-merge to 9.12.2 or 9.13.0 if combined).
+
+Methodology note: MCP-B was the first bounty-loop entry where MCP capture
+**directly drove the fix**, not just validated an offline-discovered bug.
+The 50% bug rate on a 6-card sample is significant — the offline fixture
+catalog could not have anticipated the title-trap because list-card title
+inclusion in the parser scope was a code-review-level discovery, not a
+regex-class discovery.
+
+#### Whitehat capture log (2026-05-08, anonymous session)
+
+| Place | URL | Body | Ground-truth | Verdict |
+|---|---|---|---|---|
+| Antica Pizzeria Brandi (Napoli) | `/maps/search/Pizzeria+Brandi+Napoli` | 299,981 B | "Salita S. Anna di Palazzo, 1/2" | ✅ MCP-A POSITIVE |
+| L'Antica Pizzeria da Michele (Napoli) | `/maps/search/L'Antica+Pizzeria+da+Michele+Napoli` | 430,172 B | "Via Cesare Sersale, 1" | ✅ MCP-A POSITIVE (subject early) |
+| 6 ristoranti Milano | `/maps/search/ristoranti+Milano` | DOM only | varying | ❌ MCP-B 50% bug rate |
+
+Cookie audit on each navigate: only `SOCS` + `__Secure-STRP` (privacy/
+consent), zero auth tokens. Rate-limit safety: ≥6s between navigates,
+≥8s between captures of same place type. Zero 500s, zero HTML rate-limit
+pages observed.
+
 ---
 
 ## 11. Storia & lessons learned
