@@ -1,0 +1,52 @@
+{
+  "schema": "detail-panel-capture/v1",
+  "captured": "2026-05-08",
+  "captureMethod": "chrome-devtools-mcp evaluate_script (PROPER replica with explicit ICON_RE built via String.fromCodePoint to bypass Unicode escape rewriting)",
+  "place": {
+    "name": "Eataly",
+    "city": "Milano",
+    "url": "https://www.google.com/maps/place/Eataly/data=!4m7!3m6!1s0x4786c134c16350b1:0x92a6473a04c8baf5!...",
+    "shape": "chip-row-only description (no prose), large reviews (~14k), claimStatus=unknown signals absent on anonymous DOM"
+  },
+  "audit_id": "A.1 #2 / MCP-C-Eataly",
+  "verdict": "CLEAN",
+  "notes": [
+    "All 7 deep fields match parser ↔ DOM ground truth.",
+    "Description correctly null per chip-row-only filter at lib/SelectorEngine.js:872-881 — the description button textContent was '· U+E5CA Consumazione sul posto · U+E5CA Asporto · U+E5CA Consegna a domicilio' (private-use icon glyphs U+E5CA between bullets and keywords). Production code's icon-strip step at line 850 removes U+E000-U+F8FF, then bulletCut + rejection regex correctly returns null.",
+    "FALSE ALARM during initial capture: my replica script's icon-strip regex was rewritten by the MCP evaluate_script transport from `[\\uE000-\\uF8FF]` to `[-]` (literal hyphen), which doesn't strip the icons. The bulletCut regex `[·•]\\s*Consumazione` then failed because between bullet and keyword there was an icon char (not whitespace). Result: my buggy replica returned the raw chip-row, while production code returns null. Re-tested with explicit `String.fromCodePoint(0xE000) + '-' + String.fromCodePoint(0xF8FF)` to bypass the rewriting → confirmed null.",
+    "Methodology lesson: replica fedele via evaluate_script is fragile for Unicode escape sequences. Use String.fromCodePoint or hex-byte construction to avoid harness rewriting."
+  ],
+  "parsedOutput": {
+    "placeId": "0x4786c134c16350b1:0x92a6473a04c8baf5",
+    "description": null,
+    "claimStatus": "unknown",
+    "lastUpdatedByOwner": null,
+    "reviewThemes": [
+      { "theme": "turisti", "count": 135 },
+      { "theme": "cucina", "count": 87 },
+      { "theme": "teatro", "count": 57 },
+      { "theme": "souvenir", "count": 54 },
+      { "theme": "piani", "count": 51 },
+      { "theme": "centro commerciale", "count": 33 },
+      { "theme": "zona ristorazione", "count": 30 },
+      { "theme": "pescheria", "count": 26 },
+      { "theme": "tempio", "count": 23 },
+      { "theme": "mensa", "count": 15 }
+    ],
+    "reviewDistribution": { "1": 752, "2": 545, "3": 1629, "4": 4437, "5": 7317 },
+    "phone": "800 975 880"
+  },
+  "domGroundTruth": {
+    "h1": "Eataly",
+    "detailOpen": true,
+    "descRegionCount": 2,
+    "hasUnclaimedSignal": false,
+    "hasOwnerActiveSignal": false,
+    "lastUpdatedAriaSlice": null,
+    "themeRadioCount": 10,
+    "histCount": 5,
+    "phoneAriaLabel": "Telefono: 800 975 880 ",
+    "phoneTelHref": null,
+    "descButtonRawTextContent": "· <U+E5CA> Consumazione sul posto · <U+E5CA> Asporto · <U+E5CA> Consegna a domicilio"
+  }
+}

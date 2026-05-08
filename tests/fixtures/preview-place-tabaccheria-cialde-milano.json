@@ -1,0 +1,43 @@
+{
+  "schema": "detail-panel-capture/v1",
+  "captured": "2026-05-08",
+  "captureMethod": "chrome-devtools-mcp evaluate_script (PROPER replica)",
+  "place": {
+    "name": "Tabaccheria Ricevitoria La Bottega delle Cialde",
+    "city": "Milano (Via Padova area)",
+    "url": "https://www.google.com/maps/place/Tabaccheria+Ricevitoria+La+Bottega+delle+Cialde/data=!4m7!3m6!1s0x4786c79c0457a7bf:0x32f32a0d91ffadb8!...",
+    "shape": "small business, no description, 18 total reviews, hasAddInfoSignal=true (ambiguous default → unknown)"
+  },
+  "audit_id": "A.1 #3 / MCP-C-Tabaccheria",
+  "verdict": "CLEAN",
+  "notes": [
+    "All 7 deep fields match parser ↔ DOM ground truth.",
+    "claimStatus correctly defaulted to 'unknown' per code comment lib/SelectorEngine.js:673-677: 'Aggiungi info mancanti alone is ambiguous (it appears on both claimed-but-incomplete and unclaimed). Default to unknown rather than guessing wrong.' This place exposes that exact CTA.",
+    "histCount=7 (in DOM) but reviewDistribution correctly populates only 5 buckets — defense-in-depth `dist[star] === 0` check at line 750 prevents 'Ricerche correlate' / related-place histogram leak from polluting the result. Confirmed working.",
+    "Branch coverage gap UNCHANGED: this place ALSO has claimStatus=unknown. After 3 place captures (Sorbillo + Eataly + Tabaccheria), the 'claimed' / 'unclaimed' code branches and the lastUpdated regex extractor are still NOT exercised live. Hypothesis: those signals require user-logged-in DOM context (visible via personalized Maps); whitehat policy forbids login. Defer to unit-test fixtures with synthetic ariaLabel input."
+  ],
+  "parsedOutput": {
+    "placeId": "0x4786c79c0457a7bf:0x32f32a0d91ffadb8",
+    "description": null,
+    "claimStatus": "unknown",
+    "lastUpdatedByOwner": null,
+    "reviewThemes": [
+      { "theme": "cordiale", "count": 2 },
+      { "theme": "prezzi", "count": 2 }
+    ],
+    "reviewDistribution": { "1": 3, "2": 0, "3": 0, "4": 0, "5": 15 },
+    "phone": "02 259 0750"
+  },
+  "domGroundTruth": {
+    "h1": "Tabaccheria Ricevitoria La Bottega delle Cialde",
+    "detailOpen": true,
+    "descRegionCount": 1,
+    "hasUnclaimedSignal": false,
+    "hasOwnerActiveSignal": false,
+    "hasAddInfoSignal": true,
+    "lastUpdatedAriaSlice": null,
+    "themeRadioCount": 2,
+    "histCount": 7,
+    "phoneAriaLabel": "Telefono: 02 259 0750 "
+  }
+}

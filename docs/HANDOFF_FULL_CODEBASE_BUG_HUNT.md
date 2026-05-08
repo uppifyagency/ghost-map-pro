@@ -816,6 +816,60 @@ Methodology note:
   che `/maps/place/...` NON popola APP_INITIALIZATION_STATE — true,
   ma per DOM capture irrilevante).
 
+### 2026-05-08 — A.1-extended — capture #2 (Eataly) + #3 (Tabaccheria)
+
+Branch: `mcp-bounty/A1-detail-fields-multishape` (continuation)
+Verdict: **CLEAN** entrambi (7/7 fields × 2 places).
+
+Place capturati:
+  - **#2 Eataly Milano** — chip-row-only description (private-use icon
+    glyphs U+E5CA tra bullet e keyword); reviewThemes 10 / 14 680
+    recensioni totali / claimStatus=unknown.
+  - **#3 Tabaccheria Ricevitoria La Bottega delle Cialde** — small
+    business, no description, 18 recensioni / `hasAddInfoSignal=true`
+    (ambiguo, default unknown per design).
+
+Findings:
+  - **FALSE ALARM su Eataly description**: la prima replica via
+    evaluate_script ha riportato `description` con il chip-row raw
+    invece di null. Investigazione mostra che `String.replace` regex
+    `[-]` viene riscritto dal MCP transport a `[-]`
+    (literal hyphen), che NON strippa i private-use icons. Il
+    bulletCut regex `[·•]\s*Consumazione` allora fallisce perché tra
+    bullet e keyword c'è un icon char (non whitespace). **Production
+    code (testato in browser via `new RegExp('[' + String.fromCodePoint(0xE000) + '-' + String.fromCodePoint(0xF8FF) + ']', 'g')` — bypass del rewriting) ritorna null
+    correttamente**. Bug nella replica, NON nel codice production.
+  - **histogram leak defense confirmed**: Tabaccheria mostra 7
+    histogram aria-label match (più di 5 expected) — alcuni provengono
+    da "Ricerche correlate" o sezioni adiacenti. Il check
+    `dist[star] === 0` a `lib/SelectorEngine.js:750` previene la
+    pollution; `reviewDistribution` populates correctly only the
+    primary 5 buckets.
+  - **Branch coverage gap unchanged**: Sorbillo + Eataly + Tabaccheria
+    tutti hanno `claimStatus=unknown`, `lastUpdatedByOwner=null`. Né
+    "claimed" né "unclaimed" né lastUpdated regex sono stati esercitati
+    live. **Hypothesis**: questi signal richiedono context Maps
+    utente-loggato (visibili solo con login Google) — whitehat policy
+    forbids login. **Defer**: unit-test fixture con ariaLabel sintetico
+    per coprire i 3 branch missing.
+
+Fixtures aggiunte:
+  - `tests/fixtures/preview-place-eataly-milano.json` (chip-row case)
+  - `tests/fixtures/preview-place-tabaccheria-cialde-milano.json` (small biz)
+
+Methodology lesson:
+  - **MCP evaluate_script Unicode escape rewriting**: il harness MCP
+    riscrive `\uXXXX` escape sequences nei regex letterali. Workaround:
+    costruire il pattern via `String.fromCodePoint(N)` o `new RegExp('[' + String.fromCodePoint(start) + '-' + String.fromCodePoint(end) + ']', flags)`.
+    Documenta in handoff §6 vincoli operativi e §2 methodology Step 3.
+  - **Replica fedele non sufficient da sola**: testare la replica
+    contro un input noto-bugato (questo finding) PRIMA di usarla per
+    audit decisivi. Pattern: post-replica scrivi un test syntetico che
+    deve passare, poi run real capture.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended; gli entries dei round
+precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+
 ---
 
 ## 12. Storia & lessons learned (carry-over from previous handoff)
