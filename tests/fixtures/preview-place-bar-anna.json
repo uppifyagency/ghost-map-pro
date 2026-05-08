@@ -50,7 +50,8 @@
   "_decoy_slices_for_negative_tests": {
     "review_with_day_name": "Siamo stati qui un sabato, ci siamo seduti ed abbiamo aspettato 30 minuti per prendere la comanda. Di lunedì sera non si può andare alla toilette",
     "array_comma_rating_decoy": "[null,null,45.522386,9.374156],null,null,[\"Carne alla Brace d'Autore\"],null,1,4.9],[null,null,null,null,\"https://...\"",
-    "promoted_pin_size_array": "...promotedpins/square_bg_transparent.png\",null,0,16,6,[2,20],null,1,1,1,1,0,null,null,null,[2,20],..."
+    "promoted_pin_size_array": "...promotedpins/square_bg_transparent.png\",null,0,16,6,[2,20],null,1,1,1,1,0,null,null,null,[2,20],...",
+    "review_with_via_prose": "Abbiamo cenato in Via Garibaldi 5 angolo Piazza Duomo, ottima esperienza. La pizzeria si trova in una traversa di Corso Buenos Aires e merita la deviazione."
   },
 
   "_observations": {

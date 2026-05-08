@@ -140,25 +140,37 @@
             const nat = text.match(/"(0\d{1,4}[\s\-]?\d{4,}[\s\d]*)"/);
             if (nat) fields.phone = nat[1].trim();
         }
-        // Address — three layers, first match wins:
-        //   1. Full IT/EU street prefixes (Via, Viale, ...)
-        //   2. Italian abbreviated prefixes (Str., V.le, P.zza, C.so, ...)
-        //   3. Fallback: ZIP-anchored — find the Italian postal pattern
-        //      "<5 digits> <City> <PR>" and capture the quoted string
-        //      that immediately precedes it (the street line).
-        // Maps stores some places as "Str. Cognento, 5" or "P.zza Roma, 1"
-        // — pure prefix regex misses those.
-        let addr = text.match(/((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"\\]{4,120})/);
-        if (!addr) {
-            addr = text.match(/((?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
-        }
-        if (addr) {
-            fields.address = addr[1].trim();
+        // Address — ZIP-anchor first (BUG FIX 2026-05-08, MCP-A capture):
+        //
+        // The previous layer order (prefix regex first) matched "Via X" /
+        // "Piazza Y" inside review prose when reviews appeared earlier in the
+        // body than the structural pb tuple — same archetype as the hours
+        // review-text-trap (a user writes "abbiamo cenato in Via Garibaldi 5"
+        // and the regex grabs that before the real address block). The fix
+        // inverts the order: lock onto the structural pb 2-element tuple
+        // ["<street>","<5digits> <City> <PR>"] first; review prose cannot
+        // match this shape because the postal block is always digit-anchored.
+        //
+        // Layer 1: ZIP-anchored — Italian postal pattern, structural.
+        // Layer 2: full IT/EU prefix — fallback for places without IT ZIP
+        //          (foreign places, partial captures, shape drift).
+        // Layer 3: italian abbreviated prefixes (Str., V.le, P.zza, ...).
+        // Telemetry counter (addressFound/addressMissing) is the safety net
+        // if Maps changes shape and Layer 1 regresses.
+        const zipAnchor = text.match(/"([^"\\]{4,80})","\d{5}\s[A-Z][^"\\]{2,40}\s[A-Z]{2}"/);
+        if (zipAnchor) {
+            fields.address = zipAnchor[1].trim();
         } else {
-            // Layer 3: anchor on Italian ZIP+city pattern, capture preceding street.
-            // Format: "<street>","<5digits> <City> <PR>" inside a 2-element array.
-            const zipAnchor = text.match(/"([^"\\]{4,80})","\d{5}\s[A-Z][^"\\]{2,40}\s[A-Z]{2}"/);
-            if (zipAnchor) fields.address = zipAnchor[1].trim();
+            // Layer 2: full IT/EU street prefix — extended in Wave 1.3 (MCP-A
+            // side-finding) with regional Italian prefixes (Salita, Vico,
+            // Calata, Discesa, Traversa, Galleria, Riva) commonly used in
+            // Naples/Venice/Genoa. \b word-boundary prevents matching prefix-
+            // of-word (e.g. "Vico" must not match "Vicolo" or "Vicovaro").
+            let addr = text.match(/(\b(?:Viale|Vicolo|Via|Piazzale|Piazza|Corso|Largo|Strada|Lungomare|Salita|Vico|Calata|Discesa|Traversa|Galleria|Riva)\s[^"\\]{4,120})/);
+            if (!addr) {
+                addr = text.match(/(\b(?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
+            }
+            if (addr) fields.address = addr[1].trim();
         }
         // Website — exclude google.com / gstatic / googleapis subdomain AND
         // ad/tracking networks (googlesyndication, doubleclick, ...). A real
@@ -202,9 +214,10 @@
             fields.rating = parseFloat(ratingAnchor[1]);
             fields.reviewCount = parseInt(ratingAnchor[2], 10);
         }
-        // TODO Wave 2: address regex has the same false-positive risk class —
-        // refactor all three (rating, website, address) to anchor-based
-        // subject-sub-tree extraction.
+        // TODO Wave 2 (long-term): consider subject-sub-tree extraction —
+        // locate the place's pb sub-array first, then parse fields from it
+        // only. This would eliminate the residual risk that any future field
+        // regex matches in unrelated body regions.
 
         // Hours — opening hours grouped by day. We ship RAW STRING capture,
         // not structured {monday: open/close} — pb shape varies wildly (split
