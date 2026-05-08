@@ -1762,15 +1762,55 @@ async function extractEnhanced(tabId) {
                             if (catParts[0]) category = catParts[0].trim();
                         }
 
-                        // ADDRESS
+                        // ADDRESS — W4Efsd-anchor extraction (MCP-B fix, 2026-05-08).
+                        //
+                        // The previous regex /(?:Via|Viale|...)/i matched against the
+                        // whole container.innerText (which INCLUDES the title and
+                        // review snippet), with case-insensitive + greedy [^·\n]+.
+                        // Three bug classes were observed live on 6 cards from
+                        // /maps/search/ristoranti+Milano (1 in 6 each, 50% combined):
+                        //   BUG-EE-1 title-trap: "Via Pasteria - Daniele Crespi"
+                        //     (restaurant name) matched as address.
+                        //   BUG-EE-2 prefix-gap: "Piazzetta" / "Vico" / "Calata" /
+                        //     "Discesa" / "Traversa" / "Galleria" / "Riva" missing
+                        //     from the prefix list — silent drop.
+                        //   BUG-EE-3 civico-lost: "<civico> Via <street>" lost the
+                        //     leading civico (cosmetic, fixed by capturing the
+                        //     full address segment).
+                        //
+                        // Fix: anchor on the .W4Efsd DOM rows (Maps cards use those
+                        // for category/address/hours layout). The title is never in
+                        // .W4Efsd, so the title-trap is structurally impossible.
+                        // Maps nests two .W4Efsd rows inside a parent .W4Efsd, so
+                        // querySelectorAll returns both the parent (collapsed
+                        // address+hours concat) and the children (clean). We
+                        // collect ALL candidates that match the prefix pattern and
+                        // return the SHORTEST (the clean dedicated row).
+                        // Prefix list extended with regional Italian street types.
+                        // See tests/run-list-card-extractor-node.mjs for spec.
                         let address = null;
-                        const addrPatterns = [
-                            /(?:Via|Viale|Corso|Piazza|Piazzale|Strada|Largo|Vicolo)[^·\n]+/i,
-                            /\d{5}\s+[A-Za-zÀ-ÿ\s]+/
-                        ];
-                        for (const p of addrPatterns) {
-                            const m = text.match(p);
-                            if (m) { address = m[0].trim(); break; }
+                        {
+                            const ADDRESS_PREFIX_REGEX = /^(\d+\s+)?(Viale|Vicolo|Via|Piazzetta|Piazzale|Piazza|Corso|Largo|Strada|Lungomare|Salita|Vico|Calata|Discesa|Traversa|Galleria|Riva)\s/;
+                            const candidates = [];
+                            const rows = container.querySelectorAll('.W4Efsd');
+                            rows.forEach(rowEl => {
+                                const row = rowEl?.textContent?.trim() || '';
+                                if (!row) return;
+                                // Skip rating-only rows like "4,5(1155) · 30-80 €"
+                                if (/^\d[,.]\d?\s*\(\d/.test(row)) return;
+                                // Skip pure hours rows
+                                const lastPart = row.split('·').slice(-1)[0]?.trim() || '';
+                                if (/^(Aperto|Chiuso|Apre|Chiude|Apre tra)\b/.test(row) &&
+                                    !ADDRESS_PREFIX_REGEX.test(lastPart)) return;
+                                const parts = row.split('·').map(p => p.trim()).filter(Boolean);
+                                for (const p of parts) {
+                                    if (ADDRESS_PREFIX_REGEX.test(p)) candidates.push(p);
+                                }
+                            });
+                            if (candidates.length > 0) {
+                                candidates.sort((a, b) => a.length - b.length);
+                                address = candidates[0];
+                            }
                         }
 
                         businesses.push({
