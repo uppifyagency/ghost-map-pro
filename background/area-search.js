@@ -283,6 +283,18 @@ const TURBO_STATE = {
 // BGW-H3 FIX: Mutex for tab cleanup to prevent race conditions
 const tabCleanupMutex = new Mutex();
 
+// F-03: lifecycle sentinel — runTurboV3 sets this on entry and signals it
+// on outermost-finally exit. stopTurbo awaits it before any state teardown
+// so the run-loop's in-progress batch finally can complete its writes
+// (drain stats, progress) before resetTurboState wipes them. Replaced on
+// each runTurboV3 call; null when no run is in flight.
+let _runLoopSentinel = null;
+function _makeRunLoopSentinel() {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, signal: () => resolve() };
+}
+
 /**
  * Reset TURBO_STATE to prevent memory leaks
  * CRITICAL: Clears accumulated searches array and resets all state
@@ -1174,6 +1186,10 @@ function _recordWakeOutcome(stats, woken, failedCount, totalTabs) {
 }
 
 async function runTurboV3() {
+    // F-03: install lifecycle sentinel BEFORE any await so stopTurbo can
+    //       always observe it.
+    _runLoopSentinel = _makeRunLoopSentinel();
+    try {
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
     // Initialize batch error tracking (SECURITY: abort after consecutive failures)
@@ -1385,6 +1401,12 @@ async function runTurboV3() {
             }
 
         } finally {
+            // F-03: snapshot the runtime flag at finally entry. If stopTurbo
+            //       arrived while the batch was running, isRunning is false
+            //       NOW and resetTurboState is about to fire. Skip writes
+            //       that would go to the half-torn-down state.
+            const isStillRunning = TURBO_STATE.isRunning;
+
             // ===== v9.11 DRAIN DETAIL-FETCHER BEFORE CLOSING TABS =====
             // Wait for in-flight /maps/preview/place fetches to land their
             // `business_enrichment` messages at the SW. Without this, the
@@ -1418,29 +1440,41 @@ async function runTurboV3() {
                 }
                 // Update aggregate stats so the UI/sidepanel can show how
                 // many of the cumulative phones came from detail-fetch.
-                if (!TURBO_STATE.stats.detailFetch) {
-                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0 };
-                }
-                TURBO_STATE.stats.detailFetch.requested += totRequested;
-                TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
-                TURBO_STATE.stats.detailFetch.killSwitchTrips += trippedTabs;
-                // F-02: separate counters for the two failure modes so the
-                //       dashboard can tell "tabs are dying" from "drain too
-                //       short" — they call for different fixes.
-                if (deadTabs > 0) {
-                    TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain = (TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain || 0) + deadTabs;
-                } else if (!drainResult.drainedFully) {
-                    TURBO_STATE.stats.detailFetch.drainTimeouts++;
+                // F-03: only mutate global stats if isRunning still true at
+                //       finally entry. resetTurboState may be racing this.
+                if (isStillRunning) {
+                    if (!TURBO_STATE.stats.detailFetch) {
+                        TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0 };
+                    }
+                    TURBO_STATE.stats.detailFetch.requested += totRequested;
+                    TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
+                    TURBO_STATE.stats.detailFetch.killSwitchTrips += trippedTabs;
+                    // F-02: separate counters for the two failure modes so the
+                    //       dashboard can tell "tabs are dying" from "drain too
+                    //       short" — they call for different fixes.
+                    if (deadTabs > 0) {
+                        TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain = (TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain || 0) + deadTabs;
+                    } else if (!drainResult.drainedFully) {
+                        TURBO_STATE.stats.detailFetch.drainTimeouts++;
+                    }
                 }
             }
 
             // ===== GUARANTEED CLEANUP (CRITICAL SECURITY) =====
-            // This ALWAYS runs, even if there were errors
-            await cleanupTabs(createdTabs);
+            // This ALWAYS runs, even if there were errors.
+            // F-03: serialize per-batch cleanup with stopTurbo's mutex-
+            //       protected cleanup to prevent double-close races on tab
+            //       IDs ("No tab with id" warnings).
+            await tabCleanupMutex.runExclusive(async () => {
+                await cleanupTabs(createdTabs);
+            });
 
-            // Update progress
-            TURBO_STATE.completedSearches += batch.length;
-            TURBO_STATE.currentBatch++;
+            // Update progress — F-03: skip if stopTurbo arrived during the
+            // batch, otherwise resetTurboState is about to wipe these.
+            if (isStillRunning) {
+                TURBO_STATE.completedSearches += batch.length;
+                TURBO_STATE.currentBatch++;
+            }
 
             // H-002 FIX: Progressive memory cleanup to prevent unbounded growth
             // Clear processed searches every 5 batches to free memory during long sessions
@@ -1467,6 +1501,12 @@ async function runTurboV3() {
     }
 
     finishTurbo();
+    } finally {
+        // F-03: signal sentinel so stopTurbo (if awaiting) can proceed past
+        //       its await and tear down state cleanly. Single-shot.
+        _runLoopSentinel?.signal();
+        _runLoopSentinel = null;
+    }
 }
 
 // =====================================================
@@ -2586,6 +2626,16 @@ function pauseTurbo() { TURBO_STATE.isPaused = true; broadcastProgress(); return
 function resumeTurbo() { TURBO_STATE.isPaused = false; broadcastProgress(); return { status: 'resumed' }; }
 async function stopTurbo() {
     TURBO_STATE.isRunning = false;
+
+    // F-03: wait for the run loop's in-progress batch finally to complete
+    //       BEFORE we tear down state. Without this, resetTurboState races
+    //       with the batch finally and corrupts stats; cleanupTabs fires
+    //       twice and emits "No tab with id" warnings. Sentinel approach
+    //       (NOT a sleep) — completion-driven, zero extra latency.
+    const sentinel = _runLoopSentinel;
+    if (sentinel) {
+        await sentinel.promise;
+    }
 
     // BGW-H3 FIX: Mutex-protected tab cleanup to prevent race conditions
     await tabCleanupMutex.runExclusive(async () => {
