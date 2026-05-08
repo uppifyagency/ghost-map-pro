@@ -1,0 +1,92 @@
+{
+  "schema": "detail-panel-capture/v1",
+  "captured": "2026-05-08",
+  "captureMethod": "chrome-devtools-mcp evaluate_script (faithful replica of lib/SelectorEngine.js extractDetailFields)",
+  "place": {
+    "name": "Gino Sorbillo Lievito Madre",
+    "city": "Milano",
+    "url": "https://www.google.com/maps/place/Gino+Sorbillo+Lievito+Madre/data=!4m7!3m6!1s0x4786c6a562361289:0x3182794d14963116!8m2!3d45.4648801!4d9.1956446!16s%2Fg%2F11bccjj52z!19sChIJiRI2YqXGhkcRFjGWFE15gjE",
+    "shape": "multi-shape (10 review themes, complete 5/5 distribution, description prose, phone, no owner activity signal)"
+  },
+  "audit_id": "A.1 / MCP-C-Sorbillo",
+  "verdict": "CLEAN",
+  "notes": [
+    "All 7 deep fields (placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone) match parser output ↔ DOM ground truth.",
+    "Two branches not exercised: claimStatus='claimed'|'unclaimed' (both signals absent → unknown by design); lastUpdatedByOwner (no aria-label contains the phrase).",
+    "Coverage gap noted; suggest follow-up capture on a place with hasOwnerActiveSignal (e.g. owner-managed restaurant with recent 'Aggiornato da questa attività X giorni fa') and a place with hasUnclaimedSignal (e.g. unclaimed small-business listing) to close branch coverage.",
+    "phoneTelHref was null on this place — parser fell through Strategy (a) tel:href and matched via Strategy (b) aria-label 'Telefono: <num>' regex. Strategy (b) chain confirmed working."
+  ],
+  "parsedOutput": {
+    "placeId": "0x4786c6a562361289:0x3182794d14963116",
+    "description": "Fritti e pizza napoletana serviti sui 2 livelli di un gettonato locale dal clima familiare con ampie vetrate.",
+    "claimStatus": "unknown",
+    "lastUpdatedByOwner": null,
+    "reviewThemes": [
+      { "theme": "pizza napoletana", "count": 471 },
+      { "theme": "bufala", "count": 93 },
+      { "theme": "duomo di milano", "count": 50 },
+      { "theme": "coda", "count": 43 },
+      { "theme": "provola", "count": 13 },
+      { "theme": "fiori di zucca", "count": 12 },
+      { "theme": "sete", "count": 11 },
+      { "theme": "delizia al limone", "count": 10 },
+      { "theme": "presidi e arca del gusto di slow food", "count": 8 },
+      { "theme": "pizza alla bufala", "count": 7 }
+    ],
+    "reviewDistribution": { "1": 820, "2": 489, "3": 1109, "4": 2385, "5": 5401 },
+    "phone": "02 4537 5930"
+  },
+  "domGroundTruth": {
+    "urlContainsCid": true,
+    "placeIdRaw": "0x4786c6a562361289:0x3182794d14963116",
+    "descRegionCount": 2,
+    "descRegionLabels": [
+      "Informazioni su Gino Sorbillo Lievito Madre",
+      "Informazioni su Gino Sorbillo Lievito Madre"
+    ],
+    "descCandidateButtons": [
+      {
+        "hasDataItemId": false,
+        "hasAriaExpanded": false,
+        "ariaLabel": null,
+        "textSlice": "Fritti e pizza napoletana serviti sui 2 livelli di un gettonato locale dal clima familiare con ampie vetrate. · Consumazione sul posto · Asporto · Consegna senza contatto"
+      }
+    ],
+    "hasUnclaimedSignal": false,
+    "hasOwnerActiveSignal": false,
+    "hasAddInfoSignal": false,
+    "lastUpdatedAriaSlice": null,
+    "themeRadioCount": 10,
+    "themeRadioFirstLabels": [
+      "pizza napoletana, citato in 471 recensioni",
+      "bufala, citato in 93 recensioni",
+      "duomo di milano, citato in 50 recensioni",
+      "coda, citato in 43 recensioni",
+      "provola, citato in 13 recensioni",
+      "fiori di zucca, citato in 12 recensioni",
+      "sete, citato in 11 recensioni",
+      "delizia al limone, citato in 10 recensioni",
+      "presidi e arca del gusto di slow food, citato in 8 recensioni",
+      "pizza alla bufala, citato in 7 recensioni"
+    ],
+    "histAriaAll": [
+      "5 stelle,5401 recensioni",
+      "4 stelle,2385 recensioni",
+      "3 stelle,1109 recensioni",
+      "2 stelle,489 recensioni",
+      "1 stelle,820 recensioni"
+    ],
+    "histAriaCount": 5,
+    "phoneTelHref": null,
+    "phoneAriaLabel": "Telefono: 02 4537 5930 "
+  },
+  "fieldByFieldComparison": [
+    { "field": "placeId",            "match": true, "method": "URL hex pattern" },
+    { "field": "description",        "match": true, "method": "_cleanDescription correctly stripped trailing service flags after the bullet" },
+    { "field": "claimStatus",        "match": true, "method": "default unknown (both signal regex absent in corpus)" },
+    { "field": "lastUpdatedByOwner", "match": true, "method": "no aria-label contains the phrase → null" },
+    { "field": "reviewThemes",       "match": true, "method": "all 10 radio nodes parsed 1:1 with theme:count tuples" },
+    { "field": "reviewDistribution", "match": true, "method": "5 histogram aria-labels parsed (5 stelle,5401 → 1 stelle,820)" },
+    { "field": "phone",              "match": true, "method": "Strategy (b) aria-label match; tel:href null on this place" }
+  ]
+}

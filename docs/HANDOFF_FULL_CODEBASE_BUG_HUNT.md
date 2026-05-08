@@ -762,6 +762,60 @@ Methodology note:
   DEFERRED a PR separate (delete file → user-authorize, design decision →
   user-discuss).
 
+### 2026-05-08 — A.1 — extractDetailFields multi-shape live capture
+
+Branch: `mcp-bounty/A1-detail-fields-multishape`
+PR: pending (this session)
+Verdict: **CLEAN** (zero bug, branch coverage gap noted)
+Capture: `chrome-devtools-mcp evaluate_script` su
+`https://www.google.com/maps/place/Gino+Sorbillo+Lievito+Madre/...`
+(Milano, 10 review themes, 10 204 totale recensioni, complete 5/5 distribution,
+description prose).
+
+Findings:
+  - Tutti i 7 deep field (placeId, description, claimStatus,
+    lastUpdatedByOwner, reviewThemes, reviewDistribution, phone) **match**
+    parser output ↔ DOM ground truth. Confronto field-by-field 7/7 ✅.
+  - **Branch coverage gap (NON un bug)**: questo place ha
+    `claimStatus='unknown'` (zero signals detected) e
+    `lastUpdatedByOwner=null` (no aria-label match). Né il branch
+    "claimed" né "unclaimed" né il regex extractor di lastUpdated sono
+    stati esercitati live. Suggested follow-up: capture su (a) place
+    chiaramente claimed con "Aggiornato da questa attività X giorni fa"
+    visibile, (b) place piccolo unclaimed con "Sei il proprietario?" CTA.
+  - **Phone Strategy (b) confirmed**: su Sorbillo `phoneTelHref=null`
+    quindi parser fallisce Strategy (a), poi matcha aria-label "Telefono:
+    02 4537 5930 " via Strategy (b). Catena di fallback funziona.
+  - **`_cleanDescription` confirmed**: il textContent originale era
+    "Fritti e pizza napoletana ... · Consumazione sul posto · Asporto ·
+    Consegna senza contatto" — il bullet-cut + tail-pattern strippano
+    tutto il chip row, lasciando solo la prosa.
+
+Fixture: `tests/fixtures/preview-place-sorbillo-lievito-madre.json`
+(schema `detail-panel-capture/v1`, contains parsedOutput +
+domGroundTruth + fieldByFieldComparison). Reference per future
+regression audit; non un test runner perché modulo CLEAN — overhead
+di un mock-DOM in Node non giustificato senza bug da prevenire.
+
+Tests added: nessun runner nuovo. La fixture serve come reference
+per il prossimo MCP capture cycle.
+
+No-regression: 170 baseline + 22 audit/A4 = 192 verdi (no code change
+in questo audit, solo capture + doc).
+
+Methodology note:
+- **MCP browser unblock**: PID 44148 (orphaned chrome-devtools-mcp
+  profile lock) richiesto manual kill. Workaround per future:
+  configurare MCP con `--browserUrl http://127.0.0.1:9222` per
+  attaccarsi a Chrome utente esistente, eliminando contesa profile-lock.
+- **Whitehat compliance**: cookie audit pre-navigate ✅ (anonymous,
+  solo SOCS + __Secure-STRP); single-shot capture (no rate-limit risk).
+- **Pivot strategy**: navigate diretto a `/maps/place/<slug>/data=...`
+  URL invece di `/maps/search/<query>` perché A.1 vuole DOM detail-panel
+  rendered, non APP_INITIALIZATION_STATE pre-fetch (handoff §2 menziona
+  che `/maps/place/...` NON popola APP_INITIALIZATION_STATE — true,
+  ma per DOM capture irrilevante).
+
 ---
 
 ## 12. Storia & lessons learned (carry-over from previous handoff)
