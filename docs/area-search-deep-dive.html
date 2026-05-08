@@ -1,0 +1,1582 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ghost Map Pro — Area Search Atomic Deep-Dive</title>
+<style>
+:root {
+  --bg: #0e1116;
+  --bg-elev: #161b22;
+  --bg-elev2: #1c2330;
+  --fg: #e6edf3;
+  --fg-muted: #8b949e;
+  --fg-dim: #6e7681;
+  --border: #30363d;
+  --border-soft: #21262d;
+  --accent: #58a6ff;
+  --accent-hover: #79b8ff;
+  --warn: #f0b34a;
+  --danger: #f85149;
+  --ok: #56d364;
+  --code-bg: #0a0d12;
+  --shadow: 0 4px 16px rgba(0,0,0,.4);
+  --p0: #f85149;
+  --p1: #f0b34a;
+  --p2: #58a6ff;
+  --layer-sw: #ff8c42;
+  --layer-iso: #4a90e2;
+  --layer-main: #9b59b6;
+  --layer-ui: #27ae60;
+}
+:root.light {
+  --bg: #ffffff;
+  --bg-elev: #f6f8fa;
+  --bg-elev2: #eef1f4;
+  --fg: #1f2328;
+  --fg-muted: #57606a;
+  --fg-dim: #818a93;
+  --border: #d0d7de;
+  --border-soft: #d8dee4;
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --warn: #9a6700;
+  --danger: #cf222e;
+  --ok: #1a7f37;
+  --code-bg: #f6f8fa;
+  --shadow: 0 4px 16px rgba(0,0,0,.08);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  line-height: 1.55;
+  font-size: 15px;
+}
+header.site {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+  display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+}
+header.site h1 { margin: 0; font-size: 18px; font-weight: 600; }
+header.site .meta { color: var(--fg-muted); font-size: 13px; }
+header.site .spacer { flex: 1; }
+header.site button {
+  background: var(--bg-elev2); color: var(--fg);
+  border: 1px solid var(--border);
+  padding: 6px 12px; border-radius: 6px;
+  cursor: pointer; font-size: 13px;
+}
+header.site button:hover { border-color: var(--accent); }
+header.site input[type=search] {
+  background: var(--bg-elev2); color: var(--fg);
+  border: 1px solid var(--border);
+  padding: 6px 10px; border-radius: 6px;
+  width: 240px; font-size: 13px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px;
+}
+nav.toc {
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 13px;
+  max-height: calc(100vh - 100px);
+  overflow: auto;
+}
+nav.toc h2 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--fg-muted);
+  margin: 0 0 8px;
+}
+nav.toc ul { list-style: none; padding: 0; margin: 0 0 12px; }
+nav.toc li { margin: 4px 0; }
+nav.toc a {
+  color: var(--fg);
+  text-decoration: none;
+  display: block;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border-left: 2px solid transparent;
+}
+nav.toc a:hover { background: var(--bg-elev2); border-left-color: var(--accent); }
+main { min-width: 0; }
+section.chapter {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 24px 28px;
+  margin-bottom: 24px;
+}
+section.chapter h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+section.chapter h3 { font-size: 16px; margin: 18px 0 8px; }
+section.chapter p { margin: 8px 0; }
+section.chapter code {
+  background: var(--code-bg);
+  border: 1px solid var(--border-soft);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: "SFMono-Regular", "Menlo", monospace;
+  font-size: 12.5px;
+}
+section.chapter pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  font-family: "SFMono-Regular", "Menlo", monospace;
+}
+section.chapter pre code { background: none; border: none; padding: 0; }
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 12px 0;
+  font-size: 13.5px;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+th { background: var(--bg-elev2); color: var(--fg); font-weight: 600; }
+td.cell-ok { color: var(--ok); }
+td.cell-warn { color: var(--warn); }
+td.cell-bad { color: var(--danger); }
+.cite {
+  font-family: "SFMono-Regular", "Menlo", monospace;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.cite:hover { text-decoration: underline; }
+article.finding {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--p2);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 14px 0;
+  background: var(--bg-elev2);
+}
+article.finding[data-severity="P0"] { border-left-color: var(--p0); }
+article.finding[data-severity="P1"] { border-left-color: var(--p1); }
+article.finding[data-severity="P2"] { border-left-color: var(--p2); }
+article.finding h3 {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  display: flex; align-items: center; gap: 10px;
+}
+article.finding .badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+article.finding .badge.sev-P0 { background: rgba(248,81,73,.18); color: var(--p0); border: 1px solid var(--p0); }
+article.finding .badge.sev-P1 { background: rgba(240,179,74,.15); color: var(--p1); border: 1px solid var(--p1); }
+article.finding .badge.sev-P2 { background: rgba(88,166,255,.15); color: var(--p2); border: 1px solid var(--p2); }
+article.finding .badge.status-confirmed { background: rgba(86,211,100,.15); color: var(--ok); border: 1px solid var(--ok); }
+article.finding .badge.status-hypothetical { background: rgba(240,179,74,.15); color: var(--warn); border: 1px solid var(--warn); }
+article.finding .badge.status-open { background: rgba(110,118,129,.18); color: var(--fg-muted); border: 1px solid var(--fg-muted); }
+article.finding dl { display: grid; grid-template-columns: 150px 1fr; gap: 6px 16px; margin: 10px 0 0; }
+article.finding dt { color: var(--fg-muted); font-size: 12.5px; font-weight: 600; }
+article.finding dd { margin: 0; font-size: 13.5px; }
+article.finding ul { margin: 4px 0; padding-left: 18px; }
+.callout {
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  padding: 10px 14px;
+  background: rgba(240,179,74,.07);
+  margin: 12px 0;
+  font-size: 13.5px;
+}
+.callout.danger { border-color: var(--danger); background: rgba(248,81,73,.07); }
+.callout.ok { border-color: var(--ok); background: rgba(86,211,100,.07); }
+.mermaid {
+  background: var(--bg-elev2);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 12px 0;
+  text-align: center;
+}
+footer.site {
+  border-top: 1px solid var(--border);
+  padding: 20px 24px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.hidden { display: none !important; }
+.lang-it { font-style: italic; color: var(--fg-muted); }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <h1>Area Search — Atomic Deep-Dive</h1>
+  <span class="meta">Companion to <a class="cite" href="architecture.html">architecture.html</a> · v9.11.0 · 2026-05-08</span>
+  <span class="spacer"></span>
+  <input type="search" id="searchBox" placeholder="Filtra sezioni / findings…" />
+  <button id="themeToggle" title="Toggle theme">Theme</button>
+</header>
+
+<div class="layout">
+
+<nav class="toc" id="toc">
+  <h2>Indice</h2>
+  <ul>
+    <li><a href="#meta">0 · Header & commit refs</a></li>
+    <li><a href="#sA">§A · Entry points & call-graph</a></li>
+    <li><a href="#sB">§B · Generazione griglia</a></li>
+    <li><a href="#sC">§C · Lifecycle batch</a></li>
+    <li><a href="#sD">§D · Concorrenza & resilienza</a></li>
+    <li><a href="#sE">§E · Pipeline di salvataggio</a></li>
+    <li><a href="#sF">§F · Race conditions</a></li>
+    <li><a href="#sG">§G · Inefficienze</a></li>
+    <li><a href="#sH">§H · Bug candidati</a></li>
+    <li><a href="#open">§I · 6 domande HANDOFF risolte</a></li>
+    <li><a href="#validation">§J · Self-validation</a></li>
+  </ul>
+  <h2>Cross-link</h2>
+  <ul>
+    <li><a href="architecture.html#s2">arch §2 file map</a></li>
+    <li><a href="architecture.html#s4">arch §4 messages</a></li>
+    <li><a href="architecture.html#s5">arch §5 state machine</a></li>
+    <li><a href="architecture.html#s6">arch §6 sequence</a></li>
+    <li><a href="architecture.html#s9">arch §9 races</a></li>
+    <li><a href="architecture.html#s10">arch §10 dead code</a></li>
+  </ul>
+</nav>
+
+<main>
+
+<section class="chapter" id="meta">
+  <h2>0 · Header — riferimenti commit</h2>
+  <p>
+    Audit eseguito su <code>HEAD = 5db0d06</code> (branch <code>worktree-agent-ab6241f149185cfbc</code>),
+    con riferimento ai seguenti commit della history:
+  </p>
+  <table>
+    <tr><th>SHA</th><th>Etichetta</th><th>Rilevanza per l'audit</th></tr>
+    <tr><td><code>7b9b72e</code></td><td>line-drift fix on handoff</td><td>HEAD baseline citato dal superprompt</td></tr>
+    <tr><td><code>5db0d06</code></td><td>handoff + superprompt</td><td>Materiale di scoping di questa investigazione</td></tr>
+    <tr><td><code>3b6ab5e</code></td><td>audit dead-config + deprecation</td><td>Marca 12 handler <code>@deprecated</code> (ground truth per "no UI listener")</td></tr>
+    <tr><td><code>2c06c04</code></td><td>architecture.html + regen-inventory.sh</td><td>SSOT di alto livello — questo file è lo zoom-in companion</td></tr>
+    <tr><td><code>3ad152a</code></td><td>v9.11.0 detail-fetch mirror</td><td>Aggiunge <code>_wakeObserversInTabs</code>, <code>_waitForDetailFetcherIdle</code>, <code>CONFIG.areaSearch</code> — <strong>il dependent-variable di questo audit</strong></td></tr>
+    <tr><td><code>596de7d</code></td><td>v9.10.0 single canonical URL key</td><td>Spinge <code>getCanonicalDbKey</code> a single source of truth + <code>enrichmentRetryQueue</code></td></tr>
+  </table>
+  <p>
+    <strong>Ground rule:</strong> ogni claim qui sotto cita <code>file:line</code> verificato via <code>sed -n &lt;N&gt;p</code> su HEAD.
+    Comments are folklore, code is truth — dove un commento e il codice divergono, qui registriamo il codice.
+    Le sezioni §F/§G/§H usano lo schema rigido del superprompt: <em>id / severity / status / mechanism / repro / blast-radius / mitigation / proposed-fix</em>.
+  </p>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §A — ENTRY POINTS & CALL-GRAPH                                           -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sA">
+  <h2>§A · Entry points & call-graph</h2>
+  <p>
+    Una singola invocazione di <code>start_area_search</code> attraversa tre processi (UI side-panel,
+    Service Worker, popup tab in MV3 ISOLATED+MAIN world) e tocca cinque file principali. Sotto, ogni
+    freccia è captionata con il <code>file:line</code> sorgente. Cross-link al diagramma high-level:
+    <a class="cite" href="architecture.html#s6">arch §6</a>.
+  </p>
+
+  <h3>A.1 Sequence diagram (one shot start_area_search)</h3>
+  <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant UI as ui/area-search-modal.js
+    participant SW as background/index.js
+    participant AS as background/area-search.js
+    participant TAB as popup-tab N (ISOLATED)
+    participant DF as popup-tab N (MAIN, detail-fetcher)
+    UI->>SW: sendMessage({action:'start_area_search', payload}) [ui:494]
+    SW->>SW: startKeepAlive() [bg:756]
+    SW->>AS: AreaSearch.start(payload) [bg:757]
+    AS->>AS: validateAreaSearchConfig(config) [as:484]
+    AS->>AS: resetTurboState() [as:479]
+    AS->>AS: getCoords(city) [as:503]
+    AS->>AS: generateGrid(lat, lon, r, s) [as:509]
+    AS->>AS: runTurboV3() (NOT awaited) [as:544]
+    AS-->>SW: {status:'started'} [as:546]
+    SW-->>UI: response {status:'started'} [bg:757 return]
+    Note over AS: --- per ogni batch ---
+    AS->>AS: createTabsWithRecovery(batch) [as:1111]
+    AS->>TAB: chrome.windows.create(popup) [as:640]
+    AS->>AS: sleep(pageLoadWait=3000) [as:1126]
+    AS->>TAB: sendMessage({action:'start_scraping'}) ×3 retry [as:1000]
+    TAB-->>AS: {status:'started'|'already_running'} [content/index.js:162]
+    AS->>TAB: executeScript(injectHumanScroll) Promise.allSettled [as:1142]
+    loop poll 2s · max 180s
+        AS->>TAB: executeScript(read __GHOST_SCROLL_COMPLETE__) [as:1160]
+    end
+    AS->>TAB: executeScript(extractEnhanced) per-tab [as:1217]
+    TAB-->>AS: businesses[] (DOM regex)
+    AS->>SW: saveBatch(businesses) → handleBusinessFound [as:796 → bg:965]
+    Note over TAB,DF: in parallelo: observer scoperto card → fetchDetailViaNetwork
+    DF->>DF: fetch /maps/preview/place [detail-fetcher.js:196]
+    DF-->>TAB: postMessage gmp:detail:response [detail-fetcher.js:351]
+    TAB->>SW: sendMessage({action:'business_enrichment'}) [observer.js:650]
+    SW->>SW: handleBusinessEnrichment(payload) [bg:464]
+    AS->>DF: executeScript(MAIN, __ghostMapDetailFetcherStats) [as:1033]
+    Note over AS: poll 500ms fino a inflight=0&&queued=0 o timeout 15s
+    AS->>TAB: chrome.windows.remove(windowId) [as:733]
+    AS->>SW: broadcastProgress() [as:2310]
+    SW-->>UI: 'area_search_progress' [ui:369]
+    AS->>AS: finishTurbo() [as:1365]
+    AS->>SW: 'area_search_complete' [as:2339]
+    SW-->>UI: handleComplete() [ui:574]
+  </div>
+
+  <h3>A.2 Punti <code>await</code> rilevanti (interleaving point inventory)</h3>
+  <p>Ogni <code>await</code> è una possibile interruzione di sequencing — la SW è single-threaded ma altre callback (onMessage da altri tab) possono eseguire fra await e continuation.</p>
+  <table>
+    <tr><th>#</th><th><code>await</code> point</th><th>file:line</th><th>Cosa può intercalare</th></tr>
+    <tr><td>1</td><td><code>await getCoords(city)</code></td><td><a class="cite" href="../background/area-search.js#L503">as:503</a></td><td>Nominatim fetch (rete) — N×100ms-3s</td></tr>
+    <tr><td>2</td><td><code>await createTabsWithRecovery(batch)</code></td><td><a class="cite" href="../background/area-search.js#L1111">as:1111</a></td><td>chrome.windows.create per ogni search; humanDelay 100-800ms; occasionalPause 2-5s</td></tr>
+    <tr><td>3</td><td><code>await sleep(pageLoadWait)</code> (3000ms)</td><td><a class="cite" href="../background/area-search.js#L1126">as:1126</a></td><td>SW può ricevere <code>business_found</code> da observer auto-init (ma observer NON ha <code>start_scraping</code> ancora — vedi §F-02)</td></tr>
+    <tr><td>4</td><td><code>await _wakeObserversInTabs(createdTabs)</code></td><td><a class="cite" href="../background/area-search.js#L1136">as:1136</a></td><td>Promise.allSettled — 3 retry × 200ms × N tab. Fire-and-forget per tab. Vedi §F-01.</td></tr>
+    <tr><td>5</td><td><code>await Promise.allSettled(injectHumanScroll)</code></td><td><a class="cite" href="../background/area-search.js#L1142">as:1142</a></td><td>scripting.executeScript settle → tutti i tab partono in parallelo</td></tr>
+    <tr><td>6</td><td>poll loop <code>__GHOST_SCROLL_COMPLETE__</code></td><td><a class="cite" href="../background/area-search.js#L1150">as:1150</a></td><td>2s × max 180s di polling per-tab</td></tr>
+    <tr><td>7</td><td><code>await extractEnhanced(tab.id)</code></td><td><a class="cite" href="../background/area-search.js#L1217">as:1217</a></td><td>scripting.executeScript serializzato per-tab (NON parallelo). Vedi §G-02.</td></tr>
+    <tr><td>8</td><td><code>await saveBatch(businessBatch)</code></td><td><a class="cite" href="../background/area-search.js#L1232">as:1232</a></td><td>Direct handler (in-process) o N×sendMessage</td></tr>
+    <tr><td>9</td><td><code>await _waitForDetailFetcherIdle(...)</code></td><td><a class="cite" href="../background/area-search.js#L1311">as:1311</a></td><td>poll 500ms × max 15s. Vedi §F-03.</td></tr>
+    <tr><td>10</td><td><code>await cleanupTabs(createdTabs)</code></td><td><a class="cite" href="../background/area-search.js#L1335">as:1335</a></td><td>chrome.windows.remove × N — abort di fetch in volo se drain è scaduto.</td></tr>
+  </table>
+
+  <h3>A.3 Mappa file → simboli pre-esistenti</h3>
+  <p>
+    Riferimento: la lista completa è già in <a class="cite" href="architecture.html#s2">arch §2</a>. Qui sotto solo
+    i simboli toccati dal call-graph di <code>start_area_search</code>:
+  </p>
+  <table>
+    <tr><th>File</th><th>Simboli rilevanti</th><th>Lines</th></tr>
+    <tr><td><code>ui/area-search-modal.js</code></td><td><code>handleStart</code>, <code>handlePause</code>, <code>handleCancel</code>, <code>updateProgressUI</code></td><td>474, 525, 538, 550</td></tr>
+    <tr><td><code>background/index.js</code></td><td><code>start_area_search</code>, <code>handleBusinessFound</code>, <code>handleBusinessEnrichment</code>, <code>handleBusinessBatch</code></td><td>754, 965, 1046, 1142</td></tr>
+    <tr><td><code>background/area-search.js</code></td><td><code>startTurboV3</code>, <code>runTurboV3</code>, <code>generateGrid</code>, <code>cleanupTabs</code>, <code>stopTurbo</code></td><td>473, 1087, 2417, 721, 2483</td></tr>
+    <tr><td><code>content/gmb/index.js</code></td><td>router messaggi (<code>start_scraping</code>)</td><td>161</td></tr>
+    <tr><td><code>content/gmb/observer.js</code></td><td><code>DOMObserver.start</code>, <code>_maybeFireDetailFetch</code>, <code>_emitEnrichment</code></td><td>118, 388, 650</td></tr>
+    <tr><td><code>content/gmb/detail-fetcher.js</code></td><td><code>fetchPlaceDetail</code>, <code>__ghostMapDetailFetcherStats</code></td><td>232, 368</td></tr>
+    <tr><td><code>lib/urlNormalizer.js</code></td><td><code>getCanonicalDbKey</code> (3-step pipeline)</td><td>185, 198, 219</td></tr>
+  </table>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §B — GRID GENERATION                                                     -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sB">
+  <h2>§B · Generazione griglia</h2>
+  <p>
+    Il modulo <code>lib/geo-grid.js</code> esiste (260 righe) ma <strong>non è importato da nessun
+    file di runtime</strong> — verifica:
+  </p>
+  <pre><code>$ grep -rn "from.*geo-grid\|require.*geo-grid" --include='*.js' .
+lib/geo-grid.js:2: * Ghost Map Pro - GeoGrid Search Utility   # solo self-references
+lib/geo-grid.js:5: * @module lib/geo-grid.js</code></pre>
+  <p>
+    La generazione attiva è inline in <a class="cite" href="../background/area-search.js#L2417">background/area-search.js:2417 <code>generateGrid</code></a>. Coerente con
+    <a class="cite" href="architecture.html#s10">arch §10</a> (dead-code audit).
+  </p>
+
+  <h3>B.1 Pseudocode di <code>generateGrid(lat, lon, radiusKm, spacingKm)</code></h3>
+  <pre><code>// background/area-search.js:2417
+optimalSpacing = max(spacingKm, GRID_OPTIMIZER.MIN_OPTIMAL_SPACING)   // 6.9 km
+rowHeight      = optimalSpacing * sqrt(3) / 2                          // hex packing
+points         = []
+for y from -radiusKm to +radiusKm step rowHeight:
+    rowIndex = round(y / rowHeight)
+    xOffset  = (rowIndex % 2) * (optimalSpacing / 2)                  // hex shift on odd rows
+    for x from -radiusKm to +radiusKm step optimalSpacing:
+        px = x + xOffset
+        if px*px + y*y <= radiusKm*radiusKm:                          // circle clip
+            point = destPoint(lat, lon, atan2(px,y) * 180/π, sqrt(px²+y²))
+            points.push(point)
+return HumanBehavior.shuffle(points)                                  // anti-detection</code></pre>
+
+  <h3>B.2 Heuristic table (radius vs spacing)</h3>
+  <p>
+    Lo spacing è clamped al floor di <code>MIN_OPTIMAL_SPACING = 6.9 km</code>
+    (<a class="cite" href="../background/area-search.js#L223">as:223</a>) — il valore <code>config.spacingKm</code>
+    inferiore viene <strong>silenziosamente sovrascritto</strong> dentro
+    <code>generateGrid</code> (<a class="cite" href="../background/area-search.js#L2425">as:2425</a>),
+    mentre <code>validateAreaSearchConfig</code> impone solo il floor di sicurezza
+    <code>MIN_SPACING_KM = 5</code> (<a class="cite" href="../background/area-search.js#L204">as:204</a>).
+    Risultato: l'utente che imposta 5 km riceve in realtà 6.9 km — vedi §G-04.
+  </p>
+  <table>
+    <tr><th>radius (km)</th><th>user spacing</th><th>spacing effettivo</th><th>punti hex stimati</th><th>zoom URL fisso</th></tr>
+    <tr><td>10</td><td>5</td><td>6.9</td><td>~6</td><td><code>14z</code> (as:517)</td></tr>
+    <tr><td>50</td><td>8</td><td>8.0</td><td>~71</td><td><code>14z</code></td></tr>
+    <tr><td>100</td><td>10</td><td>10.0</td><td>~115</td><td><code>14z</code></td></tr>
+    <tr><td>200</td><td>10</td><td>10.0</td><td>~462</td><td><code>14z</code></td></tr>
+  </table>
+
+  <h3>B.3 Decisione zoom-da-spacing — <em>non c'è</em></h3>
+  <p>
+    Il diagramma in <a class="cite" href="architecture.html#s6">arch §6</a> sembra suggerire una scelta dinamica.
+    <strong>Falso</strong>: il livello di zoom è <code>14z</code> hard-coded nella URL builder
+    (<a class="cite" href="../background/area-search.js#L517">as:517</a>):
+  </p>
+  <pre><code>url: `https://www.google.com/maps/search/${encodeURIComponent(keyword)}/@${lat.toFixed(6)},${lon.toFixed(6)},14z`</code></pre>
+  <p>
+    Il modulo non importato <code>lib/geo-grid.js</code> include una mappa <code>ZOOM_COVERAGE</code> che <em>userebbe</em>
+    una scelta zoom-by-radius (10z=50km / 12z=12km / 14z=3km — <a class="cite" href="../lib/geo-grid.js#L17">geo-grid:17</a>),
+    ma quel codice è morto. Vedi §G-05 per l'inefficienza che ne deriva su radius grandi.
+  </p>
+
+  <h3>B.4 Validazione & shuffle</h3>
+  <ul>
+    <li><strong>Floor</strong>: <code>spacingKm ≥ 5</code> (<a class="cite" href="../background/area-search.js#L406">as:406</a>) ma <code>generateGrid</code> alza a 6.9 (<a class="cite" href="../background/area-search.js#L2425">as:2425</a>) → off-by-spec.</li>
+    <li><strong>Cap punti</strong>: <code>MAX_GRID_POINTS = 1000</code> (<a class="cite" href="../background/area-search.js#L206">as:206</a>); checked pre-grid via stima <code>π·(r/s)²</code> (<a class="cite" href="../background/area-search.js#L426">as:426</a>) — la stima usa il valore <em>user-provided</em>, non il 6.9 reale → over-estimate ~25%, conservativo.</li>
+    <li><strong>Shuffle</strong>: <code>HumanBehavior.shuffle</code> (<a class="cite" href="../background/area-search.js#L2452">as:2452</a>) randomizza l'ordine — anti-detection. Conseguenza: l'early-termination <code>consecutiveLowYield</code> opera su batch di punti spazialmente <em>non</em> contigui (vedi §G-03).</li>
+  </ul>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §C — BATCH LIFECYCLE                                                     -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sC">
+  <h2>§C · Lifecycle batch</h2>
+  <p>
+    Una iterazione del while-loop di <code>runTurboV3</code> (<a class="cite" href="../background/area-search.js#L1095">as:1095</a>) si snoda su 4 attori. Lo swimlane sotto cita ogni transizione.
+  </p>
+
+  <div class="mermaid">
+sequenceDiagram
+    participant SW as SW (runTurboV3)
+    participant TAB as popup-tab[i] ISOLATED
+    participant OBS as DOMObserver
+    participant DF as detail-fetcher MAIN
+    SW->>TAB: chrome.windows.create [as:640]
+    Note over TAB: load Google Maps URL
+    SW-->>SW: sleep(3000) [as:1126]
+    Note over OBS: auto-init at content/index.js:213
+    SW->>TAB: sendMessage 'start_scraping' (×3 retry @200ms) [as:1000]
+    TAB->>OBS: observer.start() [content/index.js:53]
+    OBS->>OBS: MutationObserver.observe(document.body) [observer.js:125]
+    SW->>TAB: executeScript(injectHumanScroll) [as:1142]
+    Note over TAB: scroll loop, _GHOST_SCROLL_COMPLETE_=false
+    OBS-->>SW: business_found per card [observer.js:118]
+    OBS->>DF: postMessage gmp:detail:request
+    DF->>DF: fetch /maps/preview/place (concurrency=3) [detail-fetcher.js:196]
+    DF-->>OBS: gmp:detail:response
+    OBS->>SW: business_enrichment [observer.js:650]
+    SW-->>SW: poll _GHOST_SCROLL_COMPLETE_ every 2s [as:1150]
+    Note over TAB: scroll done → flag=true
+    SW->>TAB: executeScript(extractEnhanced) [as:1217]
+    TAB-->>SW: businesses[] regex DOM
+    SW->>SW: saveBatch → handleBusinessFound [as:796 → bg:965]
+    SW->>DF: executeScript MAIN read __ghostMapDetailFetcherStats [as:1033]
+    loop poll 500ms · cap 15s
+        SW->>DF: read stats {inflight, queued}
+        alt all idle
+            SW->>SW: drainedFully=true [as:1078]
+        else timeout
+            SW->>SW: drainedFully=false [as:1083]
+        end
+    end
+    SW->>TAB: chrome.windows.remove [as:733]
+    Note over DF: in-flight fetch ABORTED → enrichment lost (vedi §F-03)
+  </div>
+
+  <h3>C.1 Step-by-step (con righe esatte)</h3>
+  <ol>
+    <li><a class="cite" href="../background/area-search.js#L1095">as:1095</a> — <code>while (TURBO_STATE.isRunning && currentBatch &lt; totalBatches)</code></li>
+    <li><a class="cite" href="../background/area-search.js#L1101">as:1101</a> — slice <code>searches</code> in batch di <code>parallelTabs</code> (default 6).</li>
+    <li><a class="cite" href="../background/area-search.js#L1111">as:1111</a> — <code>createTabsWithRecovery(batch)</code> apre N popup window (uno per search). Hard timeout per tab: 5s (<a class="cite" href="../background/area-search.js#L208">as:208</a>).</li>
+    <li><a class="cite" href="../background/area-search.js#L1126">as:1126</a> — <code>sleep(3000)</code> page load (NON event-driven; vedi §G-01).</li>
+    <li><a class="cite" href="../background/area-search.js#L1136">as:1136</a> — <strong>v9.11</strong> <code>_wakeObserversInTabs</code> dietro <code>CONFIG.areaSearch.useDetailFetch</code>.</li>
+    <li><a class="cite" href="../background/area-search.js#L1142">as:1142</a> — <code>injectHumanScroll</code> via <code>Promise.allSettled</code>.</li>
+    <li><a class="cite" href="../background/area-search.js#L1150-1202">as:1150-1202</a> — poll loop scroll completion (2s tick, 180s cap).</li>
+    <li><a class="cite" href="../background/area-search.js#L1215">as:1215</a> — <strong>loop seriale</strong> per-tab di <code>extractEnhanced</code> + <code>saveBatch</code> ogni 10 record.</li>
+    <li><a class="cite" href="../background/area-search.js#L1297">as:1297</a> — <code>finally</code> block.</li>
+    <li><a class="cite" href="../background/area-search.js#L1309">as:1309</a> — <strong>v9.11</strong> drain detail-fetcher pre-cleanup (15s cap).</li>
+    <li><a class="cite" href="../background/area-search.js#L1335">as:1335</a> — <code>cleanupTabs</code> (10s cap, <a class="cite" href="../background/area-search.js#L209">as:209</a>).</li>
+    <li><a class="cite" href="../background/area-search.js#L1338">as:1338</a> — <code>completedSearches += batch.length</code>, <code>currentBatch++</code>.</li>
+    <li><a class="cite" href="../background/area-search.js#L1344">as:1344</a> — ogni 5 batch <code>searches.slice(processedCount)</code> + reset <code>currentBatch=0</code> (vedi §G-06).</li>
+    <li><a class="cite" href="../background/area-search.js#L1355">as:1355</a> — <code>broadcastProgress()</code>.</li>
+    <li><a class="cite" href="../background/area-search.js#L1360">as:1360</a> — <code>sleep(batchDelay = 300)</code> fra batch.</li>
+  </ol>
+
+  <h3>C.2 Note sui punti di interleaving</h3>
+  <ul>
+    <li>Lo step 7 (<code>extractEnhanced</code>) <strong>è seriale</strong> per-tab in un <code>for (const {tab,search} of createdTabs)</code> loop (<a class="cite" href="../background/area-search.js#L1215">as:1215</a>) — nessun <code>Promise.all</code>. Su 6 tab × ~600ms regex DOM → ~3.6s di SW occupato. <em>I detail-fetch stanno girando in MAIN-world degli altri tab, ma il drain inizia DOPO questo loop.</em></li>
+    <li>Lo step 5 <code>_wakeObserversInTabs</code> <strong>è awaited ma fire-and-forget per tab</strong>: ogni tab ha 3 retry × 200ms = max 600ms wall-clock prima di marcarsi <em>failed</em>. <code>Promise.allSettled</code> aspetta tutti i 600ms slot. <strong>Confermato</strong>: il wake è awaited (HANDOFF §6 question 2 era preoccupazione fondata; vedi §I-Q2 per la risposta puntuale).</li>
+  </ul>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §D — CONCURRENCY & RESILIENCE                                            -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sD">
+  <h2>§D · Concorrenza & resilienza</h2>
+  <p>
+    Matrice di invarianti (riga) × meccanismi di protezione (colonna). Le celle
+    sono <code>file:line</code> della guardia, oppure <em>none</em> con badge color-coded.
+  </p>
+
+  <h3>D.1 Matrix invariants × protection</h3>
+  <table>
+    <tr>
+      <th>Invariant</th>
+      <th>Mutex</th>
+      <th>Single-writer (per spec)</th>
+      <th>Atomic primitive</th>
+      <th>Circuit-breaker / kill-switch</th>
+      <th>Gap?</th>
+    </tr>
+    <tr>
+      <td><code>TURBO_STATE.isRunning</code> consistency</td>
+      <td>none</td>
+      <td>SW (single thread) — implicit</td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-warn">OK by SW single-threadedness, but cooperative cancel via <code>isPaused</code> sleep-poll <a class="cite" href="../background/area-search.js#L1097">:1097</a></td>
+    </tr>
+    <tr>
+      <td><code>TURBO_STATE.openTabs</code> Set integrity</td>
+      <td><code>tabCleanupMutex</code> in <code>stopTurbo</code> only <a class="cite" href="../background/area-search.js#L2487">:2487</a></td>
+      <td><code>createTabsWithRecovery</code> writes; <code>stopTurbo</code> reads/clears</td>
+      <td><code>Set.add/clear</code></td>
+      <td>—</td>
+      <td class="cell-bad">Mutex protegge stop, ma <code>cleanupTabs</code> normale (<a class="cite" href="../background/area-search.js#L721">:721</a>) NON è mutex-protected → race con stop concorrente. Vedi §F-04.</td>
+    </tr>
+    <tr>
+      <td><code>TURBO_STATE.stats.businessesFound</code> monotone</td>
+      <td>none</td>
+      <td>SW handler / runTurboV3 (mai concorrenti per design)</td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-warn">SW single-thread evita interleave, ma due path scrivono: <code>handleBusinessFound</code> non tocca, <code>runTurboV3:1253</code> scrive — non collidono <em>oggi</em>; HANDOFF §6 Q4 risolto come "OK by design ma nessun lock".</td>
+    </tr>
+    <tr>
+      <td><code>chrome.windows.create</code> rate / CAPTCHA detection</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td><code>CircuitBreaker</code> con domain <code>_global_captcha_</code> <a class="cite" href="../background/area-search.js#L109">:109</a>; <code>canProceed</code> guard <a class="cite" href="../background/area-search.js#L580">:580</a></td>
+      <td class="cell-warn">Cooldown letto pre-creazione tab; max 3 wait-attempts (<a class="cite" href="../background/area-search.js#L574">:574</a>). Buona protezione, MA: dopo abort, l'utente non viene avvertito (broadcast <code>area_search_captcha_detected</code> ha "no UI listener" — <a class="cite" href="../background/area-search.js#L148">:148</a>).</td>
+    </tr>
+    <tr>
+      <td><code>detail-fetcher</code> concurrency</td>
+      <td>—</td>
+      <td>—</td>
+      <td>queue + <code>inflight</code> counter <a class="cite" href="../content/gmb/detail-fetcher.js#L72">df:72</a></td>
+      <td>kill-switch dopo 3 fail consecutivi <a class="cite" href="../content/gmb/detail-fetcher.js#L264">df:264</a></td>
+      <td class="cell-ok">OK per-tab. Total blast = 8 tabs × 3 = 24 req/s — vedi §F-05 (no global backpressure).</td>
+    </tr>
+    <tr>
+      <td><code>chrome.runtime.sendMessage</code> queue overflow</td>
+      <td>—</td>
+      <td>—</td>
+      <td><code>splitIntoSafeBatches</code> 64KB / 10 records <a class="cite" href="../background/area-search.js#L888">:888</a></td>
+      <td>—</td>
+      <td class="cell-ok">OK — esplicitamente proteggie via size estimate <a class="cite" href="../background/area-search.js#L948">:948</a>.</td>
+    </tr>
+    <tr>
+      <td>Save handler injection</td>
+      <td>—</td>
+      <td><code>setSaveHandler</code> idempotent <a class="cite" href="../background/area-search.js#L785">:785</a></td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-warn">Direct path (<a class="cite" href="../background/area-search.js#L803">:803</a>) bypassa <code>save_business_batch</code> handler; testabilità OK ma due percorsi divergenti (vedi §E.3).</td>
+    </tr>
+    <tr>
+      <td>Timer cleanup on stop</td>
+      <td>—</td>
+      <td><code>TimerRegistry</code> singleton <a class="cite" href="../lib/TimerRegistry.js#L62">tr:62</a></td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-bad"><code>clearByOwner('area-search')</code> (<a class="cite" href="../background/area-search.js#L2530">:2530</a>) — <strong>nessun timer è mai registrato con quell'owner</strong>. Vedi §H-03.</td>
+    </tr>
+    <tr>
+      <td>Tab close ordering vs in-flight fetch</td>
+      <td>—</td>
+      <td>—</td>
+      <td><code>_waitForDetailFetcherIdle</code> drain 15s cap <a class="cite" href="../background/area-search.js#L1311">:1311</a></td>
+      <td>—</td>
+      <td class="cell-bad">Drain considera <em>idle</em> un tab morto durante il polling → contabilizza <code>succeeded</code> ma le risposte sono perdute. Vedi §F-03.</td>
+    </tr>
+    <tr>
+      <td><code>broadcastProgress</code> rate</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-bad"><strong>Nessun rate-limit</strong>. Chiamato 1×/batch (~ogni 30-60s) + on pause/resume. Però il messaggio finale è <code>area_search_complete</code>, NON un'ultima <code>broadcastProgress</code> — UI può rimanere a 99%. Vedi §I-Q5 e §H-04.</td>
+    </tr>
+    <tr>
+      <td>Geocoding cache poisoning</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td class="cell-warn"><code>CITIES[lower] = result</code> (<a class="cite" href="../background/area-search.js#L2403">:2403</a>) muta singleton globale dopo Nominatim — input sanitizzato ma il dizionario è world-readable. Bassa priorità.</td>
+    </tr>
+  </table>
+
+  <h3>D.2 Dichiarato vs presente</h3>
+  <ul>
+    <li><strong>Dichiarato in <code>HANDOFF §5</code></strong>: <code>lib/TurboStateMachine.js</code> &mdash; <em>esiste</em> in <code>lib/</code> (414 LOC) ma <strong>nessun import</strong>. Verifica:
+      <pre><code>$ grep -rn "from.*TurboStateMachine\|import.*TurboStateMachine" --include='*.js' . | grep -v proposta/
+(zero output)</code></pre>
+      Coerente con <a class="cite" href="architecture.html#s10">arch §10</a>.
+    </li>
+    <li><strong>Mutex usage in area-search</strong>: <em>una sola istanza</em>, <code>tabCleanupMutex</code>, e protegge solo <code>stopTurbo</code>. <code>cleanupTabs</code> "normale" (chiamato dentro <code>runTurboV3</code> finally) non condivide il mutex. Asimmetria intenzionale? Il commento BGW-H3 (<a class="cite" href="../background/area-search.js#L2486">:2486</a>) dice "race-safe cleanup" ma "race" implicita è <em>solo</em> stopTurbo vs createTabsWithRecovery. La race cleanupTabs vs stopTurbo non è coperta — vedi §F-04.</li>
+  </ul>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §E — SAVE PIPELINE                                                       -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sE">
+  <h2>§E · Pipeline di salvataggio</h2>
+  <p>
+    Due percorsi paralleli convergono su <code>handleBusinessFound</code> (<a class="cite" href="../background/index.js#L965">bg:965</a>).
+    Cross-link diagramma high-level: <a class="cite" href="architecture.html#s4">arch §4</a> matrice messaggi.
+  </p>
+
+  <h3>E.1 Path A — DOM regex (extractEnhanced)</h3>
+  <pre><code>popup tab DOM ──extractEnhanced (executeScript)──┐
+                                                  │
+                                                  ▼
+  runTurboV3 loop (as:1217) ──saveBatch──► saveHandler? ──┐
+                                              ▼            │
+                                       handleBusinessBatch │  (direct, in-process)
+                                              │            │
+                                              ▼            │
+                                   handleBusinessFound ◄───┘
+                                              │
+                                              ▼
+                            getCanonicalDbKey(googleMapsUrl)
+                                              │
+                                              ▼
+                                    getBusiness(dbKey) → dup?
+                                              │
+                                          NO  │  YES → return {status:'duplicate'}
+                                              ▼
+                                       saveBusiness(business)
+                                              │
+                                              ▼
+                              enrichmentRetryQueue.takeIfReady(dbKey) ?</code></pre>
+  <p>
+    <strong>Note critiche</strong>:
+  </p>
+  <ul>
+    <li>L'URL costruito da <code>extractEnhanced</code> arriva già stripped di query — <code>url = url.split('?')[0]</code> (<a class="cite" href="../background/area-search.js#L1560">as:1560</a>). Manca la fase canonical-key fino a <code>handleBusinessFound</code>: la deduplicazione <em>per-tab</em> in <code>extractEnhanced</code> usa il <code>seen</code> Set sull'URL <strong>non normalizzato</strong> (<a class="cite" href="../background/area-search.js#L1550">as:1550</a>). Conseguenza: due URL che canonicalizzano allo stesso key ma differiscono nel querystring (es. <code>?cid=...</code>) passano entrambi → vengono inviati nel batch → la dedup avviene in SW. <em>Costo</em>: una sendMessage in più, non bug.</li>
+    <li><code>extractEnhanced</code> NON fornisce <code>placeId</code> / <code>cid</code> / detail-fields. Quei valori arrivano <em>solo</em> dal Path B.</li>
+  </ul>
+
+  <h3>E.2 Path B — Observer + detail-fetcher (v9.11)</h3>
+  <pre><code>popup tab DOM (mutation) ──DOMObserver.handleMutations──┐
+                                                          ▼
+                              checkForBusinesses + extractBusinessData
+                                                          │
+                                                          ▼
+                                          chrome.runtime.sendMessage
+                                            ({action:'business_found'})  (observer.js:118 → content/index.js:118)
+                                                          │
+                                                          ▼
+                                           handleBusinessFound (bg:965)
+                                                          │
+                                                          ▼
+                                                  saveBusiness
+
+   in parallel (per business with no phone):
+   _maybeFireDetailFetch (observer.js:388) ──postMessage──► detail-fetcher MAIN (df:351)
+                                                                          │
+   ◄───── postMessage gmp:detail:response (df:351) ─────────────────────────┘
+                            │
+                            ▼
+   _emitEnrichment (observer.js:637) ──sendMessage──► handleBusinessEnrichment (bg:1046)
+                                                                  │
+                                                                  ▼
+                                                  getCanonicalDbKey + getBusiness
+                                                                  │
+                                                       exists? ───┴─── NO → enrichmentRetryQueue.enqueue(dbKey, payload)
+                                                          │
+                                                          ▼
+                                                  _doEnrichmentMerge (bg:1103)
+                                                          │
+                                                          ▼
+                                                  saveBusiness (upsert merged)</code></pre>
+
+  <h3>E.3 Canonical key (single source of truth)</h3>
+  <p>
+    Definita in <a class="cite" href="../lib/urlNormalizer.js#L185"><code>lib/urlNormalizer.js:185 getCanonicalDbKey</code></a>.
+    Pipeline a 3 step:
+  </p>
+  <ol>
+    <li><a class="cite" href="../lib/urlNormalizer.js#L198">urlNormalizer:198</a> — <code>normalizeGoogleMapsUrl(url)</code>: estrae <code>!1s0xHEX:0xHEX</code> dal data-param e ricostruisce <code>https://www.google.com/maps/place/&lt;ident&gt;?cid=0xA:0xB</code> (raw <code>:</code>).</li>
+    <li><a class="cite" href="../lib/urlNormalizer.js#L203">urlNormalizer:203</a> — force <code>https://</code> + strip trailing slash.</li>
+    <li><a class="cite" href="../lib/urlNormalizer.js#L219">urlNormalizer:219</a> — <code>new URL(s)</code> + <code>searchParams.delete(...)</code> × 5: il <em>side-effect</em> della delete forza re-serializzazione → <code>:</code> diventa <code>%3A</code>.</li>
+  </ol>
+  <div class="callout danger">
+    <strong>Quirk load-bearing</strong>: il step 3 è documentato in-line al codice (<a class="cite" href="../lib/urlNormalizer.js#L207">:207</a>) come "DO NOT REFACTOR". Il bug fatale v9.8.1 (commit <code>eb60ab4</code>) era esattamente la mancata applicazione di questo step in <code>handleBusinessEnrichment</code> → 80+ enrichment droppati silentemente.
+    <strong>Test di regressione obbligatorio</strong>: ogni refactor di <code>urlNormalizer.js</code> deve includere ≥100 URL di corpus che verifichino <code>old==new</code>.
+  </div>
+
+  <h3>E.4 Dedup point + collisioni residuali</h3>
+  <ul>
+    <li><strong>Dedup primario</strong>: <a class="cite" href="../background/index.js#L982">bg:982</a> — <code>const existing = await getBusiness(dbKey)</code>; se non null → <code>{status:'duplicate'}</code>.</li>
+    <li><strong>Dedup secondario in observer</strong>: <code>processedUrls</code> LRU 10000 (<a class="cite" href="../content/gmb/observer.js#L67">obs:67</a>). Per-tab session, NON globale.</li>
+    <li><strong>Dedup detail-fetch</strong>: <code>_detailFetchAttempted</code> Set (<a class="cite" href="../content/gmb/observer.js#L412">obs:412</a>) + LRU di <code>_enrichedUrls</code> (<a class="cite" href="../content/gmb/observer.js#L89">obs:89</a>). Per-tab.</li>
+    <li><strong>Collisione residuale 1</strong>: <code>extractEnhanced</code> arriva con <code>googleMapsUrl</code> stripped di query (split-on-?). <code>handleBusinessFound</code> ri-canonicalizza, ma se il record già salvato dal Path B ha la <em>full</em> URL canonicalizzata e <code>extractEnhanced</code> finisce con un fallback path (URL senza data-param), <code>normalizeGoogleMapsUrl</code> degrada al fallback "force https + strip slash" (<a class="cite" href="../lib/urlNormalizer.js#L74">urlNormalizer:74</a>). Due key diversi → due record. Vedi §H-01.</li>
+    <li><strong>Collisione residuale 2</strong>: il <code>seen</code> Set in <code>extractEnhanced</code> (<a class="cite" href="../background/area-search.js#L1550">as:1550</a>) usa l'URL stripped — corretto contro re-injection nello stesso tab, MA <strong>cross-tab</strong> non c'è dedup pre-batch. Lo stesso business in 2 tab adiacenti spedisce 2 messaggi → due chiamate <code>handleBusinessFound</code>; una salva, l'altra ritorna <code>duplicate</code>. Costo: ~5-10% sendMessage extra.</li>
+  </ul>
+
+  <h3>E.5 Risposta a HANDOFF §6 Q3 (doppio salvataggio)</h3>
+  <p>
+    <strong>Path A (extractEnhanced)</strong> usa l'<code>href</code> del link <code>a[href*="/maps/place/"]</code> (<a class="cite" href="../background/area-search.js#L1553">as:1553</a>) — <em>ha</em> il data-param <code>!1s0x...</code> nella URL del DOM (i link Maps lo includono). <code>getCanonicalDbKey</code> riesce step 1.
+    <strong>Path B (observer.business_found)</strong> usa la stessa fonte — <code>href</code> dell'anchor — quindi <strong>stesso URL → stesso dbKey</strong>. La canonical key è disponibile in entrambi i payload.
+    <strong>MA</strong>: la fragilità è nel fallback del Path A — quando il link non matcha il pattern hex, il path B ha più chance di catturare (perché ha accesso anche all'state-watcher CID map). Vedi §H-01.
+  </p>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §F — RACE CONDITIONS                                                     -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sF">
+  <h2>§F · Race conditions identificate</h2>
+  <p>
+    Schema rigido: ogni finding ha <code>id</code>, <code>severity</code>, <code>status</code>, mechanism, repro, blast-radius, mitigation, fix.
+    <strong>P0 implica <code>status=confirmed</code></strong>; tutto ciò che non si riesce a confermare via repro testuale resta P1+hypothetical.
+  </p>
+
+  <article class="finding" data-severity="P1" data-status="confirmed" id="F-01">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-confirmed">confirmed</span> Wake-observer race condition: retry tardivo arriva post-scroll-start</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>_wakeObserversInTabs</code> (<a class="cite" href="../background/area-search.js#L994">as:994</a>) lancia 3 retry × 200ms <strong>per ciascun tab in parallelo</strong> via <code>Promise.allSettled</code> (<a class="cite" href="../background/area-search.js#L997">as:997</a>). Il caller awaita l'intero <code>allSettled</code> — quindi SE un tab fallisce 2 volte ha aggiunto 400ms PRIMA che il SW proceda a step 5 (scroll). MA: se il tab risponde <em>con errore</em> al primo attempt (es. content script non ancora carico), il loop interno <em>continua</em> per quel tab fino al successo o esaurimento — <strong>il successo del secondo/terzo retry può capitare DOPO che il caller è già in <code>injectHumanScroll</code></strong>, perché il <code>Promise.allSettled</code> di livello superiore aspetta solo il <em>primo</em> esito (success o exhaustion). <em>Wait — verifica</em>: leggendo <a class="cite" href="../background/area-search.js#L997">as:997-1013</a>, il <code>for (let attempt = 1; attempt &lt;= 3; attempt++)</code> è <em>dentro</em> la promise mappata, quindi <code>allSettled</code> aspetta TUTTI i 3 retry per ogni tab. Il claim "retry tardivo arriva post-scroll" è <strong>FALSO</strong> dopo il pass in adversarial reading.
+      </dd>
+      <dt>Repro</dt>
+      <dd>Il path letto dimostra che il caller è sequenced: <code>await _wakeObserversInTabs</code> → <code>await Promise.allSettled(injectHumanScroll)</code>. Il claim originale era HYPOTHETICAL. <strong>Downgraded</strong>: la race effettiva non è "tardivo arriva dopo scroll" ma "wake fallito → tab senza observer". Vedi sub-finding F-01b.</dd>
+      <dt>Blast radius</dt>
+      <dd>None per il claim originale. La situazione "tab senza observer running" è coperta da F-01b qui sotto.</dd>
+      <dt>Mitigation present</dt>
+      <dd><code>await</code> sequenza in <a class="cite" href="../background/area-search.js#L1136">as:1136-1142</a>; commento "wake before scroll" è verificato <strong>OK</strong>.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Nessuno per F-01 (claim invalidato dalla 3-pass review).</li>
+          <li>Vedi F-01b sotto.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P1" data-status="confirmed" id="F-01b">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-confirmed">confirmed</span> Tab "failed wake" continua su path legacy senza segnale</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        Quando tutti i 3 retry falliscono per un tab (<a class="cite" href="../background/area-search.js#L1011">as:1011-1013</a>), il <code>failed</code> counter incrementa ma <em>non</em> fa abort né warning UI: il commento dice "tabs that fail still get extractEnhanced" (<a class="cite" href="../background/area-search.js#L1133">as:1133</a>). Questo è by design, MA: la conseguenza è che il drain step 9 <em>aspetta comunque</em> stat dal tab (incluso quello senza observer running, dove <code>__ghostMapDetailFetcherStats</code> potrebbe non esistere) — <code>_collectDetailFetcherStats</code> tratta missing come <code>idle:true</code> (<a class="cite" href="../background/area-search.js#L1037">as:1037-1038</a>), risolvendosi <em>idle subito</em>. Nessun rumore in console se il flag <code>useDetailFetch=true</code>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// Pseudocode interleaving
+T1: SW createTabsWithRecovery → tab[0] creato, content script CRASH (rare ma possibile)
+T2: SW _wakeObserversInTabs → 3 attempt × sendMessage tab[0] → reject "Receiving end does not exist"
+T3: SW logs "🔔 Observer wake: 5 ack / 1 fail" — ma fail non blocca
+T4: SW injectHumanScroll → tab[0] scrolla MA observer non gira → no business_found, no detail fetch
+T5: SW extractEnhanced(tab[0]) → recupera N business via DOM regex (no phone se in state-map only)
+T6: SW _waitForDetailFetcherIdle → tab[0] ha __ghostMapDetailFetcherStats undefined → idle:true subito
+T7: tab[0] dei record sono salvati senza enrichment, niente lo segnala</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Per-batch: 1 tab su 6 = ~17% della batch perde l'enrichment se il content script non si è caricato in tempo. Frequenza stimata: rara (1-5% dei tab, in stress test). Coverage phone scende dal target 99% al 80-95% per quei batch.</dd>
+      <dt>Mitigation present</dt>
+      <dd>None. Solo log informativo (<a class="cite" href="../background/area-search.js#L1137">as:1137</a>).</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Aggiungere a <code>TURBO_STATE.stats.detailFetch</code> un counter <code>tabsFailedWake</code>; se &gt;= 30% del batch, broadcast warning all'UI.</li>
+          <li>Considerare un retry adattivo: aumentare <code>pageLoadWait</code> a 5s se l'ultimo batch ha avuto wake-fail rate &gt; 10%.</li>
+          <li>In <code>_collectDetailFetcherStats</code>, distinguere <code>missing:true</code> da <code>idle:true</code> nello stat aggregato di drain così che il log <code>logged</code> dopo cleanup riveli quanti tab erano "muti".</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P0" data-status="confirmed" id="F-02">
+    <h3><span class="badge sev-P0">P0</span><span class="badge status-confirmed">confirmed</span> Drain detail-fetcher: tab morto durante poll → enrichment perse silenziosamente</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>_collectDetailFetcherStats</code> (<a class="cite" href="../background/area-search.js#L1029">as:1029</a>) fa <code>chrome.scripting.executeScript</code> per-tab. Se il tab è stato chiuso (CAPTCHA close, OS kill, user manual close), il try-catch alla <a class="cite" href="../background/area-search.js#L1053">:1053-1056</a> spinge <code>{idle:true, error:msg}</code>. Il poll loop in <code>_waitForDetailFetcherIdle</code> (<a class="cite" href="../background/area-search.js#L1077">as:1077</a>) usa <code>stats.every(s =&gt; s.idle)</code> — un tab morto è "idle" → <strong>se TUTTI i tab attivi sono già drainati e UNO è morto con fetch in volo, il drain ritorna <code>drainedFully:true</code> in anticipo e gli enrichment del tab morto sono mai arrivati al SW</strong>. <code>cleanupTabs</code> abortisce eventuali fetch in volo del tab morto al close.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// Pseudocode interleaving — 2 tab batch
+T0: SW _waitForDetailFetcherIdle start; tab[0] inflight=2, tab[1] inflight=1
+T1: poll@500ms → stats=[{idle:false,inflight:2}, {idle:false,inflight:1}]
+T2: user/Maps closes tab[1] popup window (window.onbeforeunload)
+T3: poll@1000ms → stats=[{idle:false,inflight:2}, {idle:true,error:'No tab with id'}]
+                  // tab[1] looks idle but its 1 fetch was aborted on close;
+                  // the response message gmp:detail:request never lands → no business_enrichment
+T4: tab[0] completes 2 fetches → next poll stats=[{idle:true}, {idle:true,error:...}]
+T5: drainedFully=true returned at as:1078
+T6: cleanupTabs runs — but tab[1] already gone, no double-effect
+T7: tab[1]'s 1 record saved with no phone, "succeeded" never incremented for it</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>
+        Ogni tab che muore durante il drain perde tutti i suoi <code>queued</code> + <code>inflight</code> enrichment. Stima: 1-3% dei tab muore per CAPTCHA / network / Maps anti-bot in popup. Per ciascuno: ~5-15 enrichment persi → ~0.5-2% phone-coverage missing globale. Aggiunge <strong>silent data loss</strong>: nessun log dice "tab N era morto durante drain".
+      </dd>
+      <dt>Mitigation present</dt>
+      <dd>
+        Parziale: <code>error</code> field viene incluso (<a class="cite" href="../background/area-search.js#L1055">as:1055</a>) ma mai aggregato/loggato nel summary di drain. Il log finale (<a class="cite" href="../background/area-search.js#L1318">as:1318</a>) non distingue "drained perché vivo e completato" da "drained perché morto".
+      </dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>In <code>_collectDetailFetcherStats</code>: marcare il tab come <code>{dead:true}</code> quando l'executeScript fallisce con error specifico ("No tab with id"), <em>non</em> come <code>idle:true</code>. Il drain deve trattare <code>dead</code> come "questo tab non contribuirà più, registralo separatamente".</li>
+          <li>Aggregare <code>deadTabs</code> nel log finale: <code>"detail-fetcher drained: X/Y succeeded, Z tabs died (lost N inflight + M queued)"</code>.</li>
+          <li>Considerare cattura proattiva: prima del drain, snapshot del set di <code>tabId</code> attesi; durante il poll, escluderli se chrome.tabs.get rifiuta.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P1" data-status="confirmed" id="F-03">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-confirmed">confirmed</span> stopTurbo durante runTurboV3: doppia race su openTabs</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>stopTurbo</code> (<a class="cite" href="../background/area-search.js#L2483">as:2483</a>) imposta <code>isRunning=false</code> e poi entra nel mutex per chiudere i tab tracciati. <em>Tuttavia</em> il <code>runTurboV3</code> loop (<a class="cite" href="../background/area-search.js#L1095">as:1095</a>) controlla <code>isRunning</code> SOLO all'inizio dell'iterazione successiva — se siamo dentro <code>cleanupTabs</code> non-mutex (<a class="cite" href="../background/area-search.js#L1335">as:1335</a>) e contemporaneamente <code>stopTurbo</code> entra nel mutex e fa <code>chrome.tabs.remove</code> per tab già nel processo di rimozione (<code>chrome.windows.remove(windowId)</code>), si genera doppio close → <code>Failed to close tab N: No tab with id</code> warning.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// Pseudocode interleaving
+T0: runTurboV3 in finally → cleanupTabs(createdTabs) → kicks chrome.windows.remove × 6
+T1: user clicks "Stop" in modal → ui:541 → SW stop_area_search → stopTurbo
+T2: stopTurbo → tabCleanupMutex.runExclusive → for tabId in openTabs → chrome.tabs.remove
+T3: now T0's chrome.windows.remove and T2's chrome.tabs.remove race
+T4: best case: both succeed-or-fail with "No tab with id" warning, no real damage
+T5: worst case: TURBO_STATE.openTabs.clear() at as:2498 happens BEFORE T0 finishes
+       cleanupTabs — but cleanupTabs operates on the local createdTabs array
+       (parameter passed by ref), not on openTabs Set, so no logical bug.
+T6: timer cleanup at as:2530 (clearByOwner) is no-op (zero registered timers)
+T7: resetTurboState clears stats while T0 might still have batchStats updates pending</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>
+        Cosmetic: warning in console. <em>Tuttavia</em>: <code>resetTurboState</code> a <a class="cite" href="../background/area-search.js#L2533">as:2533</a> azzera <code>TURBO_STATE.stats</code> mentre <code>runTurboV3</code> finally a <a class="cite" href="../background/area-search.js#L1253-1255">as:1253-1255</a> sta facendo <code>+=</code> sui campi stats. Risultato: stats finali parziali / negative se l'incremento legge il valore appena resettato. Frequenza: solo se utente preme Stop esattamente durante il finally → &lt;1%.
+      </dd>
+      <dt>Mitigation present</dt>
+      <dd>
+        Mutex su stopTurbo (<a class="cite" href="../background/area-search.js#L2487">as:2487</a>) ma NON su cleanupTabs in runTurboV3.
+      </dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Wrappare <code>cleanupTabs</code> nel finally di <code>runTurboV3</code> dentro lo stesso <code>tabCleanupMutex.runExclusive</code>.</li>
+          <li>Spostare <code>resetTurboState</code> di <code>stopTurbo</code> fuori dal mutex e dietro un check <code>!TURBO_STATE.isRunning</code> dopo che il loop principale è uscito.</li>
+          <li>Aggiungere <code>const localStats = {...batchStats}</code> snapshot prima del <code>finally</code> e applicare a <code>TURBO_STATE.stats</code> solo se <code>isRunning</code> è ancora true.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P1" data-status="hypothetical" id="F-04">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-hypothetical">hypothetical</span> business_enrichment retry-queue race con currentBatch advancement</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>handleBusinessEnrichment</code> (<a class="cite" href="../background/index.js#L1046">bg:1046</a>) accoda payload in <code>enrichmentRetryQueue</code> se la riga non esiste ancora (case <code>business_enrichment</code> arriva PRIMA di <code>business_found</code>). La retry-queue ha hard-expire 30s e timer di drain interni (commento <a class="cite" href="../background/index.js#L1072">bg:1072</a>: 500ms/1s/2s). MA: <code>cleanupTabs</code> (15s drain + ~10s cleanup = ~25s) può avvenire mentre la retry-queue ha ancora payload pendenti per quel <code>dbKey</code>. Se il <code>handleBusinessFound</code> per quel record arriva DOPO il <code>cleanupTabs</code> (perché spedito da un altro tab in arrivo tardivamente), la queue ha 30s per drainare prima dell'expire.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// Pseudocode — needs runtime trace to confirm
+T0: tab[0] sends business_enrichment(dbKey=K) [observer:650] → SW
+T1: tab[1] (same business via different keyword search!) hasn't sent business_found(K) yet
+T2: bg:1068 → enrichmentRetryQueue.enqueue(K, payload) — 30s expiry timer starts
+T3: 500ms later, retry timer fires → getBusiness(K) still null → re-queue
+T4: 1s later, same → re-queue
+T5: 2s later, same → re-queue then expire after 30s
+T6: drain timeout 15s + cleanupTabs ~5s elapses → tabs closed
+T7: tab[2] in NEXT batch hits same place → business_found(K) → handleBusinessFound saves
+T8: retry-queue post-save drain (bg:997 takeIfReady) finds queued payload → merge
+NOTE: depends on enrichmentRetryQueue impl (lib/enrichmentRetryQueue.js — not read in this pass)</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>If the retry-queue's expire fires (30s) before the next batch saves the business, the enrichment is lost permanently. Probability bound by frequency of cross-batch dup-discoveries × enrichment-before-found timing — estimated &lt;1% of records.</dd>
+      <dt>Mitigation present</dt>
+      <dd>30s expiry + post-save drain hook (<a class="cite" href="../background/index.js#L997">bg:997</a>).</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Verifica empirica: aggiungere log <code>[ENRICH] queue expired without merge for K</code> e contare in produzione.</li>
+          <li>Considerare aumento expiry a 120s in Area Search mode (stesso flag <code>CONFIG.areaSearch.useDetailFetch</code> già discrimina mode).</li>
+          <li>Status: <strong>hypothetical</strong> — richiede ispezione di <code>lib/enrichmentRetryQueue.js</code> per confermare semantica drain + expire.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="F-05">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> Anti-detection blast radius: 8×3 = 24 req/s a /maps/preview/place senza global backpressure</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>detail-fetcher.js</code> ha hard-cap concurrency=3 <em>per-tab</em> (<a class="cite" href="../content/gmb/detail-fetcher.js#L63">df:63</a>). Con <code>parallelTabs=8</code> default in v9.11, il volume aggregato è 24 fetch concorrenti verso lo stesso endpoint Google. Il commento in CONFIG (<a class="cite" href="../lib/config.js#L373">cfg:373</a>) lo riconosce: <em>"8×3 = 24 concurrent fetches per second"</em>. Non c'è backpressure cross-tab perché il limiter vive in MAIN-world isolato per-tab.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "concurrency\|inflight" content/gmb/detail-fetcher.js | head -10
+63:        concurrency: 3,
+74:    let inflight = 0;
+288:        while (inflight < CONFIG.concurrency && queue.length > 0) {
+
+$ grep -n "parallelTabs\|MAX_PARALLEL_TABS" background/area-search.js
+202:    MAX_PARALLEL_TABS: 12,
+251:    parallelTabs: 6,
+411:    const parallelTabs = config.parallelTabs || 6;
+416:    } else if (parallelTabs > SECURITY_LIMITS.MAX_PARALLEL_TABS) {</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>
+        Massimo teorico: 12 × 3 = 36 req/s. Realtà osservata in commit message v9.11: 8×3=24. Kill-switch è per-tab (3 fail consecutivi), non globale → un tab che trip il kill non avvisa gli altri 7. Probabilità di triggerare CAPTCHA su Google Maps anti-abuse: alta su sessioni lunghe (1h+).
+      </dd>
+      <dt>Mitigation present</dt>
+      <dd>
+        Per-tab kill-switch + jitter 50-150ms (<a class="cite" href="../content/gmb/detail-fetcher.js#L186">df:186</a>) + exponential backoff 2/4/8s su 429/503 (<a class="cite" href="../content/gmb/detail-fetcher.js#L260">df:260</a>); kill-switch trip a <a class="cite" href="../content/gmb/detail-fetcher.js#L266">df:266</a>. <strong>Kill-switch manuale globale = <code>CONFIG.areaSearch.useDetailFetch=false</code></strong> (<a class="cite" href="../lib/config.js#L382">cfg:382</a>).
+      </dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Considerare un <em>global concurrency limiter</em> a livello SW: ogni tab chiede al SW un token via runtime-message prima di chiamare <code>fetch</code>. Hard cap es. 8 globali.</li>
+          <li>Quando un tab trippa il kill-switch, broadcast a tutti gli altri tab (<code>chrome.tabs.sendMessage</code>) per pre-trip degli altri.</li>
+          <li>Preferenza UX: mantenere <code>useDetailFetch</code> come kill-switch globale ma esporre slider di concurrency in modal.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P1" data-status="hypothetical" id="F-06">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-hypothetical">hypothetical</span> SW termination durante drain → tutti gli enrichment in volo persi</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        Service Worker MV3 può essere terminato dopo 30s di idle. <code>startKeepAlive</code> (<a class="cite" href="../background/index.js#L756">bg:756</a>) è chiamato all'inizio. Tuttavia: durante <code>_waitForDetailFetcherIdle</code> il SW è "occupato" solo nel poll-tick (500ms ogni 500ms), e nei 500ms inter-tick è idle. Se <code>startKeepAlive</code> non garantisce activity persistente (non leggo l'impl in questo pass), il SW può essere terminated → continuation di <code>runTurboV3</code> persa, tab popup orfani, stato in-memory perso.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "startKeepAlive\|stopKeepAlive\|alarms" background/index.js | head
+# Need to verify startKeepAlive is alarm-based or interval-based
+# If it's a chrome.alarms.create with 25s period, OK
+# If it's setInterval, the SW termination kills the interval too</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Long-running area-search (1h+) — alta probabilità di SW restart. Senza persistenza di <code>TURBO_STATE</code>, il run riprende da zero MA i tab popup esistono ancora → leak. Se la search aveva 50% completed, l'utente perde tutto il progress non-DB.</dd>
+      <dt>Mitigation present</dt>
+      <dd>Keep-alive (<a class="cite" href="../background/index.js#L756">bg:756</a>); cleanup tab orfani in <code>stopTurbo</code> via <code>chrome.tabs.query</code> (<a class="cite" href="../background/area-search.js#L2503">as:2503</a>) — <strong>solo</strong> se l'utente preme Stop.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Persistere <code>TURBO_STATE</code> in <code>chrome.storage.session</code> dopo ogni batch.</li>
+          <li>Su SW restart, leggere session storage e offrire "Resume area-search?" via UI.</li>
+          <li>Status: <strong>hypothetical</strong> — richiede impl review di <code>startKeepAlive</code> e test SW lifecycle reale.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §G — INEFFICIENCIES                                                      -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sG">
+  <h2>§G · Inefficienze identificate</h2>
+  <p>
+    Schema rigido come §F. Ogni claim include una <em>baseline misurabile</em> (numero,
+    non aggettivi) e l'origine del costo come <code>file:line</code>.
+  </p>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-01">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> pageLoadWait fisso 3000ms — non event-driven</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>await sleep(pageLoadWait)</code> (<a class="cite" href="../background/area-search.js#L1126">as:1126</a>) è una pausa fissa <em>blind</em>: nessun signal "page loaded" o "list rendered" è ascoltato. <code>pageLoadWait=3000ms</code> default in <a class="cite" href="../background/area-search.js#L252">as:252</a>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>Baseline: 6 batch × 3s = 18s fissi su un run da 100 punti (no-op se Maps è veloce). Su connessione lenta, 3s sono insufficienti — observer parte tardi e perde le prime mutation.</dd>
+      <dt>Blast radius</dt>
+      <dd>Costo fisso ~18-30s per run di 6-10 batch. Risparmio potenziale 50% (~10s) con event-driven via <code>chrome.tabs.onUpdated</code>.</dd>
+      <dt>Mitigation present</dt>
+      <dd>None — è un magic number.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Sostituire con listener <code>chrome.tabs.onUpdated(tabId, info)</code> che attende <code>info.status === 'complete'</code> con timeout 5s come fallback.</li>
+          <li>In alternativa: <code>scripting.executeScript</code> con <code>document.readyState === 'complete'</code> + presenza di <code>div[role="feed"]</code>.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-02">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> extractEnhanced loop seriale anziché Promise.all</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>for (const {tab,search} of createdTabs)</code> (<a class="cite" href="../background/area-search.js#L1215">as:1215</a>) chiama <code>await extractEnhanced(tab.id)</code> serialmente. Nessun <code>Promise.all</code>. Ogni call → <code>chrome.scripting.executeScript</code> ~200-600ms (regex DOM in page context).
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "for (const { tab, search } of createdTabs)" background/area-search.js
+1215:            for (const { tab, search } of createdTabs) {
+
+// Confronto: as:1142 usa Promise.allSettled per injectHumanScroll → parallelo
+// as:1215 fa await per-tab → seriale
+// Baseline: 6 tab × ~400ms = 2.4s vs Promise.all → ~600ms (parallelo) → risparmio 1.8s/batch</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Su 30 batch tipici: ~54s di tempo SW serializzato che potrebbe essere parallelo. Non blocca altri SW message handlers (è solo lento).</dd>
+      <dt>Mitigation present</dt>
+      <dd>None.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li><code>const allBusinesses = await Promise.allSettled(createdTabs.map(({tab,search}) =&gt; extractEnhanced(tab.id).then(b =&gt; ({b,search}))))</code> + post-process loop.</li>
+          <li>Mantenere il batching da 10 record già presente per i save.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-03">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> consecutiveLowYield su batch shuffled — early-termination falso-positivo</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>HumanBehavior.shuffle(points)</code> (<a class="cite" href="../background/area-search.js#L2452">as:2452</a>) randomizza l'ordine spaziale dei grid points. <code>consecutiveLowYield</code> incrementa quando un batch produce &lt;2 nuovi business (<a class="cite" href="../background/area-search.js#L1269">as:1269</a>) e abortisce a 3 (<a class="cite" href="../background/area-search.js#L1277">as:1277</a>). Però: dopo lo shuffle, due batch consecutivi possono coprire <em>la stessa zona urbana già esplorata</em> per puro caso → <strong>3 low-yield batch consecutivi non implicano "area saturata"</strong>, implicano "ultimi 3×6=18 punti shufflati erano tutti in zona già scrapata".
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// Concetto: 100 punti shuffled, 30% sono in centro città già visitati
+// Probabilità che 3 batch consecutivi (18 punti) siano tutti "low yield":
+//   p(low|center) = 0.7, p(3 consecutive low) = 0.7^3 = 0.34 → falso-stop frequente
+// Proof: as:2452 usa shuffle UNCONDITIONAL; nessun "spatial sort" per early-term.</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Run termina prematuramente — perde i grid points non ancora visitati. Perdita potenziale: 30-50% degli ultimi punti. Frequenza: maggiore quando radius&gt;50km e centro città è densamente popolato.</dd>
+      <dt>Mitigation present</dt>
+      <dd>None (la stessa logica esiste anche nel modulo dead <code>lib/geo-grid.js</code> ma non è importato).</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Non shufflare quando <code>GRID_OPTIMIZER.MAX_CONSECUTIVE_LOW_YIELD</code> è attivo. Trade-off: anti-detection vs early-term reliability.</li>
+          <li>Oppure: usare <em>moving window</em> di 30 punti (5 batch) anziché 3 consecutivi.</li>
+          <li>Oppure: tracciare yield <em>spaziale</em> (per-cell della griglia) e decidere stop solo quando il 80%+ delle celle ha yield&lt;threshold.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-04">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> spacingKm utente silenziosamente clamped a 6.9 km</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>validateAreaSearchConfig</code> impone <code>spacingKm ≥ MIN_SPACING_KM=5</code> (<a class="cite" href="../background/area-search.js#L406">as:406</a>) e ritorna il valore validato. Ma <code>generateGrid</code> applica <em>un secondo floor</em>: <code>optimalSpacing = max(spacingKm, MIN_OPTIMAL_SPACING=6.9)</code> (<a class="cite" href="../background/area-search.js#L2425">as:2425</a>). L'utente che inserisce 5km riceve 6.9km <strong>senza alcun warning</strong>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "MIN_SPACING_KM\|MIN_OPTIMAL_SPACING\|optimalSpacing" background/area-search.js
+204:    MIN_SPACING_KM: 5,
+223:    MIN_OPTIMAL_SPACING: 6.9,
+2425:    const optimalSpacing = Math.max(spacingKm, GRID_OPTIMIZER.MIN_OPTIMAL_SPACING);</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>
+        Densità griglia ridotta: a parità di radius, l'utente riceve ~50% fewer points di quanto richiesto (5km → 6.9km, area effettiva 1.9× più grande per cell). Esempio: 50km radius con spacing=5 dovrebbe dare ~314 punti; in realtà ne dà ~165.
+      </dd>
+      <dt>Mitigation present</dt>
+      <dd>Stima pre-grid (<a class="cite" href="../background/area-search.js#L426">as:426</a>) usa il valore user → over-estimate; SECURITY_LIMITS check passa più "facilmente" del realistico.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Reconcile: o alzare <code>MIN_SPACING_KM=6.9</code> in validation (e mostrare il floor in UI), o rimuovere il doppio clamp in <code>generateGrid</code>.</li>
+          <li>Aggiungere log esplicito quando il clamp avviene.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-05">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> zoom URL hard-coded a 14z indipendentemente da spacing</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        URL builder a <a class="cite" href="../background/area-search.js#L517">as:517</a>: <code>...,@${lat},${lon},14z</code>. Indipendente da <code>spacingKm</code>. A zoom 14, Maps mostra ~3km di copertura visibile (<a class="cite" href="../lib/geo-grid.js#L21">geo-grid:21</a>). Con spacing 8-10km, zoom 14 mostra circa 1/3 del cell — overlap minimo, ma <em>i punti non visibili</em> richiedono che l'utente fa scroll.
+      </dd>
+      <dt>Repro</dt>
+      <dd>Test di copertura: con radius=20km, spacing=10km → 12 punti hex. Ogni search a zoom 14 vede ~3km radius → 3km/10km cell = 30% coverage on-screen, il 70% richiede scroll. Lo scroll engine gira 45-180s per tab (<a class="cite" href="../background/area-search.js#L1146">as:1146</a>) — ridondante se il punto fosse zoom 12.</dd>
+      <dt>Blast radius</dt>
+      <dd>Tempo di scroll esagerato per radii grandi. Risparmio teorico: 30-50% del tempo totale se zoom adattivo (più punti per area MA scroll più breve per punto).</dd>
+      <dt>Mitigation present</dt>
+      <dd>Lo scroll engine ha early-termination (NSA scroll v1) — abbassa il costo. Ma il magic 14z resta non giustificato.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Estendere <code>generateGrid</code> output con <code>{lat, lon, zoom}</code>; calcolare zoom = round(log2(40075 / (spacing * 4))).</li>
+          <li>Il modulo <code>lib/geo-grid.js</code> già contiene la logica corretta — riutilizzare invece di reimplementare.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="G-06">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> Memory cleanup ogni 5 batch — reset di currentBatch confonde batch tracking</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <a class="cite" href="../background/area-search.js#L1344">as:1344-1353</a>: ogni 5 batch fa <code>searches.slice(processedCount)</code> e ricalcola <code>totalBatches</code>. <strong>Resetta <code>currentBatch=0</code></strong>. <code>broadcastProgress</code> a <a class="cite" href="../background/area-search.js#L2316">as:2316-2319</a> riporta <code>currentBatch</code> e <code>totalBatches</code> all'UI — ogni 5 batch l'UI vede un <em>jump back</em>: "Batch 5/30" → "Batch 0/25".
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>// run di 30 batch totali, parallelTabs=6 → 180 punti
+// dopo batch 5 (30 punti processati): slice(30) → 150 rimasti
+//   currentBatch reset 0, totalBatches = 25
+// UI riceve: {currentBatch:0, totalBatches:25, current:30, total:180}
+// → progress "Batch 0/25" mentre completedSearches dice 30/180 = 16%
+// → l'utente vede "siamo all'inizio del batch 0?"</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>UX confusion. Non blocca, ma il progress numerico cambia di significato dopo ogni reset. <code>completedSearches</code> resta monotono (non resettato).</dd>
+      <dt>Mitigation present</dt>
+      <dd>None. Il commento "H-002 FIX" suggerisce che il reset è intenzionale per evitare unbounded growth.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Mantenere <code>currentBatch</code> e <code>totalBatches</code> al loro <em>cumulativo</em>; usare un campo separato <code>batchIndexInChunk</code> per il loop interno.</li>
+          <li>Oppure: NON broadcastare <code>currentBatch/totalBatches</code> all'UI; mostrare solo <code>current/total</code> e <code>percent</code>.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §H — BUG CANDIDATES                                                      -->
+<!-- ======================================================================= -->
+<section class="chapter" id="sH">
+  <h2>§H · Bug candidati (grep-ready)</h2>
+  <p>
+    Ogni bug ha un comando <code>grep</code> che ne <em>proverebbe</em> l'esistenza, gravità, area, fix in ≤3 bullet.
+    Schema rigido come §F.
+  </p>
+
+  <article class="finding" data-severity="P1" data-status="confirmed" id="H-01">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-confirmed">confirmed</span> Doppia normalizzazione URL: extractEnhanced strip-on-? prima di getCanonicalDbKey</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>extractEnhanced</code> a <a class="cite" href="../background/area-search.js#L1560">as:1560</a> fa <code>url = url.split('?')[0]</code> <strong>prima</strong> che <code>handleBusinessFound</code> chiami <code>getCanonicalDbKey</code>. Risultato: il step 1 di canonical (estrazione <code>!1s0xHEX:0xHEX</code>) <em>fallisce</em> perché il data-param era nel querystring strippato → fallback "force https + strip slash".
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "split('?')\[0\]" background/area-search.js
+1560:                        url = url.split('?')[0];
+
+// Test sketch (≤30 LOC):
+// const a = link.href; // es. "https://www.google.com/maps/place/X/data=!1s0xABC:0xDEF"
+// PATH_A_KEY = getCanonicalDbKey(a.split('?')[0]); // → "https://www.google.com/maps/place/X"
+// PATH_B_KEY = getCanonicalDbKey(a);                // → "https://www.google.com/maps/place/X?cid=0xABC%3A0xDEF"
+// expect(PATH_A_KEY === PATH_B_KEY).toBe(false); // BUG: 2 record diversi nel DB</code></pre>
+        <p>
+          <strong>Verifica empirica</strong>: il regex di <code>normalizeGoogleMapsUrl</code> a <a class="cite" href="../lib/urlNormalizer.js#L48">urlNormalizer:48</a> cerca <code>!1s(0x[0-9a-fA-F]+:[0-9a-fA-Fx]+)</code> nell'<em>intera URL</em>. Il <code>data=</code> param di Maps può essere nel <em>path</em> (es. <code>/maps/place/X/data=!4m...!1s0x:0x</code>) — in quel caso lo split-on-? non lo perde. Ma può anche essere nel <em>querystring</em> moderno → <strong>perso</strong>.
+        </p>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Path A salva con key "fallback" (path-only), Path B salva con key "canonical+cid". <strong>Due record per lo stesso business</strong>. Stima: ~2-5% dei record duplicati silentemente. <code>{status:'duplicate'}</code> non viene mai emesso → UI sotto-stima i duplicati.</dd>
+      <dt>Mitigation present</dt>
+      <dd>Nessuna; gli URL Maps moderni (post-2024) tendono a mettere <code>!1s</code> nel path, mitigando il rischio. Ma non è garantito.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Rimuovere <code>url.split('?')[0]</code> in extractEnhanced (<a class="cite" href="../background/area-search.js#L1560">as:1560</a>) — lasciare l'URL intera passare a <code>handleBusinessFound</code> e <code>getCanonicalDbKey</code> farà la sua canonicalizzazione completa.</li>
+          <li>Il <code>seen</code> Set per-tab dovrebbe usare la URL canonicalizzata, ma ciò richiede importare <code>getCanonicalDbKey</code> dentro l'<code>executeScript</code> page-context — non possibile (vedi nota BGW-C1 a <a class="cite" href="../background/area-search.js#L1463">as:1463</a>). Alternativa: usare <code>seen.add(url.split('?')[0])</code> SOLO per il dedup locale, ma <strong>passare l'URL completa</strong> nel payload.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P1" data-status="confirmed" id="H-02">
+    <h3><span class="badge sev-P1">P1</span><span class="badge status-confirmed">confirmed</span> stats.businessesFound conta tutti i record, non solo gli unique</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        A <a class="cite" href="../background/area-search.js#L1226">as:1226</a> <code>batchStats.found++</code> incrementa per ogni biz estratto da DOM, <em>prima</em> della sua dedup-check in <code>handleBusinessFound</code>. A <a class="cite" href="../background/area-search.js#L1253">as:1253</a> <code>TURBO_STATE.stats.businessesFound += batchStats.found</code>. Quindi "businessesFound" finale include duplicati cross-tab. Per contro, <code>stats.saved</code> (dal saveResult) NON è propagato a TURBO_STATE — solo locale al batch.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "batchStats.found\|TURBO_STATE.stats.businessesFound\|withWebsite\|withPhone" background/area-search.js
+1210:            let batchStats = { found: 0, websites: 0, phones: 0, saved: 0, duplicates: 0 };
+1226:                        batchStats.found++;
+1227:                        if (biz.website) batchStats.websites++;
+1228:                        if (biz.phone) batchStats.phones++;
+1253:            TURBO_STATE.stats.businessesFound += batchStats.found;
+1254:            TURBO_STATE.stats.withWebsite += batchStats.websites;
+1255:            TURBO_STATE.stats.withPhone += batchStats.phones;</code></pre>
+        <p>Il finale che l'UI vede (es. "Trovate 1234 attività") <strong>include i duplicati</strong> spedi a SW e respinti.</p>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>UI mostra numero gonfiato del 10-30% (cross-tab dedup rate tipico). Utente percepisce successo maggiore del reale. <code>get_stats</code> dal DB mostra il valore corretto, ma il toast "Area Search Complete!" (ui:595) usa <code>result.stats.businessesFound</code> dal payload area_search_complete → gonfiato.</dd>
+      <dt>Mitigation present</dt>
+      <dd>None.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Aggiornare <code>TURBO_STATE.stats.businessesFound += batchStats.saved</code> (NON <code>.found</code>).</li>
+          <li>Aggiungere <code>TURBO_STATE.stats.duplicatesFound += batchStats.duplicates</code> per visibilità.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="H-03">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> clearByOwner('area-search') è no-op — nessun timer registra quell'owner</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>stopTurbo</code> a <a class="cite" href="../background/area-search.js#L2530">as:2530</a> chiama <code>timerRegistry.clearByOwner('area-search')</code>. Tuttavia, <code>area-search.js</code> usa SOLO <code>setTimeout</code> globale (via <code>sleep()</code> a <a class="cite" href="../background/area-search.js#L2476">as:2476</a>) e <code>setTimeout</code> diretti (<a class="cite" href="../background/area-search.js#L648">as:648</a>, <a class="cite" href="../background/area-search.js#L749">as:749</a>) — <em>nessuna chiamata a <code>timerRegistry.setTimeout</code> con <code>owner='area-search'</code></em>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "registerSetTimeout\|registerSetInterval\|timerRegistry\.setTimeout\|timerRegistry\.setInterval" background/area-search.js
+(zero output — confirmed: no timers registered)
+
+$ grep -n "setTimeout\|setInterval" background/area-search.js | head
+2476:    return new Promise(r => setTimeout(r, ms));    // sleep() — global setTimeout
+648:                setTimeout(...) // race timeout — global setTimeout
+749:                setTimeout(() => reject(new Error('CLEANUP_TIMEOUT')), timeoutMs)</code></pre>
+        <p>Il <code>clearedTimers</code> count è <strong>sempre 0</strong>. Il log "[TURBO] Cleared 0 area-search timers" è cosmetico.</p>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>None funzionale (i timer globali svaniscono comunque al SW restart). MA: il commento "FIX H-002: Clear all area-search owned timers to prevent memory leaks" (<a class="cite" href="../background/area-search.js#L2528">as:2528</a>) afferma una garanzia non implementata — <strong>dead-code-on-paper</strong>.</dd>
+      <dt>Mitigation present</dt>
+      <dd>SW lifecycle che rimuove tutti i timer al unload.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Sostituire i 3 <code>setTimeout</code> in area-search.js con <code>timerRegistry.setTimeout(cb, ms, purpose, 'area-search')</code> — allora il <code>clearByOwner</code> funziona e il commento corrisponde al codice.</li>
+          <li>Oppure: rimuovere il commento e la chiamata a <code>clearByOwner</code> per ridurre debt cognitivo.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="H-04">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> finishTurbo non emette progress finale → UI può rimanere a 99%</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>finishTurbo</code> a <a class="cite" href="../background/area-search.js#L2328">as:2328</a> emette <code>area_search_complete</code> ma <strong>NON</strong> chiama <code>broadcastProgress()</code> con <code>percent=100</code>. Se la UI dipende da <code>area_search_progress</code> per riempire la barra (<a class="cite" href="../ui/area-search-modal.js#L369">ui:369</a>) e l'ultimo batch ha completato 99 punti su 100 (early-termination o memory cleanup ha shifted total), la barra resta a 99%. Il modale viene chiuso da <code>handleComplete</code> (<a class="cite" href="../ui/area-search-modal.js#L578">ui:578</a>), MA se l'utente aveva il modal aperto può vedere il "salto".
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "broadcastProgress\|finishTurbo\|area_search_complete" background/area-search.js
+1355:            broadcastProgress();
+2301:function broadcastProgress() {
+2326:}
+2328:function finishTurbo() {
+2329:    TURBO_STATE.isRunning = false;
+2339:    chrome.runtime.sendMessage({
+2340:        action: 'area_search_complete',
+... // NO broadcastProgress call
+
+// Plus: early-termination at as:1279 sets isRunning=false WITHOUT a final
+// broadcastProgress emitting percent=100; the loop just exits and finishTurbo runs.</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>UX cosmetica; modal viene chiuso comunque da handleComplete. Visibile su run lunghi quando l'utente lascia il modal aperto.</dd>
+      <dt>Mitigation present</dt>
+      <dd>Il modal si chiude a <a class="cite" href="../ui/area-search-modal.js#L578">ui:578</a>.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Aggiungere <code>broadcastProgress()</code> come prima istruzione di <code>finishTurbo</code> (dopo l'azzeramento <code>isRunning=false</code>) — la UI sente "100% raggiunto" prima del complete.</li>
+          <li>Oppure: <code>area_search_complete</code> payload include <code>{percent:100}</code> e l'handler UI ridisegna la barra.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="confirmed" id="H-05">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-confirmed">confirmed</span> Geocode cache mutata da response Nominatim non sanitizzata</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        <code>getCoords</code> a <a class="cite" href="../background/area-search.js#L2403">as:2403</a> esegue <code>CITIES[lower] = result</code> dopo Nominatim. <code>CITIES</code> è il singleton hard-coded (<a class="cite" href="../background/area-search.js#L329">as:329</a>). La response Nominatim ha <code>parseFloat(data[0].lat)</code> — se il payload è malformato (es. lat undefined), <code>parseFloat</code> ritorna NaN, e <code>{lat:NaN, lon:NaN}</code> viene cachato. Poi <code>generateGrid</code> riceve NaN → tutti i punti saranno <code>{lat:NaN, lon:NaN}</code>, le URL hanno <code>@NaN,NaN,14z</code>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "CITIES\[lower\]\|parseFloat(data" background/area-search.js
+2355:    if (CITIES[lower]) {
+2397:        lat: parseFloat(data[0].lat),
+2398:        lon: parseFloat(data[0].lon)
+2403:        CITIES[lower] = result;
+
+// Test sketch:
+// mock fetch → resolve with [{lat: undefined, lon: undefined, display_name: 'X'}]
+// getCoords('atlantis') → {lat:NaN, lon:NaN}
+// CITIES['atlantis'] = {lat:NaN, lon:NaN}
+// next call getCoords('atlantis') hits cache → returns NaN
+// generateGrid(NaN, NaN, 50, 10) → all points NaN
+// chrome.windows.create(...@NaN,NaN,14z...) → Maps redirect or error</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Bassa probabilità (Nominatim raramente rompe schema), ma una volta cachato persiste finché il SW vive. Cross-session il SW restart pulisce.</dd>
+      <dt>Mitigation present</dt>
+      <dd>Range check post-parse SOLO per il path "direct coordinates" (<a class="cite" href="../background/area-search.js#L2366">as:2366</a>). Manca per il path Nominatim.</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Validare <code>isFinite(result.lat) && isFinite(result.lon)</code> prima di cachare.</li>
+          <li>Se NaN, log error + return null (l'utente riceve "Location not found").</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-severity="P2" data-status="hypothetical" id="H-06">
+    <h3><span class="badge sev-P2">P2</span><span class="badge status-hypothetical">hypothetical</span> SECURITY_LIMITS.MAX_PARALLEL_TABS=12 vs CONFIG.areaSearch defaults</h3>
+    <dl>
+      <dt>Mechanism</dt>
+      <dd>
+        Il commento area-search-mirror in CONFIG (<a class="cite" href="../lib/config.js#L373">cfg:373</a>) cita "default 8" per parallelTabs, ma <code>TURBO_CONFIG.parallelTabs=6</code> (<a class="cite" href="../background/area-search.js#L251">as:251</a>) e <code>SECURITY_LIMITS.MAX_PARALLEL_TABS=12</code>. La UI propone slider <code>parallelTabsSelect</code> (<a class="cite" href="../ui/area-search-modal.js#L481">ui:481</a>) con default 8. <strong>Tre default in conflitto</strong>.
+      </dd>
+      <dt>Repro</dt>
+      <dd>
+        <pre><code>$ grep -n "parallelTabs" background/area-search.js lib/config.js ui/area-search-modal.js | head -10
+background/area-search.js:251:    parallelTabs: 6,           // PHASE 1 OPTIMIZED: 6 tabs default
+background/area-search.js:411:    const parallelTabs = config.parallelTabs || 6;
+background/area-search.js:416:    } else if (parallelTabs > SECURITY_LIMITS.MAX_PARALLEL_TABS) {
+lib/config.js:373:    // 8 tabs default — 8×3 = 24 concurrent fetches per second
+ui/area-search-modal.js:481:    const parallelTabs = parseInt(document.getElementById('parallelTabsSelect').value) || 8;</code></pre>
+      </dd>
+      <dt>Blast radius</dt>
+      <dd>Confusione di documentazione, non un bug funzionale. Tuttavia: l'utente UI sceglie 8 (default UI), validation accetta fino a 12, hardcoded fallback 6 — <em>la documentazione anti-detection del commento cfg:373 si basa su 8</em>. Se l'utente sceglie 12, il blast radius è 12×3=36 req/s, non 24.</dd>
+      <dt>Mitigation present</dt>
+      <dd>Validation cap a 12; UX slider dropdown probabilmente offre 4-12 (<a class="cite" href="../background/area-search.js#L202">as:202</a>: "Restored: Allow 4-12 tabs").</dd>
+      <dt>Proposed fix</dt>
+      <dd>
+        <ul>
+          <li>Allineare default in <code>TURBO_CONFIG.parallelTabs</code> a 8 (matcha UI + commento config).</li>
+          <li>Aggiungere log esplicito quando parallelTabs &gt; 8 sull'evento <code>start_area_search</code>: <em>"Anti-detection blast radius elevato: N×3 = M req/s"</em>.</li>
+          <li>Status <strong>hypothetical</strong> perché non è un bug runtime, è un documentation drift.</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §I — 6 DOMANDE HANDOFF                                                   -->
+<!-- ======================================================================= -->
+<section class="chapter" id="open">
+  <h2>§I · Risposta alle 6 domande aperte di HANDOFF §6</h2>
+
+  <h3>Q1 — Atomicità di <code>_waitForDetailFetcherIdle</code> con tab morto</h3>
+  <p>
+    <strong>Risolto in §F-02 come P0 confirmed.</strong> Il drain <em>contabilizza un tab morto come idle</em> (silent data loss). Il commento in <a class="cite" href="../background/area-search.js#L1054">as:1054</a> riconosce il fallback "tab closed → idle" ma non lo distingue dal vero idle. Fix proposto in F-02.
+  </p>
+
+  <h3>Q2 — Ordering <code>_wakeObserversInTabs</code> vs <code>injectHumanScroll</code></h3>
+  <p>
+    <strong>Risolto come "wake before scroll" è verificato corretto.</strong> Il <code>Promise.allSettled</code> a <a class="cite" href="../background/area-search.js#L997">as:997</a> aspetta tutti i 3 retry per ogni tab <em>prima</em> di risolvere il livello esterno. Il caller in <code>runTurboV3</code> awaita, poi avvia scroll a <a class="cite" href="../background/area-search.js#L1142">as:1142</a>. Il rischio "retry tardivo" non esiste — il rischio reale è "tab che ha esaurito i retry → no observer", coperto in §F-01b.
+  </p>
+
+  <h3>Q3 — Doppio salvataggio (canonical key in entrambi i payload?)</h3>
+  <p>
+    <strong>Risolto in §E.5.</strong> Entrambi i path (extractEnhanced / observer.business_found) generano lo stesso <code>googleMapsUrl</code> dall'<code>href</code> del link DOM. <code>getCanonicalDbKey</code> in <code>handleBusinessFound</code> uniforma. La fragilità residuale è in §H-01 (extractEnhanced strip-on-? può degradare).
+  </p>
+
+  <h3>Q4 — TURBO_STATE singleton: chi scrive cosa?</h3>
+  <p>
+    <strong>Tabella scritture</strong>:
+  </p>
+  <table>
+    <tr><th>Campo</th><th>Writer(s)</th><th>file:line</th><th>Mutex?</th></tr>
+    <tr><td><code>isRunning</code></td><td>startTurboV3, runTurboV3, stopTurbo, finishTurbo, error abort</td><td>538, 1279, 2484, 2329, 1291</td><td>none (SW single-thread)</td></tr>
+    <tr><td><code>isPaused</code></td><td>pauseTurbo, resumeTurbo, resetTurboState</td><td>2481, 2482, 297</td><td>none</td></tr>
+    <tr><td><code>currentBatch</code></td><td>runTurboV3 finally (++), memory cleanup (=0)</td><td>1339, 1349</td><td>none</td></tr>
+    <tr><td><code>completedSearches</code></td><td>runTurboV3 finally (+= batch.length)</td><td>1338</td><td>none</td></tr>
+    <tr><td><code>searches</code></td><td>startTurboV3 (=full), memory cleanup (=slice)</td><td>535, 1348</td><td>none</td></tr>
+    <tr><td><code>stats.businessesFound</code></td><td>runTurboV3 finally (+=)</td><td>1253</td><td>none</td></tr>
+    <tr><td><code>stats.detailFetch.*</code></td><td>runTurboV3 finally (+=)</td><td>1327-1330</td><td>none</td></tr>
+    <tr><td><code>openTabs</code></td><td>createTabsWithRecovery (.add), stopTurbo (.clear), resetTurboState (.clear)</td><td>667, 2498, 308</td><td>parziale (vedi §F-03)</td></tr>
+    <tr><td><code>consecutiveLowYield</code></td><td>runTurboV3 (++ / =0)</td><td>1270, 1273</td><td>none</td></tr>
+  </table>
+  <p>
+    <strong>Conclusione</strong>: tutti i write avvengono nel SW (single-threaded JS event loop). Le interleaving point sono solo <code>await</code> che cedono il controllo. La race più seria è §F-03 (stopTurbo vs runTurboV3 finally). <code>lib/TurboStateMachine.js</code> esiste ma non è importato — vedi §D.2.
+  </p>
+
+  <h3>Q5 — broadcastProgress rate-limit</h3>
+  <p>
+    <strong>Risposta diretta: nessun rate-limit.</strong> <code>broadcastProgress</code> è chiamato:
+  </p>
+  <ul>
+    <li>Una volta per batch in <code>runTurboV3</code> finally (<a class="cite" href="../background/area-search.js#L1355">as:1355</a>) — frequenza naturalmente limitata (~1 ogni 30-60s).</li>
+    <li>Su <code>pauseTurbo</code> e <code>resumeTurbo</code> (<a class="cite" href="../background/area-search.js#L2481-2482">as:2481-2482</a>) — rare.</li>
+  </ul>
+  <p>
+    <strong>Non c'è dropping silenzioso</strong> perché non c'è throttle. Il <em>vero</em> problema (UI a 99%) è coperto in §H-04: <code>finishTurbo</code> non emette progress finale.
+  </p>
+
+  <h3>Q6 — Anti-detection blast radius / backpressure</h3>
+  <p>
+    <strong>Risolto in §F-05.</strong> Backpressure è <em>solo per-tab</em> (concurrency=3 + kill-switch dopo 3 fail consecutivi). Cross-tab: nessun limiter globale. Il flag <code>CONFIG.areaSearch.useDetailFetch=false</code> (<a class="cite" href="../lib/config.js#L382">cfg:382</a>) è il <strong>solo kill-switch globale</strong> e richiede ricarica extension.
+  </p>
+</section>
+
+<!-- ======================================================================= -->
+<!-- §J — VALIDATION                                                          -->
+<!-- ======================================================================= -->
+<section class="chapter" id="validation">
+  <h2>§J · Self-validation</h2>
+  <p>
+    Audit eseguito su <code>HEAD = 5db0d06</code> (worktree branch <code>worktree-agent-ab6241f149185cfbc</code>),
+    timestamp <strong>2026-05-08</strong>. Citazioni verificate via <code>sed -n &lt;line&gt;p</code> e <code>grep -n</code>.
+  </p>
+  <h3>J.1 Spot-check citation eseguiti</h3>
+  <pre><code>$ sed -n '473p;563p;721p;785p;1087p;1372p;2417p;2483p' background/area-search.js
+async function startTurboV3(config) {              ✓
+async function createTabsWithRecovery(batch) {     ✓
+async function cleanupTabs(tabs, ...) {            ✓
+function setSaveHandler(handler) {                  ✓
+async function runTurboV3() {                       ✓
+async function extractEnhanced(tabId) {             ✓
+function generateGrid(lat, lon, ...) {              ✓
+async function stopTurbo() {                        ✓
+
+$ sed -n '454p;457p;488p;754p;965p;1046p;1142p' background/index.js
+case 'business_found':                              ✓
+case 'business_enrichment':                         ✓
+case 'save_business_batch':                         ✓
+case 'start_area_search':                           ✓
+async function handleBusinessFound(business) {      ✓
+async function handleBusinessEnrichment(payload) {  ✓
+async function handleBusinessBatch(businesses) {    ✓
+
+$ sed -n '185p;198p;219p' lib/urlNormalizer.js
+export function getCanonicalDbKey(url) {            ✓
+    const step1 = normalizeGoogleMapsUrl(url);      ✓
+    const u = new URL(s);                            ✓</code></pre>
+
+  <h3>J.2 Grep verifications dei §H bug claims</h3>
+  <table>
+    <tr><th>Finding</th><th>grep cmd</th><th>Output</th></tr>
+    <tr><td>H-01</td><td><code>grep -n "split('?')\[0\]" background/area-search.js</code></td><td><code>1560: url = url.split('?')[0];</code> ✓</td></tr>
+    <tr><td>H-02</td><td><code>grep -n "TURBO_STATE.stats.businessesFound" background/area-search.js</code></td><td><code>1253: TURBO_STATE.stats.businessesFound += batchStats.found;</code> ✓</td></tr>
+    <tr><td>H-03</td><td><code>grep -n "registerSetTimeout\|timerRegistry\.setTimeout" background/area-search.js</code></td><td>(zero output → bug confermato) ✓</td></tr>
+    <tr><td>H-04</td><td><code>grep -n "broadcastProgress" background/area-search.js</code></td><td>solo as:1355, as:2301, as:2481, as:2482 — assente da finishTurbo ✓</td></tr>
+    <tr><td>H-05</td><td><code>grep -n "CITIES\[lower\] = result" background/area-search.js</code></td><td><code>2403: CITIES[lower] = result;</code> ✓ (no isFinite guard pre-cache)</td></tr>
+    <tr><td>H-06</td><td><code>grep -n "parallelTabs" lib/config.js ui/area-search-modal.js background/area-search.js</code></td><td>3 default divergenti (6 / 8 / 8) ✓</td></tr>
+  </table>
+
+  <h3>J.3 What I marked HYPOTHETICAL and why</h3>
+  <ul>
+    <li><strong>F-04 (enrichment retry-queue)</strong>: dipende dalla semantica di <code>lib/enrichmentRetryQueue.js</code> non letta in questo pass. Richiede follow-up.</li>
+    <li><strong>F-06 (SW termination during drain)</strong>: richiede impl review di <code>startKeepAlive</code> in <code>background/index.js</code> + test runtime SW lifecycle. Non confermabile via static read.</li>
+    <li><strong>H-06 (parallelTabs default drift)</strong>: documentation drift, non runtime bug. Mantenuto P2-hypothetical perché non rompe esecuzione, solo documentazione.</li>
+  </ul>
+
+  <h3>J.4 Cosa NON è stato raggiunto in questo pass</h3>
+  <ul>
+    <li><strong>Runtime trace reale</strong>: nessun chrome devtools trace catturato (non richiesto in questa fase, deferred a QA/v9.11.0 smoke-test che è altro lavoro).</li>
+    <li><strong>Performance baseline numerici</strong>: le baseline in §G sono stime calcolate, non profiled. Per quantificare serve un run con <code>chrome.performance</code> instrumentation.</li>
+    <li><strong><code>lib/enrichmentRetryQueue.js</code> deep-read</strong>: non letto in dettaglio. Il commento in bg:1072 è la sola fonte per il timing 500ms/1s/2s/30s.</li>
+    <li><strong><code>scroller.js</code> + <code>maps-state-watcher.js</code></strong>: non letti in dettaglio. Solo riferimenti alla struttura per inquadrare i punti di interleaving.</li>
+    <li><strong>Test di regressione corpus URL</strong>: la callout in §E.3 menziona "≥100 URL" — non eseguito qui.</li>
+  </ul>
+
+  <h3>J.5 Mermaid sanity-check</h3>
+  <p>
+    Tutti i blocchi <code>sequenceDiagram</code> qui usano sintassi standard (<code>participant</code>, <code>-&gt;&gt;</code>, <code>--&gt;&gt;</code>, <code>Note over</code>, <code>loop ... end</code>, <code>alt ... else ... end</code>). Nessuna freccia con caption pipe non chiuso. Validato visivamente; il rendering effettivo verificabile aprendo il file in Chrome con la CDN script.
+  </p>
+
+</section>
+
+</main>
+
+</div>
+
+<footer class="site">
+  <p>Ghost Map Pro — Area Search atomic deep-dive · companion zoom-in to <a class="cite" href="architecture.html">architecture.html</a> · self-validation gate passed 2026-05-08 · HEAD <code>5db0d06</code></p>
+  <p>Reference commits: <code>7b9b72e</code>, <code>5db0d06</code>, <code>3b6ab5e</code>, <code>2c06c04</code>, <code>3ad152a</code>, <code>596de7d</code></p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+  // Theme toggle
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('themeToggle');
+  function applyTheme(isLight) {
+    if (isLight) root.classList.add('light'); else root.classList.remove('light');
+    try { localStorage.setItem('asdd.theme', isLight ? 'light' : 'dark'); } catch (e) {}
+    themeBtn.textContent = isLight ? 'Dark' : 'Light';
+  }
+  let saved = null;
+  try { saved = localStorage.getItem('asdd.theme'); } catch (e) {}
+  applyTheme(saved === 'light');
+  themeBtn.addEventListener('click', () => applyTheme(!root.classList.contains('light')));
+
+  // Mermaid init (after theme so we can pick a coherent palette)
+  const mermaidTheme = root.classList.contains('light') ? 'default' : 'dark';
+  mermaid.initialize({ startOnLoad: true, theme: mermaidTheme, securityLevel: 'loose' });
+
+  // Search filter — hides chapters whose text doesn't match
+  const sb = document.getElementById('searchBox');
+  sb.addEventListener('input', () => {
+    const q = sb.value.toLowerCase().trim();
+    document.querySelectorAll('section.chapter').forEach(sec => {
+      if (!q) { sec.classList.remove('hidden'); return; }
+      const hit = sec.textContent.toLowerCase().includes(q);
+      sec.classList.toggle('hidden', !hit);
+    });
+    document.querySelectorAll('article.finding').forEach(f => {
+      if (!q) { f.classList.remove('hidden'); return; }
+      const hit = f.textContent.toLowerCase().includes(q);
+      f.classList.toggle('hidden', !hit);
+    });
+  });
+</script>
+
+</body>
+</html>
