@@ -870,6 +870,83 @@ Methodology lesson:
 (Nessun altro entry oltre A.4, A.1, A.1-extended; gli entries dei round
 precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
+### 2026-05-09 — A.1-closure — synthetic branch coverage + BUG fix
+
+Branch: `mcp-bounty/A1-detail-fields-multishape` (continuation)
+Verdict: **BUG (1 trovato e fixato)** + 100% branch coverage closed.
+
+Findings:
+  - **BUG-DF-LastUpdated-IT-Singular-Numeric** (P3, regex unit-class
+    plural-only): `lib/SelectorEngine.js:689` regex italiano per
+    `lastUpdatedByOwner` Branch A usava unit class plural-only:
+    `(?:minuti?|ore?|giorni?|settimane?|mesi?|anni?)`.
+    - `minuti?` → matcha "minut" o "minuti", NON "minuto"
+    - `ore?` → matcha "or" o "ore", NON "ora"
+    - `giorni?` → matcha "giorn" o "giorni", NON "giorno"
+    - `settimane?` → matcha "settiman" o "settimane", NON "settimana"
+    - `mesi?` → matcha "mes" o "mesi", NON "mese"
+    - `anni?` → matcha "ann" o "anni", NON "anno"
+
+    Italiano usa **singolare** quando count=1 ("1 giorno", "1 ora",
+    "1 mese", "1 anno", "1 settimana", "1 minuto"). Maps emette
+    sia numeric form ("1 giorno fa") sia textual form ("un giorno fa").
+    Branch B gestisce SOLO la textual ("un[ao]?\s+giorno"), NON la
+    numeric. Quindi "1 giorno fa" cadeva in entrambi i branch e
+    `lastUpdatedByOwner` ritornava null silenziosamente.
+
+    English equivalente (`minutes?`, `days?`) non ha bug perché plurale
+    en è solo +s — il `s?` copre singular+plural ("1 minute"
+    | "5 minutes"). Italian è asymmetric → bug Italian-specific.
+
+    Fix: char class minimum-change su Branch A:
+    `(?:minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ie]|ann[oi])`.
+    Copre singular + plural endings simultaneously. 22-char regex diff,
+    +12 lines explanatory comment with test reference.
+
+    Effetto: per place reali con "Aggiornato da questa attività 1 X fa"
+    (Italian-locale Maps), parser ora estrae correttamente la time
+    phrase invece di restituire null. Severity P3 perché:
+    (a) impatta solo place con count=1 di una specific time unit
+    (~1/N rate), (b) il fallback (`lastUpdatedByOwner=null`) era
+    silente, non crash, (c) downstream consumer non fa hard-decision
+    su questo campo (è metadata informativo).
+
+  - **BUG-EX-EnglishHourSingular-Edge** (P4, NOT fixed): per
+    parallelism notato che il regex EN Branch A usa `hours?` che
+    matcha "hour" o "hours" — copre singular numeric "1 hour ago".
+    OK funziona. Defer come "low-yield audit di parallel English regex"
+    non necessario.
+
+Test runner aggiunto: `tests/run-claim-lastupdated-branches-node.mjs`
+(+44 asserzioni) con pattern dual-helper `extractLastUpdated` (post-fix)
++ `extractLastUpdated_PRE_FIX` (per regression-proof della bug-class).
+Coverage:
+  • claimStatus (12 cases): unclaimed branch (4 IT/EN variants, case-insensitive),
+    claimed branch (4 IT/EN, no-accent fallback), precedence rule
+    (both signals → unclaimed), unknown branch (4 negative + ambiguous
+    Tabaccheria case)
+  • lastUpdatedByOwner (32 cases): plural numeric (5 IT units), singular
+    numeric (6 IT × dual PRE/POST = 12), textual (4 "un/una"), no-accent
+    fallback, English (3 variants), multi-aria precedence, 5 edge cases
+    (empty, no-phrase, no-time, "secondi" not in unit list, malformed)
+
+No-regression: 170 baseline + 44 nuovi = **214 verdi** (h02:7 + f02:15
++ f01b:24 + f03:18 + detail-fields:80 + list-card:26 + claim-lastupdated:44).
+
+Manifest bump: 9.12.2 → 9.12.4 (skipped 9.12.3 per non collidere con
+A.4 branch che usa quella version; merge order resolution previsto al
+PR merge time).
+
+Branch coverage A.1 ORA 100%:
+  - description: prose (Sorbillo) + chip-row-only (Eataly) + null (Tabaccheria) ✅
+  - claimStatus: unknown × 3 live + unclaimed (synth × 4) + claimed (synth × 4) ✅
+  - lastUpdatedByOwner: null × 3 live + extracted (synth × 32 incl. 12 BUG cases) ✅
+  - reviewThemes: 10 (Sorbillo) + 10 (Eataly) + 2 (Tabaccheria) ✅
+  - reviewDistribution: full 5 (Sorbillo + Eataly) + sparse {1:3,5:15} (Tabaccheria
+    + hist-leak defense via dist[s]===0) ✅
+  - phone: aria-fallback (Sorbillo + Eataly) + similar (Tabaccheria) ✅
+  - placeId: hex pattern × 3 ✅
+
 ---
 
 ## 12. Storia & lessons learned (carry-over from previous handoff)
