@@ -1,0 +1,103 @@
+{
+  "_meta": {
+    "source": "google.com/maps/search/ristoranti+Milano",
+    "captured_at": "2026-05-08",
+    "captured_via": "chrome-devtools-mcp evaluate_script + DOM querySelector",
+    "scrubbed": [
+      "URL place pid suffixes (>=20 char base64) → <scrubbed-pid>/<scrubbed-token>"
+    ],
+    "purpose": "Ground-truth fixture for the DOM-based extractEnhanced parser at background/area-search.js:1516. Each card carries: title, w4efsdRows (the .W4Efsd DOM rows Maps uses for category/address/hours), the human-readable address (parsed from W4Efsd structurally for ground truth), the address that the PRE-FIX extractEnhanced regex would have produced (often wrong due to title-trap), and the inner text snippet for replay. Tests assert that the POST-FIX parser matches humanReadableAddress for every card."
+  },
+
+  "_bug_classes_observed": {
+    "BUG-EE-1_title_trap": "Case-insensitive /i flag + greedy [^·\\n]+ regex matches the card title when the title contains 'Via X' (e.g. 'Via Pasteria - Daniele Crespi' is the restaurant NAME, not the address). The pre-fix parser captures the title as address.",
+    "BUG-EE-2_prefix_missing": "Prefix list is missing 'Piazzetta' (and the same regional gaps as MCP-A: Vico, Calata, Discesa, Traversa, Galleria, Riva). Card 'Etereo' has address '2 Piazzetta Maurilio Bossi' — pre-fix returns null.",
+    "BUG-EE-3_civico_lost_minor": "When the format is '<civico> Via <street>' (e.g. 'Hotel · 6 Via Vincenzo Forcella'), the regex anchors on 'Via' and loses the leading civico. Defer: cosmetic, post-fix anchor-on-W4Efsd-row preserves the full segment."
+  },
+
+  "cards": [
+    {
+      "title": "Magna Pars L' Hotel à Parfum, Small Luxury Hotels of the World",
+      "ariaLabelStart": "Magna Pars L' Hotel à Parfum, Small Luxury Hotels of the World",
+      "w4efsdRows": [
+        "4,5(1155)",
+        "Hotel · 6 Via Vincenzo ForcellaAperto 24 ore su 24",
+        "Hotel · 6 Via Vincenzo Forcella",
+        "Aperto 24 ore su 24"
+      ],
+      "humanReadableAddress": "6 Via Vincenzo Forcella",
+      "preFixAddress": "Via Vincenzo Forcella",
+      "preFixVerdict": "BUG-EE-3 (civico lost) — minor",
+      "innerText": "Sponsorizzato\n\nMagna Pars L' Hotel à Parfum, Small Luxury Hotels of the World\n4,5(1155)\nHotel · 6 Via Vincenzo Forcella\nAperto 24 ore su 24"
+    },
+    {
+      "title": "Etereo",
+      "ariaLabelStart": "Etereo",
+      "w4efsdRows": [
+        "4,1(14)",
+        "Ristorante · 2 Piazzetta Maurilio BossiAperto · Chiude alle ore 00",
+        "Ristorante · 2 Piazzetta Maurilio Bossi",
+        "Aperto · Chiude alle ore 00"
+      ],
+      "humanReadableAddress": "2 Piazzetta Maurilio Bossi",
+      "preFixAddress": null,
+      "preFixVerdict": "BUG-EE-2 (Piazzetta missing from prefix list)",
+      "innerText": "Sponsorizzato\n\nEtereo\n4,1(14)\nRistorante · 2 Piazzetta Maurilio Bossi\nAperto · Chiude alle ore 00\n \nConsumazione sul posto\n·\nAsporto\n·\nConsegna a domicilio"
+    },
+    {
+      "title": "Via Pasteria - Daniele Crespi",
+      "ariaLabelStart": "Via Pasteria - Daniele Crespi",
+      "w4efsdRows": [
+        "4,8(6424) · 10-20 €",
+        "Ristorante ·  · Via Daniele Crespi, 14Aperto · Chiude alle ore 22:30",
+        "Ristorante ·  · Via Daniele Crespi, 14",
+        "Aperto · Chiude alle ore 22:30"
+      ],
+      "humanReadableAddress": "Via Daniele Crespi, 14",
+      "preFixAddress": "Via Pasteria - Daniele Crespi",
+      "preFixVerdict": "BUG-EE-1 (title-trap — title containing 'Via' was matched as address)",
+      "innerText": "Via Pasteria - Daniele Crespi\n4,8(6424) · 10-20 €\nRistorante ·  · Via Daniele Crespi, 14\nAperto · Chiude alle ore 22:30"
+    },
+    {
+      "title": "Gloria Osteria Milano",
+      "ariaLabelStart": "Gloria Osteria Milano",
+      "w4efsdRows": [
+        "4,8(10.527) · 30-80 €",
+        "Italiana ·  · Via Tivoli, 3Chiuso · Apre alle ore 18:30",
+        "Italiana ·  · Via Tivoli, 3",
+        "Chiuso · Apre alle ore 18:30"
+      ],
+      "humanReadableAddress": "Via Tivoli, 3",
+      "preFixAddress": "Via Tivoli, 3",
+      "preFixVerdict": "OK — title is 'Gloria', does not contain 'Via', no trap"
+    },
+    {
+      "title": "L'immagine Bistrot Ristorante",
+      "ariaLabelStart": "L'immagine Bistrot Ristorante",
+      "w4efsdRows": [
+        "4,8(3050) · 30-50 €",
+        "Ristorante ·  · Via Varesina, 61Atmosfera rétro e piatti tradizionaliApre tra poco · 17:30",
+        "Ristorante ·  · Via Varesina, 61",
+        "Atmosfera rétro e piatti tradizionali",
+        "Apre tra poco · 17:30"
+      ],
+      "humanReadableAddress": "Via Varesina, 61",
+      "preFixAddress": "Via Varesina, 61",
+      "preFixVerdict": "OK"
+    },
+    {
+      "title": "Nerino Dieci Trattoria",
+      "ariaLabelStart": "Nerino Dieci Trattoria",
+      "w4efsdRows": [
+        "4,6(2902) · 20-60 €",
+        "Italiana ·  · Via Nerino, 10Trattoria con menù italiano tradizionaleChiuso · Apre alle ore 19:30",
+        "Italiana ·  · Via Nerino, 10",
+        "Trattoria con menù italiano tradizionale",
+        "Chiuso · Apre alle ore 19:30"
+      ],
+      "humanReadableAddress": "Via Nerino, 10",
+      "preFixAddress": "Via Nerino, 10",
+      "preFixVerdict": "OK"
+    }
+  ]
+}
