@@ -505,6 +505,52 @@ array-comma, escape-incompatible) — the class is structural, place-independent
 Live MCP validation on a ≥1000-review place can be added as a follow-up
 sanity check but is not required for the fix to be sound.
 
+#### MCP-A live capture validation (Antica Pizzeria Brandi, Napoli — same day)
+
+Place: Antica Pizzeria Brandi (≥1000 reviews, Napoli centro).
+Body size: 299,981 bytes via APP_INITIALIZATION_STATE (search URL pattern).
+Whitehat session: anonymous (cookies: SOCS, __Secure-STRP only — no auth).
+
+DOM ground-truth: `Salita S. Anna di Palazzo, 1/2, 80132 Napoli NA`.
+
+Parser results:
+  - post-fix: `Salita S. Anna di Palazzo, 1/2` ✅ (matches ground-truth)
+  - pre-fix:  `Salita S. Anna di Palazzo, 1/2` ✅ (also matches — see below)
+  - parsers AGREE on Brandi.
+
+Why both agree: `firstPrefixIdx: -1` — the prefix regex (Via|Viale|Piazza|
+Piazzale|Corso|Largo|Strada|Vicolo|Lungomare) does NOT match anywhere in
+300KB of body, because **`Salita` is not in the prefix list**. Pre-fix
+code falls through to the ZIP-anchor fallback (was layer 3) and matches
+correctly. Post-fix ZIP-anchor is layer 1 and matches correctly. Same
+output for structurally different reasons.
+
+Verdict for the live validation: **POSITIVE** — the post-fix code produces
+the correct address on a real high-density-review place; the fix did not
+regress the case where the prefix regex returned null and the body relied
+on the ZIP fallback (which is now Layer 1).
+
+Caveat: the specific review-text-trap scenario (prefix matches "Via X"
+inside review prose) was NOT exercised on Brandi because the structural
+address itself uses "Salita" (not in prefix list). The fixture-based
+test (Section F2) already proves the trap is closed; live exercise on a
+"Via …"-prefixed place is *additional* confidence, not required.
+
+#### Side observation — prefix list is regional-incomplete
+
+The current prefix regex misses common Italian street types: `Salita`,
+`Vico`, `Calata`, `Discesa`, `Traversa`, `Galleria`, `Riva`. Pre-fix
+code silently dropped these for places without an IT ZIP block. The
+MCP-A fix mitigates this as a **side benefit**: ZIP-anchor wins
+independently of prefix, so any IT place with a postal block is now
+captured correctly regardless of street prefix.
+
+Remaining residual risk (low priority): foreign places (no IT ZIP block)
+with non-standard street prefixes. Telemetry counter
+addressFound/addressMissing is the safety net. Consider extending the
+prefix list as a Wave 2 follow-up if telemetry shows non-trivial
+addressMissing rate on IT-locale captures.
+
 ---
 
 ## 11. Storia & lessons learned
