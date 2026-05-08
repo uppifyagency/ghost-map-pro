@@ -953,6 +953,104 @@ precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 >>>>>>> b8c5057 (docs(bug-hunt): add v9.11 area-search + full-codebase bug-hunt handoffs)
 =======
+### 2026-05-09 — D.1 — Message-router schema + payload safety audit
+
+Branch: `audit/D1-message-router-schema`
+PR: pending (this session)
+Verdict: **CLEAN funzionalità + 1 defensive fix** (P3, payload null-safety)
++ 2 design findings DEFERRED.
+
+Scan eseguito su `background/index.js` (2,181 LOC, 35+ `case` actions
+nel `handleMessage` switch a riga 458-901). Static-grep su `payload.*`
+accessi → 6 hits, di cui 2 unsafe.
+
+Findings:
+  - **D1-Unsafe-Payload-Access** (P3, defensive coding): 2 case
+    statements accedono `payload.<field>` senza null-check sul payload
+    stesso:
+      • `case 'save_business_batch'` :502 → `payload.businesses`
+      • `case 'import_url_batch'` :506 → `payload.urls`
+    Caller con `{ action: 'save_business_batch' }` (no payload) → il
+    destructuring `const { action, payload } = message` lascia
+    `payload === undefined`. Accesso `payload.businesses` throw
+    TypeError, catturato dal outer try/catch (riga 902-910), risultato
+    response generico `"Cannot read properties of undefined (reading
+    'businesses')"`. Caller riceve errore confusing invece di clean
+    "Missing businesses array".
+    Fix: `const payload = message.payload || {};` al top di
+    handleMessage. Single-line, no regression (verified: zero
+    `if (payload)` / `if (!payload)` truthy-checks nel file). I
+    downstream handler (`handleBusinessBatch`:1175,
+    `handleUrlImport`:927, `handleBusinessEnrichment`:1060) hanno già
+    explicit `!arr || !Array.isArray()` validation che ritorna clean
+    error response.
+
+  - **D1-Schema-Inconsistency** (P3, design, DEFERRED): mix di
+    `message.payload.<field>` vs `message.<field>` accessi cross-handler:
+      • `payload`-style: `business_found`, `business_enrichment`,
+        `save_business_batch`, `import_url_batch`, `selector_telemetry`,
+        `start_area_search`, `sync_to_opportuni`
+      • direct-`message`-style: `update_config` (`message.settings`,
+        `message.config.selectors`), `update_settings`
+        (`message.settings`), `delete_business` (`message.url`),
+        `delete_business_batch` (`message.urls`)
+    Caller deve sapere quale shape usare per ogni action. Inconsistency
+    risk se UI/sidepanel passa wrong shape. Mitigation richiede
+    refactor della handler convention — defer a v9.13 architettura
+    review.
+
+  - **D1-Inline-Action-Logic** (LOW, maintainability, DEFERRED): il
+    case `update_settings` (riga 634-687) ha 50+ righe di inline
+    business logic (validation + clamp limits + jobQueue mutation +
+    CONFIG mutation). Pattern già flagged in source comment a
+    riga 437-439 ("BGW-C2 REFACTOR NOTE: handler map pattern would
+    improve maintainability ... Deferred to future version to
+    minimize risk during current release stabilization"). Confirmed,
+    non un bug per sé.
+
+Fix applicato: `const payload = message.payload || {};` al top di
+`handleMessage` (background/index.js:447-456 + commento 12 righe).
+22-char diff funzionale + commento che spiega rationale +
+no-regression.
+
+Test runner aggiunto: `tests/run-message-router-payload-safety-node.mjs`
+(+16 asserzioni) con pattern dual-helper `dispatch_PRE_FIX` +
+`dispatch_POST_FIX`. Coverage:
+  • `save_business_batch` 5 payload variants (missing/null/missing-field/
+    wrong-type/happy-path) × dual = 10 cases
+  • `import_url_batch` 2 variants (missing payload + happy path) × dual
+    = 4 cases
+  • Meaningfulness sanity (PRE-FIX returns error, POST-FIX returns
+    clean) × 2 = 2 cases
+
+No-regression: 170 baseline + 16 nuovi = **186 verdi** (h02:7 + f02:15
++ f01b:24 + f03:18 + detail-fields:80 + list-card:26 + d1-payload:16).
+
+Manifest bump: 9.12.2 → 9.12.5 (skipped 9.12.3 e 9.12.4 — quelli sono
+le branch versions di A.4 e A.1; ogni branch usa una version distinta
+per evitare merge collisions).
+
+Methodology lessons:
+  - **Static-grep prima del fix**: `grep -n "payload\." background/index.js`
+    ha mappato 6 accessi totali; identificato 2 unsafe + 4 safe.
+    Confronto cross-handler ha rivelato il design inconsistency
+    (payload vs message-direct) — più ampio del singolo bug.
+  - **Verify no truthy-check regression**: prima del null-coalesce fix,
+    grep `if (payload)` / `if (!payload)` per assicurarsi che
+    `undefined → {}` non flippi un branch di guardia. Zero hit
+    confermano safe.
+  - **Outer try/catch nasconde bug-class P3**: quando il SW handler ha
+    un wrapping try/catch che converte tutti gli errori a generic
+    error response, gli unsafe access non crashano ma producono
+    debug-hostile error messages. Audit-by-grep è il modo giusto per
+    trovare questa classe.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2, D.1;
+gli entries dei round precedenti vivono in
+`HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+
+---
+
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
