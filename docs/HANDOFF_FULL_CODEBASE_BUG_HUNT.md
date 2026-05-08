@@ -688,6 +688,106 @@ No-regression: 145 baseline + n nuovi = m verdi
 [Methodology note opzionale: cosa è stato learned, cosa pivot]
 ```
 
+### 2026-05-09 — B.2 — db.js batchSave mutex + concurrent atomicity audit
+
+Branch: `audit/B2-db-batchsave-concurrent`
+PR: pending (this session)
+Verdict: **CLEAN per il mutex** + 1 design finding DEFERRED (cross-method race).
+
+Scan eseguito su `lib/db.js` (1,234 LOC), focus:
+  - `BatchSaveMutex` class (riga 65-147) — queue-based lock con timeout
+    M3-001 (default 30s)
+  - `saveBusiness` (riga 473) — single put(), upsert
+  - `batchSave` (riga 1060) — acquires mutex, calls
+    `_batchSaveInternal` (1083) in single transaction
+
+Findings:
+  - **B2-Mutex-Logic** (CLEAN): pure-logic test del BatchSaveMutex
+    via inline-copy in node runner. 50-way concurrent acquire/release
+    × 2ms hold per task → maxHolders=1, zero safety violations,
+    completionOrder contiene 0..49 exact-once. Timeout a 50ms triggera
+    correttamente a ~50ms (40-200ms tolerance). Release-without-acquire
+    no-throw. FIFO fairness garantito sotto sequential queueing
+    (1→2→3 wake order).
+
+  - **B2-CrossMethod-Race** (P3, design DEFERRED):
+    BatchSaveMutex protegge SOLO `batchSave-vs-batchSave`.
+    `saveBusiness` (single-write entry point) ha NO mutex, e l'object
+    store keyPath è `googleMapsUrl` con upsert via `store.put()`. Quindi:
+      - `saveBusiness` ↔ `saveBusiness` su stessa key: NESSUN mutex,
+        ma IndexedDB single put() è atomic. Last-writer-wins, no
+        corruption.
+      - `saveBusiness` ↔ `batchSave` su stessa key: NESSUN mutex
+        condiviso. Transactions distinte per definition (saveBusiness
+        opens own readwrite tx, _batchSaveInternal opens own).
+        IndexedDB serializza tx 'readwrite' overlapping a livello store
+        — last-tx-committed-wins per quella key. Atomic per tx, ma
+        ordering between two concurrent tx is impl-defined.
+      - **`handleBusinessFound` check-then-write race**
+        (`background/index.js:977`):
+        `getBusiness(dbKey) → ifExists return duplicate ELSE saveBusiness`.
+        Se concurrent caller-B chiama saveBusiness fra A's getBusiness
+        e A's saveBusiness, A vede `existing=null` (stale read), salva
+        anche, last-writer-wins. **Effetto**: `result.duplicates` count
+        è errato (entrambi i caller registrano "saved" invece di
+        "saved + duplicate"), ma DB state finale è correct (1 row,
+        last-write-wins). NO data corruption, solo logical inconsistency
+        in stats.
+    Severity P3 (no corruption, but stats unreliable in concurrent
+    scenario). Fix possibile: estendere mutex a tutti i write entry
+    points (saveBusiness, batchSave, deleteBusiness) — significant
+    refactor con perf impact. Defer per architettura review v9.13.
+
+  - **B2-Mutex-Fairness-Edge** (LOW, observed): tra il momento in cui
+    `release()` setta `this.locked = false` e il momento in cui il
+    waker-up (microtask) re-entra il while loop e setta
+    `this.locked = true`, un NEW caller arrivato sincronicamente
+    (non in queue) può "queue-jump" — vedere `locked=false`, skipparlo,
+    setlare locked=true PRIMA che il waker-up esegua il microtask.
+    Effetto: il NEW caller vince la race contro il waiter più anziano.
+    Non viola la safety (max 1 holder), solo la fairness. Pattern
+    comune in queue-based mutex; richiederebbe `Atomics.wait` o flip
+    di ordine release→nextWaiter() per fix robusto. Defer.
+
+Test runner aggiunto: `tests/run-batchsave-mutex-node.mjs` (+15
+asserzioni):
+  • Test 1 single acquire/release sanity (3)
+  • Test 2 sequential 5x acquire/release (1)
+  • Test 3 50-way concurrent SAFETY (4): maxHolders=1, zero violations,
+    50/50 completion, completionOrder unique
+  • Test 4 timeout enforcement (4): rejects within tolerance, message
+    format, post-release re-acquire
+  • Test 5 release-without-acquire idempotent (2)
+  • Test 6 FIFO under sequential queueing (1)
+
+Pattern: inline-copy del BatchSaveMutex (47 LOC) con logger no-op
+stub. Sufficient per pure-logic isolation senza IndexedDB.
+
+Note scope: NON copre IndexedDB transaction interleaving o
+saveBusiness-vs-batchSave cross-method (richiederebbe fake-indexeddb
+mock). Quei findings (sopra) sono documentation-only.
+
+No-regression: 170 baseline + 15 nuovi = **185 verdi**.
+
+Methodology lessons:
+  - **Pure-logic isolation > full-stack mock**: per testare un mutex,
+    inline-copia 47 LOC del codice + logger stub è più rapido e
+    deterministico di tirare in fake-indexeddb.
+  - **Safety ≠ fairness ≠ liveness**: test cover safety (max 1
+    holder); fairness e liveness richiedono test diversi e meno
+    deterministici. Documenta limit.
+  - **Cross-method races vivono altrove**: il mutex risolve solo il
+    problema interno di batchSave-vs-batchSave. Race più ampie
+    (saveBusiness, handleBusinessFound check-then-write) richiedono
+    inglobamento del lock su tutti i write entry points o pattern
+    optimistic-locking. Trade-off architettura.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2; gli entries dei round precedenti vivono in
+`HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+
+---
+
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
