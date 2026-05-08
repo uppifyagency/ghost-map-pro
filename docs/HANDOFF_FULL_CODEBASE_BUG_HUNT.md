@@ -1658,7 +1658,7 @@ gli entries dei round precedenti vivono in
 <<<<<<< HEAD
 =======
 =======
->>>>>>> fcda807 (fix(jobqueue): nullish-coalesce constructor defaults (BUG-JQ-Falsy-Defaults))
+>>>>>>> 649876a (docs(bug-hunt): add v9.11 area-search + full-codebase bug-hunt handoffs)
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
