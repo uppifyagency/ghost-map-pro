@@ -177,16 +177,20 @@
         const rating = text.match(/\b([1-5][.,]\d)\b/);
         if (rating) fields.rating = parseFloat(rating[1].replace(',', '.'));
 
-        // Hours — opening hours grouped by day. The pb shape varies wildly
-        // (split lunch, "Aperto 24 ore", "Chiusura per ferie"), so we ship
-        // RAW STRING capture, not a structured {monday: open/close} parser.
-        // V2 can normalize once we have real-Chrome captures of the response.
-        // Reverse-eng doc rec: "cerca array di 7 elementi con Lunedì, Martedì..."
-        // → match day names (italian + english fallback), slice from first
-        //   to last day occurrence + small tail.
-        // PROVISIONAL: pattern not validated against real pb response yet —
-        //   smoke run with telemetry (hoursFound/hoursMissing in SW) reveals
-        //   truth; iterate from there.
+        // Hours — opening hours grouped by day. We ship RAW STRING capture,
+        // not structured {monday: open/close} — pb shape varies wildly (split
+        // lunch, "Aperto 24 ore", today-first ordering). V2 normalizes later.
+        //
+        // CLUSTER-DETECTION (validated against real /preview/place capture
+        // 2026-05-08, see tests/fixtures/preview-place-bar-anna-hours.json):
+        // a real Maps response also contains day names INSIDE review text
+        // ("Siamo stati qui un sabato"), so a firstIdx-based slice would
+        // grab the wrong block. We find the 600-char window with the most
+        // distinct day-name keys — review mentions are sparse, the real
+        // hours block is dense (~82 chars per day on observed fixture).
+        //
+        // \b after italian day names with ì FAILS in JS regex because ì is
+        // not a \w char (ASCII word). Use (?![a-zA-Z]) lookahead instead.
         const DAY_KEYS = {
             luned: 'mon', monday: 'mon',
             marted: 'tue', tuesday: 'tue',
@@ -196,25 +200,36 @@
             sabato: 'sat', saturday: 'sat',
             domenica: 'sun', sunday: 'sun'
         };
-        // \b after italian day names with ì FAILS in JS regex because ì is
-        // not a \w char (ASCII word). Use (?![a-zA-Z]) lookahead instead.
         const dayRegex = /\b(Luned[ìi]|Marted[ìi]|Mercoled[ìi]|Gioved[ìi]|Venerd[ìi]|Sabato|Domenica|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?![a-zA-Z])/gi;
         const dayMatches = [...text.matchAll(dayRegex)];
-        if (dayMatches.length >= 7) {
-            const firstIdx = dayMatches[0].index;
-            const seventh = dayMatches[6];
-            const endIdx = seventh.index + seventh[0].length + 80;
-            fields.hoursRaw = text.slice(firstIdx, Math.min(endIdx, firstIdx + 1000));
-            const uniqDays = new Set();
-            for (const m of dayMatches) {
-                const lower = m[1].toLowerCase().replace('ì', 'i');
-                for (const pref of Object.keys(DAY_KEYS)) {
-                    if (lower.startsWith(pref)) { uniqDays.add(DAY_KEYS[pref]); break; }
-                }
+        function _hoursDayKey(name) {
+            const lower = name.toLowerCase().replace('ì', 'i');
+            for (const pref of Object.keys(DAY_KEYS)) {
+                if (lower.startsWith(pref)) return DAY_KEYS[pref];
             }
-            fields.hoursDaysFound = uniqDays.size;
+            return null;
+        }
+        let bestCluster = { count: 0, start: -1, end: -1 };
+        for (let i = 0; i < dayMatches.length; i++) {
+            const winStart = dayMatches[i].index;
+            const seen = new Set();
+            let lastIdx = winStart;
+            for (let j = i; j < dayMatches.length && dayMatches[j].index < winStart + 600; j++) {
+                const k = _hoursDayKey(dayMatches[j][1]);
+                if (k) seen.add(k);
+                lastIdx = dayMatches[j].index + dayMatches[j][0].length;
+            }
+            if (seen.size > bestCluster.count) {
+                bestCluster = { count: seen.size, start: winStart, end: lastIdx };
+            }
+        }
+        if (bestCluster.count >= 7) {
+            const cap = Math.min(bestCluster.end + 100, bestCluster.start + 1000);
+            fields.hoursRaw = text.slice(bestCluster.start, cap);
+            fields.hoursDaysFound = 7;
         } else {
-            fields.hoursDaysFound = dayMatches.length;
+            fields.hoursDaysFound = bestCluster.count;
+            // hoursRaw stays undefined for partial — telemetry catches it.
         }
 
         return fields;

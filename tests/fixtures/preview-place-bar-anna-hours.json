@@ -1,0 +1,35 @@
+{
+  "_meta": {
+    "source": "google.com/maps/place/Bar+Pizzeria+Anna+Milano (CID 0x4786b613824f4d2f:0x12da599f5e31f0fb)",
+    "captured_at": "2026-05-08",
+    "captured_via": "chrome-devtools-mcp evaluate_script + APP_INITIALIZATION_STATE[3].Tf[2]",
+    "scrubbed": [
+      "0ahUKEw* aqs ids → <scrubbed-aqs>",
+      "ee*  20-char session tokens → <scrubbed-token>",
+      "EgoyMDI2* version tokens → <scrubbed-version>",
+      "Ci9DQUlR* review/post ids → <scrubbed-review-id>",
+      "/maps/contrib/<numeric uid> → /maps/contrib/<scrubbed-uid>",
+      "/local/business/<numeric bid> → /local/business/<scrubbed-bid>"
+    ],
+    "purpose": "Real-Chrome captured pb response slice for the cluster-detection hours parser. The full body was 193KB; this is the 573-char window with 7 distinct day names that the parser must lock onto. The body ALSO contains day-name occurrences in REVIEW TEXT at idx 116432 ('siamo stati qui un sabato') and 152064 ('di lunedì sera') — a firstIdx-based parser would slice review text instead of hours. The cluster-detection parser correctly skips reviews and finds the dense hours block at idx 170930."
+  },
+  "url": "https://www.google.com/maps/preview/place?...&pb=...!1s0x4786b613824f4d2f%3A0x12da599f5e31f0fb...",
+  "_full_body_meta": {
+    "size_bytes": 193371,
+    "starts_with": ")]}'\\n[",
+    "first_day_match_idx": 116432,
+    "first_day_match_context": "[\"it\"],[[\"Siamo stati qui un sabato, ci siamo seduti...",
+    "hours_block_idx": 170930,
+    "hours_block_cluster_count": 7
+  },
+  "hours_block_slice": "venerdì\",5,[2026,5,8],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"sabato\",6,[2026,5,9],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"domenica\",7,[2026,5,10],[[\"18–00\",[[18],[]]]],0,1],[\"lunedì\",1,[2026,5,11],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"martedì\",2,[2026,5,12],[[\"Chiuso\"]],0,2],[\"mercoledì\",3,[2026,5,13],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"giovedì\",4,[2026,5,14],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1]],[[\"venerdì\",5,[2026,5,8],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],1,4,null,[\"Chiuso · Apre alle ore 18",
+  "_synthetic_pre_block": "[some review text...]\"Siamo stati qui un sabato, ci siamo seduti ed abbiamo aspettato 30 minuti per prendere la comanda. Di lunedì sera non si può andare alla toilette...\"[more reviews...](100KB of stuff)",
+  "_observations": {
+    "day_order": "today-first (captured on Friday 2026-05-08): venerdì, sabato, domenica, lunedì, martedì, mercoledì, giovedì",
+    "format_per_day": "[\"<day>\", <ord>, [<year>,<month>,<day>], [<ranges>], 0, <statusFlag>]",
+    "format_range": "[\"HH–HH\", [[<start>], [<end>]]]",
+    "closed_day": "[[\"Chiuso\"]] in the ranges slot, statusFlag=2",
+    "open_day": "ranges array populated, statusFlag=1",
+    "hours_block_total_distance": "573 chars across 7 day mentions ≈ 82 chars per day (well within 600-char cluster window)"
+  }
+}
