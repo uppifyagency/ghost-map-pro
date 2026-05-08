@@ -1,0 +1,73 @@
+{
+  "schema": "email-extractor-live-capture/v1",
+  "captured": "2026-05-09",
+  "captureMethod": "chrome-devtools-mcp evaluate_script (focused replica: extractClean fastPath + slowPath approx + isValidEmail Tier 1 + key Tier 2 filters)",
+  "audit_id": "A.2 / EmailExtractor live",
+  "verdict": "CLEAN (3/3 sites, but low bug-yield — mainstream sites protect email exposure)",
+  "summary": [
+    "Three Italian B2B sites navigated. Bug yield: ZERO. Parser correctly extracts the visible mailto-anchored emails on the two sites that exposed any.",
+    "Mainstream sites (Barilla) use form-only contact with no exposed email — parser correctly returns empty, confirming no false-positive on a content-poor page.",
+    "The HIGH-yield bug classes (Cloudflare email-protection, [at]/[dot] textual obfuscation, multi-email lists with file-extension false-positives, JS-rendered emails) are not exercised here. Mainstream B2B sites have either invested in protection (Barilla) or kept it simple (Sorbillo/Peck mailto in footer).",
+    "Recommendation: a SECOND A.2 pass on small-PMI / WordPress-blog / studi-legali/commercialisti websites would more likely surface these bug classes (those segments commonly use CF or textual obfuscation). Defer to subsequent audit cycle."
+  ],
+  "sites": [
+    {
+      "url": "https://www.sorbillo.it/contatti/",
+      "title": "Contatti — Gino Sorbillo",
+      "docLength": null,
+      "groundTruth": {
+        "mailtoLinks": ["mailto:info@sorbillo.it"],
+        "dataEmailAttrs": [],
+        "cfemailNodes": 0,
+        "cfemailLinks": 0,
+        "visibleTextEmails": ["info@sorbillo.it"]
+      },
+      "parsed": {
+        "fastPath": ["info@sorbillo.it"],
+        "slowPathApprox": ["info@sorbillo.it"]
+      },
+      "verdict": "CLEAN — single-email, mailto-anchored, no obfuscation"
+    },
+    {
+      "url": "https://peck.it/contatti",
+      "title": "Pagina non trovata - Peck",
+      "note": "404 page but exposed customer.service@peck.it in mailto footer",
+      "groundTruth": {
+        "mailtoLinks": ["mailto:customer.service@peck.it"],
+        "dataEmailAttrs": [],
+        "cfemailNodes": 0,
+        "cfemailLinks": 0,
+        "visibleTextEmails": ["customer.service@peck.it"]
+      },
+      "parsed": {
+        "fastPath": ["customer.service@peck.it"],
+        "slowPathApprox": ["customer.service@peck.it"]
+      },
+      "verdict": "CLEAN — single-email, mailto-anchored, no obfuscation"
+    },
+    {
+      "url": "https://www.barillagroup.com/it/contattaci/",
+      "title": "| Gruppo Barilla",
+      "groundTruth": {
+        "mailtoLinks": [],
+        "dataEmailAttrs": [],
+        "cfemailNodes": 0,
+        "cfemailLinks": 0,
+        "visibleTextEmails": [],
+        "formCount": 0,
+        "note": "Mainstream large-company site with form-only contact (form likely lazy-loaded by JS post-evaluate). No email exposed in DOM at capture time."
+      },
+      "parsed": {
+        "fastPath": [],
+        "slowPathApprox": []
+      },
+      "verdict": "CLEAN — content-poor page; parser correctly returns empty (no false-positive)"
+    }
+  ],
+  "limitations": [
+    "Live capture on chrome-devtools-mcp navigates a SSR-rendered initial DOM. JS-lazy-loaded contact forms or emails populated post-onload are NOT captured by evaluate_script run at +3.5s post-navigate. A more thorough A.2 would `wait_for` the form-render trigger before capture.",
+    "Replica `isValidEmail_minimal` covers Tier 1 INSTANT_REJECT (production form, NOT the BUG-EX-Tier1-Img post-fix from A.4) + key Tier 2 filters (1, 1b, 4-7, 9, 12, 13, 16). It's NOT a full faithful replica of all 18 Tier-2 filters but the captured emails (single, clean, lowercased) wouldn't exercise the missing filters anyway.",
+    "Cloudflare decoder replicated faithfully (XOR with first hex byte as key, length sanity, hex-only validation). No CF nodes encountered on the 3 sites.",
+    "No textual obfuscation pattern encountered (no `[at]`, `(dot)`, `chiocciola`, etc.). `deobfuscateText` Tier 1-4 patterns NOT exercised live."
+  ]
+}
