@@ -98,8 +98,10 @@ function extractRatingAndReviewCount(text) {
     return fields;
 }
 
-// LAST-SYNCED: 2026-05-08 with content/gmb/detail-fetcher.js — POST-FIX (Wave 1.2 / MCP-A)
+// LAST-SYNCED: 2026-05-08 with content/gmb/detail-fetcher.js — POST-FIX (Wave 1.2 / MCP-A + Wave 1.3 / MCP-A side-finding)
 // Layer order inverted: ZIP-anchored first (structural), prefix-based fallback.
+// Layer 2 prefix list extended with regional Italian street types
+// (Salita, Vico, Calata, Discesa, Traversa, Galleria, Riva) + \b word-boundary.
 function extractAddress(text) {
     const fields = {};
     // Layer 1: ZIP-anchored — Italian postal pattern "<5digits> <City> <PR>".
@@ -111,11 +113,14 @@ function extractAddress(text) {
         return fields;
     }
     // Layer 2: full IT/EU street prefix — fallback for places without IT ZIP
-    // (foreign places, missing postal block).
-    let addr = text.match(/((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"\\]{4,120})/);
+    // (foreign places, missing postal block). \b word-boundary prevents
+    // matching prefixes inside other words (e.g. "Vico" must not match
+    // "Vicolo"). Order of alternatives is safe because all are followed by
+    // \s so the longest matching prefix wins for prefix-of-prefix cases.
+    let addr = text.match(/(\b(?:Viale|Vicolo|Via|Piazzale|Piazza|Corso|Largo|Strada|Lungomare|Salita|Vico|Calata|Discesa|Traversa|Galleria|Riva)\s[^"\\]{4,120})/);
     if (!addr) {
         // Layer 3: italian abbreviated prefixes — last-resort fallback.
-        addr = text.match(/((?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
+        addr = text.match(/(\b(?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
     }
     if (addr) fields.address = addr[1].trim();
     return fields;
@@ -509,6 +514,108 @@ console.log('\n🧪 Wave 1.2: address ZIP-anchor first (review-trap defense)\n')
     const r = extractAddress(synthBody);
     check('20KB review-prose distance: ZIP-anchor still wins',
         r.address, 'Largo Augusto 3');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION G: prefix list completion (Wave 1.3 / MCP-A side-finding)
+//
+// Live capture on Antica Pizzeria Brandi (Napoli) revealed that the prefix
+// regex misses common regional Italian street types: Salita (napoletano),
+// Vico (napoletano), Calata, Discesa, Traversa, Galleria, Riva. Pre-existing
+// limitation, mitigated as a side-effect by the MCP-A fix (ZIP-anchor wins
+// regardless of prefix). This section closes the gap explicitly so foreign
+// places without IT ZIP block also get caught when they use these prefixes.
+//
+// Word-boundary \b added to all prefixes to prevent matching prefix-of-word
+// (e.g. "Vico" must not match "Vicolo"; "Via" must not match "Viale").
+// ─────────────────────────────────────────────────────────────────────────────
+
+console.log('\n🧪 Wave 1.3: prefix list completion (regional + word-boundary)\n');
+
+// Test G1: each new prefix matches in a structured tuple (without ZIP-anchor)
+{
+    const cases = [
+        ['Salita S. Anna di Palazzo, 1/2', 'Salita'],
+        ['Vico Cinquesanti, 12', 'Vico'],
+        ['Calata di Marina, 3', 'Calata'],
+        ['Discesa al Castello, 1', 'Discesa'],
+        ['Traversa Vittorio Emanuele, 8', 'Traversa'],
+        ['Galleria Vittorio Emanuele II, 5', 'Galleria'],
+        ['Riva degli Schiavoni, 4322', 'Riva']
+    ];
+    for (const [street, label] of cases) {
+        // Body without ZIP-anchor → forces fallback to prefix layer
+        const body = `"address":["${street}","Foreigntown"],null,`;
+        const r = extractAddress(body);
+        check(`prefix "${label}" matches in fallback (no ZIP)`,
+            r.address?.startsWith(label), true);
+    }
+}
+
+// Test G2: word-boundary — "Vico" must NOT match "Vicolo Stretto" or "Vicovaro"
+{
+    // "Vicolo" should match (it IS a real prefix with longer name)
+    const a = extractAddress('"x":["Vicolo Stretto, 3","Foreigntown"]');
+    check('Vicolo Stretto matches (Vicolo prefix)', a.address?.startsWith('Vicolo'), true);
+
+    // "Vicovaro" (no space after Vico) — must NOT be matched as Vico
+    // (regex requires \s immediately after the prefix). Other prefixes
+    // also don't fire here, so address remains undefined.
+    const b = extractAddress('"x":["Vicovaro qualcosa, 5","Foreigntown"]');
+    check('Vicovaro NOT matched as Vico (no space after)', b.address, undefined);
+}
+
+// Test G3: word-boundary — "Via" must NOT match "Viale" prefix
+{
+    const a = extractAddress('"x":["Viale Bligny, 41","Foreigntown"]');
+    check('Viale Bligny matches as Viale, not as Via', a.address?.startsWith('Viale'), true);
+}
+
+// Test G4: review prose with "Galleria d\'arte" — defensive check
+// Layer 2 fires only if Layer 1 (ZIP) returns null. With ZIP block, no risk.
+// Without ZIP: review prose like 'visitato la Galleria d'arte storica' could
+// match. But the layer 2 regex requires \s[^"\\]{4,120} so the captured text
+// is bounded by quote/escape and ≥4 chars. Acceptable risk-class for fallback.
+{
+    // With ZIP block — review-trap blocked structurally (Layer 1 wins)
+    const withZip = '"reviewSnip":"visitato la Galleria d\'arte storica"' +
+                    'X'.repeat(500) +
+                    ',null,["Salita Capodimonte 1","80131 Napoli NA"]';
+    const r = extractAddress(withZip);
+    check('Galleria-in-review + Salita-in-tuple: ZIP-anchor wins',
+        r.address, 'Salita Capodimonte 1');
+}
+
+// Test G5: lowercase prefix in review prose ("salita verso il paese")
+// must NOT match because regex is case-sensitive (no /i flag).
+{
+    const reviewLower = '"reviewSnip":"salita verso il paese tortuosa","other":1';
+    const r = extractAddress(reviewLower);
+    check('lowercase "salita" review prose: no false match',
+        r.address, undefined);
+}
+
+// Test G6: the captured Brandi case (real DOM ground-truth)
+// "Salita S. Anna di Palazzo, 1/2" — pre-Wave-1.3 prefix regex missed this
+// (Salita not in list); post-Wave-1.3 it's caught by Layer 2 too (in
+// addition to Layer 1 ZIP-anchor which already caught it).
+{
+    const realStreet = 'Salita S. Anna di Palazzo, 1/2';
+    const noZipBody = `"x":["${realStreet}","Foreigntown"],null,`;
+    const r = extractAddress(noZipBody);
+    check('Brandi real address: Salita matched in fallback', r.address, realStreet);
+}
+
+// Test G7: foreign place without IT ZIP — non-IT prefix gets dropped silently
+// (acceptable — outside scope of this fix; documented as residual risk).
+{
+    const foreignBody = '"x":["Rue de la Paix, 10","75002 Paris"],null,';
+    const r = extractAddress(foreignBody);
+    // The "Paris" pattern doesn't match \d{5}\s[A-Z][^"\\]{2,40}\s[A-Z]{2}
+    // because it's missing the 2-letter province suffix. Fallback prefix
+    // also misses (Rue is not in IT prefix list). Result: address=undefined.
+    check('foreign address (Rue): silently dropped (residual risk)',
+        r.address, undefined);
 }
 
 console.log(`\n${passed}/${passed + failed} passed\n`);

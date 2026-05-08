@@ -161,9 +161,14 @@
         if (zipAnchor) {
             fields.address = zipAnchor[1].trim();
         } else {
-            let addr = text.match(/((?:Via|Viale|Piazza|Piazzale|Corso|Largo|Strada|Vicolo|Lungomare)\s[^"\\]{4,120})/);
+            // Layer 2: full IT/EU street prefix — extended in Wave 1.3 (MCP-A
+            // side-finding) with regional Italian prefixes (Salita, Vico,
+            // Calata, Discesa, Traversa, Galleria, Riva) commonly used in
+            // Naples/Venice/Genoa. \b word-boundary prevents matching prefix-
+            // of-word (e.g. "Vico" must not match "Vicolo" or "Vicovaro").
+            let addr = text.match(/(\b(?:Viale|Vicolo|Via|Piazzale|Piazza|Corso|Largo|Strada|Lungomare|Salita|Vico|Calata|Discesa|Traversa|Galleria|Riva)\s[^"\\]{4,120})/);
             if (!addr) {
-                addr = text.match(/((?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
+                addr = text.match(/(\b(?:Str\.|V\.le|Vle|P\.zza|P\.za|Pza|C\.so|Cso|Vic\.|L\.go|Lgo)\s[^"\\]{2,120})/);
             }
             if (addr) fields.address = addr[1].trim();
         }
