@@ -952,7 +952,6 @@ precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 ---
 
 >>>>>>> b8c5057 (docs(bug-hunt): add v9.11 area-search + full-codebase bug-hunt handoffs)
-=======
 ### 2026-05-09 — D.1 — Message-router schema + payload safety audit
 
 Branch: `audit/D1-message-router-schema`
@@ -1051,6 +1050,7 @@ gli entries dei round precedenti vivono in
 
 ---
 
+=======
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
