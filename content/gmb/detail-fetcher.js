@@ -160,22 +160,51 @@
             const zipAnchor = text.match(/"([^"\\]{4,80})","\d{5}\s[A-Z][^"\\]{2,40}\s[A-Z]{2}"/);
             if (zipAnchor) fields.address = zipAnchor[1].trim();
         }
-        // Website — exclude any google.com / gstatic / googleapis subdomain
-        // AND ad/tracking networks (googlesyndication, doubleclick,
-        // googleadservices, googletagmanager). A real business website is
-        // never on these. Sponsored places have ad-asset URLs first in the
-        // response — without these exclusions we'd misreport the asset.
-        const sites = [...text.matchAll(/"(https?:\/\/[^"\\]+)"/g)];
+        // Website — exclude google.com / gstatic / googleapis subdomain AND
+        // ad/tracking networks (googlesyndication, doubleclick, ...). A real
+        // business website is never on these. Sponsored places have ad-asset
+        // URLs first in the response — without these exclusions we'd
+        // misreport the asset.
+        //
+        // BUG FIX 2026-05-08 (validated against Bar Pizzeria Anna fixture):
+        // the original regex had `[^"\\]+` excluding `\` from URL chars. But
+        // Maps serializes URLs with `=` (=) and `&` (&) escapes, so
+        // the match aborted at the first `\`. Result: ALL URLs that have a
+        // query string (i.e. nearly all real business sites with social/etc)
+        // were silently dropped. Loop scanned 25 URLs, accepted zero.
+        // Fix: drop the `\` exclusion from the char class, then post-decode
+        // the two ASCII escapes minimally (no general-purpose decoder).
+        const sites = [...text.matchAll(/"(https?:\/\/[^"]+?)"/g)];
         for (const m of sites) {
-            const u = m[1];
+            let u = m[1];
+            if (u.length > 300) continue;  // raised cap — escaped URLs are longer
+            // Decode the only two escapes Maps emits in serialized URLs
+            u = u.replace(/\\u003d/gi, '=').replace(/\\u0026/gi, '&');
             if (/^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.com|gstatic\.com|googleapis\.com|googleusercontent\.com|youtube\.com|youtu\.be|ggpht\.com|googlemapsurl\.com|googlesyndication\.com|doubleclick\.net|googleadservices\.com|googletagmanager\.com|google-analytics\.com)\b/i.test(u)) continue;
-            if (u.length > 200) continue; // tracking URLs are usually huge
             fields.website = u;
             break;
         }
-        // Rating — first decimal x.y after "4," or "4." in plausible range
-        const rating = text.match(/\b([1-5][.,]\d)\b/);
-        if (rating) fields.rating = parseFloat(rating[1].replace(',', '.'));
+        // Rating — anchor-based extraction.
+        //
+        // BUG FIX 2026-05-08: the original `\b([1-5][.,]\d)\b` regex matched
+        // "1,4" at idx 198 in `[null,1,4.9]` (array commas, NOT decimals!),
+        // returning a wrong rating of 1.4 for places whose actual rating was
+        // 4.3 (Bar Pizzeria Anna fixture). The body has 6+ false positives
+        // before the real rating block.
+        // Fix: anchor on the structural pb pattern where rating is always
+        // followed by review count: `null,null,null,<rating>,<reviewCount>`.
+        // The decimal-with-DOT form `4.3` is what Maps serializes (despite
+        // showing `4,3` in italian UI — the storage uses dot).
+        // PROVISIONAL anchor: schema may evolve; telemetry counts ratingFound
+        // hits.
+        const ratingAnchor = text.match(/null,null,null,([1-5]\.\d),(\d{1,7})\b/);
+        if (ratingAnchor) {
+            fields.rating = parseFloat(ratingAnchor[1]);
+            fields.reviewCount = parseInt(ratingAnchor[2], 10);
+        }
+        // TODO Wave 2: address regex has the same false-positive risk class —
+        // refactor all three (rating, website, address) to anchor-based
+        // subject-sub-tree extraction.
 
         // Hours — opening hours grouped by day. We ship RAW STRING capture,
         // not structured {monday: open/close} — pb shape varies wildly (split

@@ -1,14 +1,16 @@
 /**
- * v9.12 Wave 1 — node smoke runner for hours raw-string parser.
- * Run: node tests/run-detail-hours-parser-node.mjs
+ * v9.12 Wave 1.1 — node smoke runner for ALL detail-fetcher field parsers.
+ * Run: node tests/run-detail-fields-parser-node.mjs
  *
- * Tests the cluster-detection hours-extraction in extractFieldsFromBody at
- *   content/gmb/detail-fetcher.js
+ * Tests in extractFieldsFromBody (content/gmb/detail-fetcher.js):
+ *   - hours raw cluster-detection (Wave 1)
+ *   - rating + reviewCount anchor-based extraction (Wave 1.1)
+ *   - website regex tolerant of \\u escape sequences (Wave 1.1)
  *
  * VALIDATION: 2026-05-08 the parser was validated against a REAL pb response
  * captured via chrome-devtools-mcp from APP_INITIALIZATION_STATE on
  * google.com/maps/place/Bar+Pizzeria+Anna+Milano. Fixture saved at
- * tests/fixtures/preview-place-bar-anna-hours.json.
+ * tests/fixtures/preview-place-bar-anna.json.
  *
  * KEY FINDING from the fixture: the real pb body contains day-name occurrences
  * BOTH in review text ("Siamo stati qui un sabato") AND in the structured
@@ -81,6 +83,32 @@ function extractHours(text) {
         fields.hoursDaysFound = 7;
     } else {
         fields.hoursDaysFound = best.count;
+    }
+    return fields;
+}
+
+// LAST-SYNCED: 2026-05-08 with content/gmb/detail-fetcher.js
+function extractRatingAndReviewCount(text) {
+    const fields = {};
+    const m = text.match(/null,null,null,([1-5]\.\d),(\d{1,7})\b/);
+    if (m) {
+        fields.rating = parseFloat(m[1]);
+        fields.reviewCount = parseInt(m[2], 10);
+    }
+    return fields;
+}
+
+// LAST-SYNCED: 2026-05-08 with content/gmb/detail-fetcher.js
+function extractWebsite(text) {
+    const fields = {};
+    const sites = [...text.matchAll(/"(https?:\/\/[^"]+?)"/g)];
+    for (const m of sites) {
+        let u = m[1];
+        if (u.length > 300) continue;
+        u = u.replace(/\\u003d/gi, '=').replace(/\\u0026/gi, '&');
+        if (/^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.com|gstatic\.com|googleapis\.com|googleusercontent\.com|youtube\.com|youtu\.be|ggpht\.com|googlemapsurl\.com|googlesyndication\.com|doubleclick\.net|googleadservices\.com|googletagmanager\.com|google-analytics\.com)\b/i.test(u)) continue;
+        fields.website = u;
+        break;
     }
     return fields;
 }
@@ -222,7 +250,7 @@ console.log('\n🧪 v9.12 Wave 1: hours cluster-detection parser spec\n');
 
 // Test 15: parser locks onto the real hours block from a captured fixture
 {
-    const fixturePath = new URL('./fixtures/preview-place-bar-anna-hours.json', import.meta.url);
+    const fixturePath = new URL('./fixtures/preview-place-bar-anna.json', import.meta.url);
     const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
     // Simulate the full body shape: review mention + filler + real hours block
     const synthBody =
@@ -240,6 +268,106 @@ console.log('\n🧪 v9.12 Wave 1: hours cluster-detection parser spec\n');
     checkTruthy('REAL fixture: contains "Chiuso"', r.hoursRaw?.includes('Chiuso'));
     check('REAL fixture: parser did NOT slice review text', r.hoursRaw?.startsWith('Siamo stati'), false);
     check('REAL fixture: hoursRaw does NOT contain "comanda"', r.hoursRaw?.includes('comanda'), false);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION D: rating + reviewCount anchor (BUG #1 fix from MCP-1 capture)
+// ─────────────────────────────────────────────────────────────────────────────
+
+console.log('\n🧪 Wave 1.1: rating anchor-based\n');
+
+// Test D1: rating anchor on real fixture slice
+{
+    const fixturePath = new URL('./fixtures/preview-place-bar-anna.json', import.meta.url);
+    const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    const r = extractRatingAndReviewCount(fixture.rating_slice);
+    check('REAL rating fixture: rating=4.3', r.rating, 4.3);
+    check('REAL rating fixture: reviewCount=2442', r.reviewCount, 2442);
+}
+
+// Test D2: false-positive guard — array-comma decoy must NOT match
+{
+    const decoy = '[null,null,45.522386,9.374156],null,null,["Carne alla Brace d\'Autore"],null,1,4.9],[null,null,null,null,"https://..."';
+    const r = extractRatingAndReviewCount(decoy);
+    check('decoy: NO false rating from array commas', r.rating, undefined);
+}
+
+// Test D3: full-body simulation — decoys BEFORE the real anchor
+{
+    const decoys = '[null,1,4.9],[null,2,3.5],[null,1,1,1,0],...lots of stuff...';
+    const real = 'null,null,null,4.3,2442';
+    const body = decoys + 'X'.repeat(5000) + real;
+    const r = extractRatingAndReviewCount(body);
+    check('full-body sim: anchor wins over decoys', r.rating, 4.3);
+    check('full-body sim: reviewCount captured', r.reviewCount, 2442);
+}
+
+// Test D4: anchor needs 3 nulls — fewer should not match
+{
+    const fewerNulls = 'null,null,4.3,2442';
+    const r = extractRatingAndReviewCount(fewerNulls);
+    check('2 nulls: no match (strict anchor)', r.rating, undefined);
+}
+
+// Test D5: rating 1.0 to 5.9 boundary
+{
+    const r1 = extractRatingAndReviewCount('null,null,null,1.0,5');
+    check('rating 1.0 valid', r1.rating, 1.0);
+    const r2 = extractRatingAndReviewCount('null,null,null,5.9,5');
+    check('rating 5.9 valid (best schema permits)', r2.rating, 5.9);
+    const r3 = extractRatingAndReviewCount('null,null,null,6.0,5');
+    check('rating 6.0 NOT matched (out of [1-5])', r3.rating, undefined);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION E: website with \\u escape decoding (BUG #2 fix from MCP-1 capture)
+// ─────────────────────────────────────────────────────────────────────────────
+
+console.log('\n🧪 Wave 1.1: website escape-tolerant\n');
+
+// Test E1: real fixture — Maps facebook URL with \\u003d \\u0026 escapes
+{
+    const fixturePath = new URL('./fixtures/preview-place-bar-anna.json', import.meta.url);
+    const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    const r = extractWebsite(fixture.website_slice);
+    checkTruthy('REAL website fixture: extracted', r.website);
+    checkTruthy('REAL website: contains facebook.com', r.website?.includes('facebook.com'));
+    checkTruthy('REAL website: = decoded', r.website?.includes('id=') || !r.website?.includes('\\u003d'));
+    checkTruthy('REAL website: & decoded', r.website?.includes('locale=') || !r.website?.includes('\\u0026'));
+}
+
+// Test E2: regression — pre-fix regex would have failed on this
+{
+    const escapedUrl = '"https://www.example.com/page?id\\u003d123\\u0026lang\\u003dit"';
+    const r = extractWebsite(escapedUrl);
+    check('escape decoded: id=123', r.website?.includes('id=123'), true);
+    check('escape decoded: lang=it', r.website?.includes('lang=it'), true);
+}
+
+// Test E3: blacklist still works — gstatic etc must be skipped
+{
+    const tracking = '"https://www.gstatic.com/icons/foo.png","https://www.realsite.com/page"';
+    const r = extractWebsite(tracking);
+    check('blacklist skips gstatic, picks realsite', r.website, 'https://www.realsite.com/page');
+}
+
+// Test E4: cap at 300 chars — no runaway tracker URL
+{
+    const longUrl = '"https://www.tracker.com/' + 'x'.repeat(400) + '"';
+    const realUrl = '"https://www.shortrealsite.com/page"';
+    const r = extractWebsite(longUrl + realUrl);
+    check('cap 300: long URL skipped', r.website, 'https://www.shortrealsite.com/page');
+}
+
+// Test E5: pre-fix replication — proves the bug was real
+//   The OLD regex `[^"\\\\]+` would have aborted at the first `\\u`. Demo
+//   that the new regex handles it but old would not.
+{
+    const text = '"https://www.facebook.com/p?id\\u003dXYZ"';
+    const oldRegexMatches = [...text.matchAll(/"(https?:\/\/[^"\\]+)"/g)];
+    check('OLD regex on escaped URL: zero matches (bug repro)', oldRegexMatches.length, 0);
+    const newRegexResult = extractWebsite(text);
+    checkTruthy('NEW regex on escaped URL: extracts', newRegexResult.website);
 }
 
 console.log(`\n${passed}/${passed + failed} passed\n`);

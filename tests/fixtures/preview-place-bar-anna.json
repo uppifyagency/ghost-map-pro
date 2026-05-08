@@ -1,0 +1,63 @@
+{
+  "_meta": {
+    "source": "google.com/maps/place/Bar+Pizzeria+Anna+Milano (CID 0x4786b613824f4d2f:0x12da599f5e31f0fb)",
+    "captured_at": "2026-05-08",
+    "captured_via": "chrome-devtools-mcp evaluate_script + APP_INITIALIZATION_STATE[3].Tf[2]",
+    "scrubbed": [
+      "0ahUKEw* aqs ids → <scrubbed-aqs>",
+      "ee* 20-char session tokens → <scrubbed-token>",
+      "EgoyMDI2* version tokens → <scrubbed-version>",
+      "Ci9DQUlR* review/post ids → <scrubbed-review-id>",
+      "/maps/contrib/<numeric uid> → /maps/contrib/<scrubbed-uid>",
+      "/local/business/<numeric bid> → /local/business/<scrubbed-bid>"
+    ],
+    "ground_truth_from_DOM": {
+      "name": "Bar Pizzeria Anna",
+      "address": "Via Carlo Barlassina, 8, 20041 Bussero MI",
+      "phone": "02 9503 9140",
+      "website": "facebook.com (display label)",
+      "rating": "4,3",
+      "reviewCount": "2.442 recensioni"
+    },
+    "purpose": "Ground-truth fixture for the regex-based extractFieldsFromBody parser at content/gmb/detail-fetcher.js. Captured via Chrome DevTools MCP. Each slice represents the structural pb pattern around a specific field — the parser regex must lock onto the SLICE'S anchor, not earlier random matches in the 193KB body."
+  },
+
+  "_full_body_meta": {
+    "size_bytes_after_scrub": 186559,
+    "starts_with": ")]}'\\n[",
+    "first_day_match_idx": 116432,
+    "first_day_match_was": "review text 'Siamo stati qui un sabato' — NOT the hours block",
+    "hours_block_idx": 170930,
+    "hours_block_cluster_count": 7,
+    "first_rating_regex_match_was": "1,4 at idx 198 — array commas in [null,1,4.9], NOT a real rating",
+    "real_rating_idx": 6320,
+    "real_rating_anchor": "null,null,null,4.3,2442 (rating + reviewCount tuple)",
+    "first_website_match_attempts_before_fix": 25,
+    "first_website_match_accepted_before_fix": 0,
+    "reason_websites_were_dropped": "regex char class [^\"\\\\] excluded `\\` and Maps URLs contain `\\u003d` and `\\u0026` escapes — match aborted at first `\\`, all 25 URLs silently dropped"
+  },
+
+  "hours_block_slice": "venerdì\",5,[2026,5,8],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"sabato\",6,[2026,5,9],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"domenica\",7,[2026,5,10],[[\"18–00\",[[18],[]]]],0,1],[\"lunedì\",1,[2026,5,11],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"martedì\",2,[2026,5,12],[[\"Chiuso\"]],0,2],[\"mercoledì\",3,[2026,5,13],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],[\"giovedì\",4,[2026,5,14],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1]],[[\"venerdì\",5,[2026,5,8],[[\"12–14\",[[12],[14]]],[\"18–00\",[[18],[]]]],0,1],1,4,null,[\"Chiuso · Apre alle ore 18",
+
+  "rating_slice": "nna\\u0026authuser\\u003d0\\u0026hl\\u003dit\\u0026gl\\u003dIT\",\"2.442 recensioni\",null,\"<scrubbed-aqs>\"],null,null,null,4.3,2442,[[[[\"E:EUR_1_TO_10\",\"1-10 €\",\"Da 1 € a 10 €\"],[46,0.13372093023255813,0],null,null,\"<scrubbed-aqs>\"],[[\"E:EUR_10_TO_20\",\"10-20 €\",\"Da 10 € a 20 €\"],[262,0.7616279069767442,1],n",
+
+  "website_slice": "€\",\"Da 10 € a 20 €\"],\"Da 10 € a 20 €\"],null,null,[\"https://www.facebook.com/profile.php?id\\u003d100063690337482\\u0026locale\\u003dit_IT\",\"facebook.com\",null,null,\",AOvVaw1f9cq47AUT9-uhIJ",
+
+  "phone_slice": ",null,[3,1,null,null,null,[2]]],null,null,[[\"02 9503 9140\",[[\"02 9503 9140\",1],[\"+39 02 9503 9140\",2]],null,\"0295039140\",null,[\"tel:0295039140\",null,null,\"<scrubbed-aqs>\"",
+
+  "address_slice": "95],[0,0,0],[1024,768],13.1],null,[\"Gu39aYmVAZSrhbIPoIyyiQ0\",\"<scrubbed-aqs>\",[\"Via Carlo Barlassina, 8\",\"20041 Bussero MI\"],null,[null,null,\"10-20 €\",[\"https://search.google.com/loca",
+
+  "_decoy_slices_for_negative_tests": {
+    "review_with_day_name": "Siamo stati qui un sabato, ci siamo seduti ed abbiamo aspettato 30 minuti per prendere la comanda. Di lunedì sera non si può andare alla toilette",
+    "array_comma_rating_decoy": "[null,null,45.522386,9.374156],null,null,[\"Carne alla Brace d'Autore\"],null,1,4.9],[null,null,null,null,\"https://...\"",
+    "promoted_pin_size_array": "...promotedpins/square_bg_transparent.png\",null,0,16,6,[2,20],null,1,1,1,1,0,null,null,null,[2,20],..."
+  },
+
+  "_observations": {
+    "rating_format": "decimal-with-DOT (4.3) in pb storage, even though italian UI shows 4,3 with comma",
+    "rating_anchor_pattern": "null,null,null,<rating>,<reviewCount>  (preceded by 3 nulls, followed by reviewCount integer)",
+    "website_escapes": "Maps serializes URLs with `\\u003d` (=) and `\\u0026` (&) — parser must decode minimally",
+    "phone_format": "national 02 9503 9140 + E.164 +39 02 9503 9140 both present — E.164 wins",
+    "day_order": "today-first (captured Friday 2026-05-08): venerdì, sabato, domenica, lunedì, martedì, mercoledì, giovedì"
+  }
+}

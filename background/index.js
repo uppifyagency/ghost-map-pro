@@ -1141,6 +1141,11 @@ async function _doEnrichmentMerge(existing, fields, dbKey) {
     if ((merged.rating == null || merged.rating === '') && f.rating != null) {
         merged.rating = f.rating;
     }
+    // v9.12 Wave 1.1 (2026-05-08): reviewCount captured by anchor-based rating
+    // regex, paired with rating in pb (rating,reviewCount tuple).
+    if ((merged.reviewCount == null || merged.reviewCount === '') && f.reviewCount != null) {
+        merged.reviewCount = f.reviewCount;
+    }
     // v9.12 Wave 1: hours raw from /maps/preview/place pb response. Telemetry
     // tracks parse hit rate so smoke run reveals if the regex pattern matches
     // real Maps responses (PROVISIONAL — see content/gmb/detail-fetcher.js).
