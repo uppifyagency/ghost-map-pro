@@ -1,0 +1,1393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ghost Map Pro — Architecture SSOT (v9.11.0)</title>
+<style>
+:root {
+  --bg: #0e1116;
+  --bg-elev: #161b22;
+  --bg-elev2: #1c2330;
+  --fg: #e6edf3;
+  --fg-muted: #8b949e;
+  --fg-dim: #6e7681;
+  --border: #30363d;
+  --border-soft: #21262d;
+  --accent: #58a6ff;
+  --accent-hover: #79b8ff;
+  --warn: #f0b34a;
+  --danger: #f85149;
+  --ok: #56d364;
+  --code-bg: #0a0d12;
+  --shadow: 0 4px 16px rgba(0,0,0,.4);
+
+  /* Layer colours per spec §3 */
+  --layer-sw: #ff8c42;
+  --layer-iso: #4a90e2;
+  --layer-main: #9b59b6;
+  --layer-ui: #27ae60;
+  --layer-lib: #7f8c8d;
+  --layer-offscreen: #e74c3c;
+}
+:root.light {
+  --bg: #ffffff;
+  --bg-elev: #f6f8fa;
+  --bg-elev2: #eef1f4;
+  --fg: #1f2328;
+  --fg-muted: #57606a;
+  --fg-dim: #818a93;
+  --border: #d0d7de;
+  --border-soft: #e1e5ea;
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --warn: #b08800;
+  --danger: #cf222e;
+  --ok: #1a7f37;
+  --code-bg: #f6f8fa;
+  --shadow: 0 4px 16px rgba(0,0,0,.08);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  background: var(--bg);
+  color: var(--fg);
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  grid-template-rows: auto 1fr;
+}
+header {
+  grid-column: 1 / 3;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+header h1 { font-size: 16px; margin: 0; letter-spacing: -.01em; flex: 0 0 auto; }
+header .version { font-size: 12px; color: var(--fg-muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; }
+header .spacer { flex: 1; }
+header .search {
+  flex: 0 1 360px;
+  background: var(--bg-elev2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+header .search:focus { outline: none; border-color: var(--accent); }
+header .toggle {
+  background: var(--bg-elev2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+header .toggle:hover { border-color: var(--accent); color: var(--accent); }
+
+aside {
+  position: sticky;
+  top: 60px;
+  align-self: start;
+  height: calc(100vh - 60px);
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elev);
+  padding: 16px 12px;
+}
+aside h2 { font-size: 12px; color: var(--fg-muted); text-transform: uppercase; margin: 0 0 8px 4px; letter-spacing: .06em; }
+aside ol { list-style: none; margin: 0; padding: 0; }
+aside li { margin: 0; }
+aside a {
+  display: block;
+  padding: 6px 10px;
+  color: var(--fg);
+  text-decoration: none;
+  border-radius: 4px;
+  font-size: 13px;
+}
+aside a:hover { background: var(--bg-elev2); color: var(--accent); }
+aside a .num { color: var(--fg-dim); font-variant-numeric: tabular-nums; margin-right: 6px; }
+
+main {
+  padding: 24px 32px 96px 32px;
+  min-width: 0;
+  max-width: 1400px;
+}
+section { margin-bottom: 56px; }
+section > h2 {
+  font-size: 22px;
+  margin: 0 0 6px 0;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  letter-spacing: -.01em;
+}
+section > h2 .anchor { color: var(--fg-dim); font-weight: 400; margin-right: 8px; font-variant-numeric: tabular-nums; }
+section > p.lede { color: var(--fg-muted); margin: 4px 0 18px 0; }
+h3 { margin: 28px 0 8px 0; font-size: 16px; }
+h4 { margin: 16px 0 6px 0; font-size: 14px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+p { margin: 8px 0; }
+code, pre { font-family: "SF Mono", "Monaco", "Menlo", "Cascadia Code", monospace; font-size: 12.5px; }
+code { background: var(--code-bg); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border-soft); color: var(--fg); }
+pre { background: var(--code-bg); padding: 12px 16px; border-radius: 6px; border: 1px solid var(--border); overflow-x: auto; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--accent-hover); text-decoration: underline; }
+
+.grid { display: grid; gap: 16px; }
+.grid.cols-2 { grid-template-columns: 1fr 1fr; }
+.grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+
+.card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.card h3 { margin-top: 0; }
+.kpi { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.kpi-label { font-size: 12px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .05em; }
+
+/* Layer badges */
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.badge.sw        { background: var(--layer-sw); }
+.badge.iso       { background: var(--layer-iso); }
+.badge.main      { background: var(--layer-main); }
+.badge.ui        { background: var(--layer-ui); }
+.badge.lib       { background: var(--layer-lib); }
+.badge.offscreen { background: var(--layer-offscreen); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: var(--bg-elev);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+thead th {
+  background: var(--bg-elev2);
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  border-bottom: 1px solid var(--border);
+}
+tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  vertical-align: top;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover { background: var(--bg-elev2); }
+tbody tr.hidden { display: none; }
+.numcol { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.cell-mono { font-family: "SF Mono", "Monaco", "Menlo", monospace; font-size: 12px; }
+.cell-purpose { color: var(--fg); max-width: 360px; }
+.cell-list { color: var(--fg-muted); font-size: 12px; }
+
+.mermaid-host {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.mermaid { font-family: inherit; }
+
+ul.bullets li { margin: 4px 0; }
+.callout {
+  background: var(--bg-elev);
+  border-left: 3px solid var(--accent);
+  padding: 8px 12px;
+  margin: 12px 0;
+  border-radius: 0 4px 4px 0;
+}
+.callout.warn { border-left-color: var(--warn); }
+.callout.danger { border-left-color: var(--danger); }
+.callout.ok { border-left-color: var(--ok); }
+
+/* Race-condition cards */
+.race-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 18px;
+}
+.race-card h3 { margin-top: 0; font-size: 15px; }
+.race-card .row { display: grid; grid-template-columns: 130px 1fr; gap: 6px 14px; font-size: 13px; margin: 4px 0; }
+.race-card .row .label { color: var(--fg-muted); font-size: 12px; padding-top: 1px; }
+
+/* Validation checklist */
+ul.checklist { list-style: none; padding: 0; }
+ul.checklist li { padding: 4px 0; font-family: monospace; font-size: 13px; }
+ul.checklist li.pass::before { content: "✓ "; color: var(--ok); font-weight: 700; }
+ul.checklist li.fail::before { content: "✗ "; color: var(--danger); font-weight: 700; }
+ul.checklist li.warn::before { content: "~ "; color: var(--warn); font-weight: 700; }
+
+.k { color: var(--fg-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+
+@media (max-width: 1100px) {
+  body { grid-template-columns: 1fr; }
+  aside { display: none; }
+  main { padding: 20px 18px 80px 18px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Ghost Map Pro</h1>
+  <span class="version">v9.11.0</span>
+  <span class="version">2026-05-07</span>
+  <input class="search" id="search" placeholder="Filter components / files…" aria-label="Filter components" />
+  <div class="spacer"></div>
+  <button class="toggle" id="themeToggle" aria-label="Toggle theme">Theme</button>
+</header>
+
+<aside>
+  <h2>Sections</h2>
+  <ol>
+    <li><a href="#s0"><span class="num">§0</span>Hero</a></li>
+    <li><a href="#s1"><span class="num">§1</span>C4 Container View</a></li>
+    <li><a href="#s2"><span class="num">§2</span>Components (57)</a></li>
+    <li><a href="#s3"><span class="num">§3</span>Dependency Graph</a></li>
+    <li><a href="#s4"><span class="num">§4</span>Message Matrix</a></li>
+    <li><a href="#s5"><span class="num">§5</span>State Machines</a></li>
+    <li><a href="#s6"><span class="num">§6</span>Sequence Diagrams</a></li>
+    <li><a href="#s7"><span class="num">§7</span>Storage Layer</a></li>
+    <li><a href="#s8"><span class="num">§8</span>Config Flag Matrix</a></li>
+    <li><a href="#s9"><span class="num">§9</span>Race Conditions</a></li>
+    <li><a href="#s10"><span class="num">§10</span>File Inventory</a></li>
+    <li><a href="#sval"><span class="num">✓</span>Self-validation</a></li>
+  </ol>
+  <h2 style="margin-top:20px">Layer Legend</h2>
+  <div style="font-size:12px;line-height:1.9;padding:0 6px;">
+    <div><span class="badge sw">SW</span> Service Worker</div>
+    <div><span class="badge iso">ISO</span> Content ISOLATED</div>
+    <div><span class="badge main">MAIN</span> Content MAIN</div>
+    <div><span class="badge ui">UI</span> Sidepanel</div>
+    <div><span class="badge offscreen">OFF</span> Offscreen</div>
+    <div><span class="badge lib">LIB</span> Shared lib/</div>
+  </div>
+</aside>
+
+<main>
+
+<!-- ════════════════════════════════════════════════════════════ §0 ════ -->
+<section id="s0">
+  <h2><span class="anchor">§0</span> Ghost Map Pro</h2>
+  <p class="lede">
+    Chrome MV3 extension that extracts business leads from Google Business Profiles
+    via DOM observation, network detail-fetch, and email scraping with anti-detection
+    session management. This document is the visual single-source-of-truth derived
+    directly from <code>v9.11.0</code> source — not from prior <code>docs/</code>.
+  </p>
+  <div class="grid cols-4">
+    <div class="card"><div class="kpi" style="color:var(--layer-sw)">12</div><div class="kpi-label">background/ files</div></div>
+    <div class="card"><div class="kpi" style="color:var(--layer-iso)">4</div><div class="kpi-label">content ISOLATED</div></div>
+    <div class="card"><div class="kpi" style="color:var(--layer-main)">2</div><div class="kpi-label">content MAIN world</div></div>
+    <div class="card"><div class="kpi" style="color:var(--layer-ui)">8</div><div class="kpi-label">ui/ files</div></div>
+    <div class="card"><div class="kpi" style="color:var(--layer-offscreen)">1</div><div class="kpi-label">offscreen/ JS files</div></div>
+    <div class="card"><div class="kpi" style="color:var(--layer-lib)">29</div><div class="kpi-label">lib/ shared</div></div>
+    <div class="card"><div class="kpi">56</div><div class="kpi-label">JS files total</div></div>
+    <div class="card"><div class="kpi">31,902</div><div class="kpi-label">LOC (wc -l, all JS)</div></div>
+  </div>
+  <p style="margin-top:18px;color:var(--fg-muted)">
+    Source manifest: <code>manifest.json:3-4</code> declares <code>"name": "Ghost Map Pro"</code>, <code>"version": "9.11.0"</code>.
+    File counts derived from <code>ls -1 &lt;bucket&gt;/*.js</code> on <code>background/ content/gmb/ lib/ lib/data/ offscreen/ ui/</code>.
+    Breakdown: 12 SW + 4 ISO (loader, index, observer, scroller) + 2 MAIN + 8 UI + 1 offscreen JS + 28 lib/ root + 1 lib/data = 56 JS files.
+    <code>manifest.json</code> is a separate JSON container (not counted as JS); offscreen and UI HTML hosts are counted as containers in §1, not as JS files here.
+    LOC is <code>wc -l</code> (raw lines, blanks + comments included) — for SLOC use <code>cloc</code>.
+    To regenerate this table from current source: <code>bash scripts/regen-inventory.sh</code>.
+    Pre-audit LOC was 31,850; post-audit (+52 lines of audit comments) = 31,902.
+  </p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §1 ════ -->
+<section id="s1">
+  <h2><span class="anchor">§1</span> C4 Container View</h2>
+  <p class="lede">Six concrete containers and the message-passing channels between them. Endpoints/IPC mechanisms cited explicitly — no generic "External APIs".</p>
+  <div class="mermaid-host">
+<pre class="mermaid">
+graph TB
+  subgraph Browser["Chrome runtime"]
+    SW["Service Worker<br/>background/sw.js → background/index.js<br/>(MV3 module)"]:::sw
+    ISO["Content script ISOLATED<br/>content/gmb/loader.js → index.js<br/>matches: google.com/maps/*"]:::iso
+    MAIN["Content script MAIN world<br/>content/gmb/maps-state-watcher.js<br/>+ content/gmb/detail-fetcher.js<br/>run_at: document_start"]:::main
+    UI["Sidepanel UI<br/>ui/sidepanel.html + ui/sidepanel.js<br/>(side_panel.default_path)"]:::ui
+    OFF["Offscreen Document<br/>offscreen/index.html + offscreen/parser.js<br/>reasons: DOM_SCRAPING"]:::off
+    IDB[("IndexedDB<br/>AppDataStore_&lt;dbId&gt;<br/>v2: businesses + jobs + settings")]:::store
+  end
+
+  PAGE["Google Maps page<br/>(window.APP_INITIALIZATION_STATE)"]:::ext
+  ENDPT["google.com/maps/preview/place<br/>(JSPB detail endpoint)"]:::ext
+  TARGET["Business websites<br/>(arbitrary HTTPS hosts)"]:::ext
+
+  ISO -- "chrome.runtime.sendMessage<br/>business_found, business_enrichment,<br/>selector_telemetry" --&gt; SW
+  UI  -- "chrome.runtime.sendMessage<br/>start_email_scraping, get_stats,<br/>start_area_search, factory_reset…" --&gt; SW
+  SW  -- "chrome.runtime.sendMessage<br/>broadcast: scraping_progress,<br/>area_search_progress, email_found,<br/>website_extraction_progress" --&gt; UI
+  UI  -- "chrome.tabs.sendMessage(tab.id)<br/>start_scraping, stop_scraping" --&gt; ISO
+  SW  -- "chrome.tabs.sendMessage(tab.id)<br/>start_scraping (Area Search wake)" --&gt; ISO
+  SW  -- "chrome.scripting.executeScript<br/>injectHumanScroll, extractEnhanced,<br/>read __ghostMapDetailFetcherStats" --&gt; PAGE
+  SW  -- "chrome.runtime.sendMessage<br/>action: parse_html, target: offscreen" --&gt; OFF
+  OFF -- "response: {emails, socialLinks,<br/>italianTaxCodes}" --&gt; SW
+
+  ISO -- "window.postMessage<br/>gmp:state-map-request,<br/>gmp:detail:request /response,<br/>gmp:detail:flag-request" --&gt; MAIN
+  MAIN -- "window.postMessage<br/>gmp:state-map (payload: businesses+map),<br/>gmp:detail:flag-state" --&gt; ISO
+
+  MAIN -- "fetch (credentials:include)<br/>?pb=…&amp;q=place" --&gt; ENDPT
+  MAIN -- "read APP_INITIALIZATION_STATE<br/>(JSPB string in tree, ~890KB)" --&gt; PAGE
+  ISO  -- "MutationObserver +<br/>IntersectionObserver" --&gt; PAGE
+  SW  -- "chrome.windows.create({type:popup})<br/>parallel scrape tabs" --&gt; PAGE
+
+  SW  -- "fetch (session headers)<br/>HTML pages + sitemap.xml" --&gt; TARGET
+  SW  -- "saveBusiness, batchSave,<br/>cursor scans" --&gt; IDB
+
+  SW  -- "chrome.alarms<br/>name: keepalive (20s)" --&gt; SW
+  SW  -- "chrome.storage.local<br/>dbId, sessionPool, userSettings,<br/>opportuni_auth, ghost_map_job_queue" --&gt; SW
+
+  classDef sw   fill:#ff8c42,stroke:#cc6f33,color:#0a0a0a;
+  classDef iso  fill:#4a90e2,stroke:#3870a8,color:#fff;
+  classDef main fill:#9b59b6,stroke:#723f88,color:#fff;
+  classDef ui   fill:#27ae60,stroke:#1e8649,color:#fff;
+  classDef off  fill:#e74c3c,stroke:#a83b30,color:#fff;
+  classDef store fill:#1c2330,stroke:#7f8c8d,color:#e6edf3;
+  classDef ext  fill:#21262d,stroke:#6e7681,color:#8b949e,stroke-dasharray:4 3;
+</pre>
+  </div>
+  <p style="color:var(--fg-muted)">
+    Container declarations: <code>manifest.json:25-28</code> (SW), <code>:40-49</code> (ISOLATED at <code>document_idle</code>), <code>:50-60</code> (MAIN at <code>document_start</code>), <code>:37-39</code> (sidepanel), <code>background/index.js:1606-1607</code> (offscreen create). DB name at runtime is assigned in <code>lib/db.js:314</code> as <code>'AppDataStore_' + dbId</code> (8-char persistent ID from <code>chrome.storage.local.dbId</code>). <code>lib/config.js:36</code> declares <code>GhostMapPro_DB_v1</code> as a <strong>pre-init placeholder</strong> read once by the constructor at <code>lib/db.js:267</code> and overwritten by <code>init()</code> before first DB access — so the real IndexedDB name on disk is always <code>AppDataStore_&lt;dbId&gt;</code>. <strong>Correction (2026-05-07)</strong>: an earlier audit pass mis-classified this field as "dead config". Subsequent grep located the constructor reader; the field is retained intentionally (constructor-time fallback) and now documented inline in <code>lib/config.js</code>.
+  </p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §2 ════ -->
+<section id="s2">
+  <h2><span class="anchor">§2</span> Components (56 JS files + manifest)</h2>
+  <p class="lede">Each row corresponds to a real file read. Use the search box at the top to filter by name, layer, or path.</p>
+  <table id="components-table">
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>Layer</th>
+        <th>Role</th>
+        <th>Exports</th>
+        <th>Imports from</th>
+        <th>Consumed by</th>
+        <th class="numcol">LOC</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- ── manifest ── -->
+      <tr><td class="cell-mono">manifest.json</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">MV3 manifest. Declares SW, content scripts (ISOLATED + MAIN), sidepanel, offscreen permission, host_permissions, web_accessible_resources.</td><td>—</td><td>—</td><td>—</td><td class="numcol">73</td></tr>
+
+      <!-- ── background/ ── -->
+      <tr><td class="cell-mono">background/sw.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">1-line wrapper that imports <code>./index.js</code>. Required because <code>manifest.json:26</code> points <code>service_worker</code> here so the type:module entry stays a single import statement.</td><td>—</td><td>./index.js</td><td>chrome runtime</td><td class="numcol">2</td></tr>
+      <tr><td class="cell-mono"><a href="#i-bg-index">background/index.js</a></td><td><span class="badge sw">SW</span></td><td class="cell-purpose">SW entry. Installs message router (30+ actions), boots all singletons (DB, JobQueue, AutoScaler, SystemMonitor, SessionPool, RobotsCompliance), implements handleBusinessFound / handleBusinessEnrichment / _doEnrichmentMerge, broadcastMessage rate-limiter+circuit-breaker, factoryReset, keep-alive alarm.</td><td>handleMessage (private), broadcastMessage</td><td>lib/config, lib/db, lib/utils, lib/urlNormalizer, lib/enrichmentRetryQueue, lib/SitemapDiscovery, lib/opportuni-auth, lib/Statistics, lib/SessionPool, lib/SystemMonitor, lib/AutoScaler, lib/ServiceContainer, lib/RobotsCompliance, lib/sanitize, lib/infrastructure, lib/CircuitBreaker, lib/ExportAPI, jobQueue, PerformanceMonitor, email-scraper-v2, data-exporter, offscreen-manager, area-search, website-extractor, message-validator</td><td>background/sw.js</td><td class="numcol">2,151</td></tr>
+      <tr><td class="cell-mono">background/area-search.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Area Search Turbo. <code>startTurboV3</code> validates config, generates hex grid, opens N popup windows in parallel, wakes manual-mode observer (v9.11), runs scroll loop, extractEnhanced, batch-saves, drains detail-fetcher before cleanup. Mutex-protected tab cleanup. Captcha detector with circuit breaker.</td><td>startTurboV3, pauseTurbo, resumeTurbo, stopTurbo, getTurboStatus, setSaveHandler, _wakeObserversInTabs, _waitForDetailFetcherIdle, _collectDetailFetcherStats</td><td>lib/config, lib/SessionPool, lib/Statistics, lib/TimerRegistry, lib/mutex, lib/CircuitBreaker</td><td>background/index.js</td><td class="numcol">2,569</td></tr>
+      <tr><td class="cell-mono">background/email-scraper-v2.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Per-business sequential email scrape. Speculative-prefetch homepage + sitemap; parses via offscreen with direct fallback; tries prioritized pages (homepage→contact→about); circuit breaker per domain with adaptive cooldown; detects Cloudflare/CAPTCHA; falls back to TabScraperFallback when zero emails or blocking error.</td><td>scrapeEmailForBusiness, fetchWebsiteHTML, parseHTMLInOffscreen, isCloudflareChallenge, isValidScrapableUrl, generatePageUrls, prioritizePages, normalizeEmail, getRotatingHeaders, getSessionHeaders, isCircuitOpen, recordCircuitFailure, recordCircuitSuccess, getCrawlerStats, persistState, restoreState</td><td>lib/config, lib/utils, lib/SitemapDiscovery, lib/db (updateBusiness), lib/SessionPool, lib/Statistics, lib/NavigationHooks, lib/AutoScaler, lib/SystemMonitor, lib/ServiceContainer, lib/RobotsCompliance, offscreen-manager, TabScraperFallback</td><td>background/index.js</td><td class="numcol">1,902</td></tr>
+      <tr><td class="cell-mono">background/email-scraping-controller.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Tiny extracted controller (testability seam) — wraps <code>jobQueue.pause()</code> + <code>chrome.alarms.clear('keepalive')</code> behind <code>createEmailScrapingController({jobQueue, chromeAlarms})</code>. NOT consumed by <code>background/index.js</code> at present (which inlines the same logic). Status: legacy/seam, kept for tests.</td><td>createEmailScrapingController</td><td>lib/utils</td><td>(tests)</td><td class="numcol">34</td></tr>
+      <tr><td class="cell-mono">background/data-exporter.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">CSV / Markdown / URL export. <code>generateCSV</code> emits 50+ columns including R-DETAIL panel fields, R-STATE-FULL APP_INITIALIZATION_STATE catalog (priceHistogram, hoursWeekly, serviceOptions, owner, adminRegions). Excel-safe phone/PIVA via <code>="…"</code> formula form.</td><td>exportData, exportEmailsMarkdown, exportUrls, generateCSV</td><td>lib/db (getBusinesses), lib/utils (escapeCsv), lib/phone-normalizer (formatPhoneForCsv, formatPartitaIvaForCsv), lib/config</td><td>background/index.js</td><td class="numcol">480</td></tr>
+      <tr><td class="cell-mono">background/jobQueue.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Concurrency-controlled job queue. AutoScaler-driven dynamic max, mutex-protected processing loop, Gaussian inter-job delay, burst limiter, circuit breaker, per-domain rate-limit token bucket, per-domain retry budget, exponential backoff with jitter, persistable typed jobs (chrome.storage), failed jobs cap, timer registry.</td><td>JobQueue (class)</td><td>lib/config, lib/utils, lib/AutoScaler, lib/mutex, lib/SystemMonitor</td><td>background/index.js</td><td class="numcol">1,209</td></tr>
+      <tr><td class="cell-mono">background/message-validator.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">M2-SEC1 sender origin validator. Rejects messages from foreign extension IDs and forces destructive actions (<code>factory_reset</code>, <code>clear_data</code>) to originate from extension pages (no <code>sender.tab</code>).</td><td>validateMessageSender</td><td>—</td><td>background/index.js</td><td class="numcol">44</td></tr>
+      <tr><td class="cell-mono">background/offscreen-manager.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Atomic-lock pattern offscreen-document creator. Pings the offscreen up to <code>CONFIG.offscreen.pingMaxAttempts</code> × <code>pingIntervalMs</code> until <code>{status:'alive', source:'offscreen'}</code> response.</td><td>setupOffscreenDocument, ensureOffscreenReady, closeOffscreenDocument</td><td>lib/utils, lib/config</td><td>background/index.js, background/email-scraper-v2.js</td><td class="numcol">199</td></tr>
+      <tr><td class="cell-mono">background/PerformanceMonitor.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Lightweight in-memory metrics: jobsCompleted/Failed, totalProcessingTime, averageProcessingTime, errors-by-type, memoryUsage (Chrome <code>performance.memory</code>).</td><td>PerformanceMonitor (class)</td><td>—</td><td>background/index.js</td><td class="numcol">76</td></tr>
+      <tr><td class="cell-mono">background/TabScraperFallback.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">JS-rendering fallback. Opens an inactive Chrome tab (<code>chrome.tabs.create({active:false})</code>), waits for load, navigates priority paths (lang-aware), injects <code>extractEmailsFromDOM</code> via <code>chrome.scripting.executeScript</code>, returns emails+social+italianTaxCodes. Total timeout 30s; chrome-error://* page detection.</td><td>scrapeWithTab, shouldRetryWithTab, forceCleanupAllTabs, TAB_CONFIG, RETRY_ELIGIBLE_ERRORS</td><td>lib/config, lib/utils, lib/SessionPool, lib/Statistics, email-scraper-v2 (circuit breaker)</td><td>background/email-scraper-v2.js</td><td class="numcol">900</td></tr>
+      <tr><td class="cell-mono">background/website-extractor.js</td><td><span class="badge sw">SW</span></td><td class="cell-purpose">Pulls website URLs from GMB detail pages for businesses lacking one. Worker pool of 3, opens tabs, injects 5 strategies (authority link → "Sito web" button → main panel link → domain regex → globe icon row), updates DB.</td><td>extractMissingWebsites, extractWebsiteFromGMB, pauseWebsiteExtraction, resumeWebsiteExtraction, stopWebsiteExtraction, getWebsiteExtractionStatus, WEBSITE_EXTRACTION_CONFIG</td><td>lib/utils, lib/db (updateBusiness, getBusinessesWithoutWebsite)</td><td>background/index.js</td><td class="numcol">411</td></tr>
+
+      <!-- ── content/gmb ── -->
+      <tr><td class="cell-mono">content/gmb/loader.js</td><td><span class="badge iso">ISO</span></td><td class="cell-purpose">Bootstrap shim. Manifest-injected at <code>document_idle</code>. Dynamic <code>import(chrome.runtime.getURL('content/gmb/index.js'))</code> — pulls the ESM module into a content_script context that otherwise can't use bare <code>type:module</code>.</td><td>—</td><td>(dynamic) content/gmb/index.js</td><td>manifest content_scripts</td><td class="numcol">27</td></tr>
+      <tr><td class="cell-mono">content/gmb/index.js</td><td><span class="badge iso">ISO</span></td><td class="cell-purpose">ISOLATED-world entry. Instantiates <code>DOMObserver</code>, registers <code>chrome.runtime.onMessage</code> for <code>start_scraping</code> / <code>stop_scraping</code> / <code>get_status</code> / <code>force_collect_all</code> / <code>reset</code>. Sends each new business via <code>business_found</code> with retry+backoff on extension-context-invalidated.</td><td>—</td><td>./observer (DOMObserver), lib/config, lib/utils</td><td>content/gmb/loader.js</td><td class="numcol">215</td></tr>
+      <tr><td class="cell-mono">content/gmb/observer.js</td><td><span class="badge iso">ISO</span></td><td class="cell-purpose">DOM observer. <code>MutationObserver</code> on body + <code>IntersectionObserver</code> with random margin (anti-detection); LRU dedup; SelectorEngine extraction; APP_INITIALIZATION_STATE state-map listener (CID→{phone,full record}); detail-panel back-fill (R-DETAIL); auto-fire detail-fetcher (R-DETAIL-FETCH) for cards without phone; selector telemetry flush every 60s.</td><td>DOMObserver (class)</td><td>lib/config, lib/utils, lib/SelectorEngine, lib/phone-normalizer, lib/sanitize</td><td>content/gmb/index.js</td><td class="numcol">1,212</td></tr>
+      <tr><td class="cell-mono">content/gmb/scroller.js</td><td><span class="badge iso">ISO</span></td><td class="cell-purpose">Stub utility class kept for API compatibility (<code>scrollToTop</code>, <code>scrollToBottom</code>, <code>isAtEnd</code>, <code>recordScrollEvent</code>). Not used by manual-mode observer; kept for future features per <code>scroller.js:7-13</code>.</td><td>HumanScroller (class)</td><td>lib/utils</td><td>(none active)</td><td class="numcol">109</td></tr>
+      <tr><td class="cell-mono">content/gmb/maps-state-watcher.js</td><td><span class="badge main">MAIN</span></td><td class="cell-purpose">MAIN-world reader of <code>window.APP_INITIALIZATION_STATE</code>. Decodes the embedded JSPB payload (XSSI <code>)]}'</code> prefixed). Extracts ~32 fields per business keyed by CID. Re-evaluates on history.pushState/replaceState; auto-reloads ONCE if the page was SPA-navigated to <code>/maps/search/</code> from <code>/maps</code> homepage (anemic state).</td><td>—</td><td>—</td><td>manifest content_scripts (MAIN)</td><td class="numcol">698</td></tr>
+      <tr><td class="cell-mono">content/gmb/detail-fetcher.js</td><td><span class="badge main">MAIN</span></td><td class="cell-purpose">MAIN-world fetcher for <code>/maps/preview/place</code>. Builds <code>?pb=…</code> URL from (cid, fid, placeId, lat, lng); same-origin fetch with credentials; XSSI-strip + extract phone/address/website/rating via regex on stringified JSON; concurrency=3, retry+backoff on 429/503/HTML body, kill-switch after 3 consecutive fails; exposes <code>window.__ghostMapDetailFetcherStats()</code>.</td><td>—</td><td>—</td><td>manifest content_scripts (MAIN)</td><td class="numcol">395</td></tr>
+
+      <!-- ── lib/ ── -->
+      <tr><td class="cell-mono">lib/config.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Centralized CONFIG (db, rate-limits, selectors fallback chains, email patterns/blacklist/TLDs, social platforms, page priorities, SessionPool defaults, robots, opportuni, detailFetch, areaSearch). Includes <code>loadConfig()</code> with safeMerge from chrome.storage.</td><td>CONFIG (default + named), loadConfig, getElement, getElements</td><td>—</td><td>~all modules</td><td class="numcol">460</td></tr>
+      <tr><td class="cell-mono">lib/db.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">IndexedDB singleton. Two migrations (initial schema + perf indexes). <code>BatchSaveMutex</code> for concurrent batch writes. Cursor-based <code>getAllBusinessesPaginated</code> generator. <code>_normalizeGoogleMapsUrl</code> delegates to <code>getCanonicalDbKey</code> (single SSOT for keys, v9.10).</td><td>initDB, saveBusiness, getBusiness, getBusinesses, getAllBusinessesPaginated, getBusinessesForEmailScraping, getBusinessesWithoutWebsite, getFailedBusinesses, updateBusiness, deleteBusiness, clearAllBusinesses, getStats, batchSave, default Database instance</td><td>./config, ./utils, ./urlNormalizer</td><td>background/index.js, background/data-exporter.js, background/email-scraper-v2.js, background/website-extractor.js, lib/ExportAPI.js</td><td class="numcol">1,234</td></tr>
+      <tr><td class="cell-mono">lib/urlNormalizer.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">URL normalization SSOT. <code>getCanonicalDbKey()</code> = step1 normalize → step2 https+strip-trailing-slash → step3 <code>searchParams.delete(hl|authuser|biw|bih|dpr)</code> (forces <code>:</code>→<code>%3A</code> via re-serialization). <code>normalizeWebsiteUrl()</code> strips utm_/fbclid/etc. <code>import://</code> synthetic URLs pass through unchanged. <strong>Encoding contract pinned</strong> — see DO NOT REFACTOR guard at <code>:204-219</code>.</td><td>normalizeGoogleMapsUrl, normalizeWebsiteUrl, isSameGoogleMapsPlace, getCanonicalDbKey</td><td>./utils</td><td>lib/db.js, background/index.js</td><td class="numcol">238</td></tr>
+      <tr><td class="cell-mono">lib/enrichmentRetryQueue.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">v9.10 race-window queue. Retries 500ms/1s/2s, hard expiry 30s, max 200 entries (FIFO eviction), idempotent merge on same-key re-enqueue. Drained synchronously by post-save hook in <code>handleBusinessFound</code>.</td><td>enrichmentRetryQueue (singleton), EnrichmentRetryQueue (class)</td><td>./utils</td><td>background/index.js</td><td class="numcol">168</td></tr>
+      <tr><td class="cell-mono">lib/utils.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Logger (broadcasts <code>log_message</code> to UI), random/Gaussian helpers, sleep, retry, debounce/throttle, escapeCsv (formula-injection-safe + DDE-pattern guards), serializeError, isValidPhone (≥9 digits — adjusted 2026-05-05 for IT short landlines), formatPhoneForDisplay.</td><td>logger, randomGaussian, randomInt, randomDelay, sleep, retry, debounce, throttle, safeJsonParse, normalizeUrl, getDomain, serializeError, isValidPhone, normalizePhone, formatPhoneForDisplay, escapeCsv, deepClone, isServiceWorker, isContentScript, generateId, formatTimestamp, percentage, truncate, isInViewport, waitForElement</td><td>./config</td><td>~all modules</td><td class="numcol">770</td></tr>
+      <tr><td class="cell-mono">lib/sanitize.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">M1-SEC content-script-injection hardening. <code>sanitizeString</code> strips HTML tags + control chars; <code>safeMerge</code> blocks <code>__proto__</code>/<code>constructor</code>/<code>prototype</code>; <code>validatePartitaIva</code> applies IT VAT checksum; <code>sanitizeBusinessData</code> wires both into the DOM-extraction boundary.</td><td>sanitizeString, safeMerge, sanitizeBusinessData, normalizePartitaIva, validatePartitaIva, sanitizePartitaIva</td><td>—</td><td>content/gmb/observer.js, background/index.js</td><td class="numcol">219</td></tr>
+      <tr><td class="cell-mono">lib/phone-normalizer.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Phone normalizer for IT/FR/DE/ES/UK markets. Country-context-aware <code>06|07</code> handling (IT landline vs FR mobile). CSV-export Excel-safe formatters for phones and Partita IVA (preserves leading zeros via <code>="…"</code> formula).</td><td>normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv</td><td>—</td><td>content/gmb/observer.js, background/data-exporter.js</td><td class="numcol">135</td></tr>
+      <tr><td class="cell-mono">lib/EmailExtractor.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">DOM-aware email extractor with fast-path (mailto: + simple regex) → slow-path (full DOM walk + obfuscation decode). Strict regex requires word-boundary before email to avoid concatenated extraction. Used by NavigationHooks/email-scraper-v2 paths.</td><td>EmailExtractor (class)</td><td>./utils, ./config</td><td>(internal lib)</td><td class="numcol">868</td></tr>
+      <tr><td class="cell-mono">lib/EmailValidator.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Email format validation (RFC-5322 subset) + 0-100 quality score (business prefix bonus, free-provider penalty, role-based bonus, spam-pattern penalty), domain categorization, blacklist check.</td><td>EmailValidator (class)</td><td>./config</td><td>(internal lib)</td><td class="numcol">277</td></tr>
+      <tr><td class="cell-mono">lib/CircuitBreaker.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Unified circuit breaker module. Per-domain Map; adaptive cooldown by error type (CLOUDFLARE/CAPTCHA: 5min, 429: 1min, 403: 2min, 503: 30s, TIMEOUT: 15s, default: 3min); half-open recovery with N test attempts; cooldownMultiplier×2 on each re-open (max 16×); 5-min periodic cleanup timer.</td><td>isCircuitOpen, isGlobalCircuitOpen, getRemainingCooldown, recordSuccess, recordFailure, cleanup, getStats, reset, startCleanupTimer, stopCleanupTimer, ADAPTIVE_COOLDOWNS, getCooldownForError</td><td>—</td><td>background/area-search.js, background/index.js (shutdown only — circuit breaker logic in email-scraper-v2.js is its own per-domain state)</td><td class="numcol">369</td></tr>
+      <tr><td class="cell-mono">lib/SessionPool.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Crawlee-inspired session pool. Up to 20 sessions, retire on usage(30) / errorScore(5) / age(30min) / 401|403|407|429|503; per-domain block tracking; LRU eviction with memory cap (50MB); auto-persist to chrome.storage every 60s; crypto.randomUUID-backed IDs.</td><td>SessionPool (class), getSessionPool, initializeSessionPool, shutdownSessionPool, resetSessionPool, resetSessionPoolForTest</td><td>./utils, ./FingerprintGenerator</td><td>background/area-search.js, background/email-scraper-v2.js, background/TabScraperFallback.js, background/index.js</td><td class="numcol">906</td></tr>
+      <tr><td class="cell-mono">lib/FingerprintGenerator.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Coherent browser-fingerprint pools (Chrome/Firefox/Edge/Safari × Win/macOS × en-US/it-IT). UA matched to <code>Sec-CH-UA</code> tokens. Backed by <code>data/browser-versions.js</code> (manually maintained version table, last updated 2026-05-03).</td><td>FingerprintGenerator (class)</td><td>./utils, ./data/browser-versions</td><td>lib/SessionPool.js</td><td class="numcol">872</td></tr>
+      <tr><td class="cell-mono">lib/data/browser-versions.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Browser-version constants. Chrome majors [136,135,134,133]; Firefox [136,135,134,128]; Edge [136,135,134,133]; Safari (18.0/17.6/17.5 with WebKit ver). lastUpdated: 2026-05-03.</td><td>BROWSER_VERSIONS</td><td>—</td><td>lib/FingerprintGenerator.js</td><td class="numcol">43</td></tr>
+      <tr><td class="cell-mono">lib/RobotsCompliance.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">RFC-9309 robots.txt parser+enforcer. Identity-aligned: <code>isAllowed(url,{headers})</code> uses caller's session UA for the robots fetch AND the rule-section match, avoiding "two faces" anti-correlation. <code>strictMode</code> toggles fail-open vs fail-closed on transient errors.</td><td>RobotsCompliance (class), robotsCompliance (singleton)</td><td>./utils, ./config</td><td>background/email-scraper-v2.js, background/index.js</td><td class="numcol">364</td></tr>
+      <tr><td class="cell-mono">lib/SitemapDiscovery.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Sitemap discovery: robots.txt → 12 common paths (sitemap.xml, wp-sitemap.xml, …); recursive parse for sitemap-index; multilingual keyword filter (contact/about/team across IT/EN/ES/FR/DE); cap 50 pages.</td><td>SitemapDiscovery (class), sitemapDiscovery (singleton)</td><td>./utils, ./config</td><td>background/email-scraper-v2.js, background/index.js</td><td class="numcol">227</td></tr>
+      <tr><td class="cell-mono">lib/SelectorEngine.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Strategy-based DOM extraction (attribute / selector / content / text_pattern). Per-strategy hit telemetry (R10) so dead Maps classes can be swapped before extraction-rate cratergates. Per-strategy circuit breaker (R16) skips strategies that miss N times consecutively. <code>extractDetailFields()</code> for the R-DETAIL panel.</td><td>SelectorEngine (class)</td><td>./utils</td><td>content/gmb/observer.js</td><td class="numcol">1,035</td></tr>
+      <tr><td class="cell-mono">lib/Statistics.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Crawler-wide statistics (Crawlee-inspired). Request/email/domain/timing metrics; rolling window of last 100 durations; selector-telemetry aggregator (<code>recordSelectorTelemetry</code>) ingested via SW <code>selector_telemetry</code> action; auto-log every 120s.</td><td>CrawlerStatistics (class), getStatistics, setSessionPoolForStats, resetStatistics</td><td>./utils</td><td>background/area-search.js, background/email-scraper-v2.js, background/TabScraperFallback.js, background/index.js</td><td class="numcol">1,064</td></tr>
+      <tr><td class="cell-mono">lib/AutoScaler.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Adaptive concurrency. Rolling success-window weighted toward recent results; scale up at ≥85%, down at &lt;60% or system-overloaded; min/max bounds enforced; manual override path. Singleton with config-conflict detection.</td><td>AutoScaler (class), getAutoScaler, resetAutoScaler, resetAutoScalerForTest</td><td>./utils</td><td>background/jobQueue.js, background/email-scraper-v2.js, background/index.js</td><td class="numcol">411</td></tr>
+      <tr><td class="cell-mono">lib/SystemMonitor.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">5s-interval snapshots of memory (<code>chrome.system.memory</code> → <code>performance.memory</code> fallback), tab count, storage quota. State machine normal→warning→critical with onWarning/onCritical callbacks. Trend analysis on rolling history.</td><td>SystemMonitor (class), getSystemMonitor, initializeSystemMonitor, stopSystemMonitor</td><td>./utils</td><td>background/jobQueue.js, background/email-scraper-v2.js, background/index.js</td><td class="numcol">507</td></tr>
+      <tr><td class="cell-mono">lib/NavigationHooks.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Pre/post/error fetch hook system + 6 default hooks: cloudflareDetectionHook, captchaDetectionHook, rateLimitDetectionHook, softBlockDetectionHook, cookieConsentHook, redirectDetectionHook, errorPagePreHook. Composable, prioritized; outcomes: skip/retry/block/extractedData.</td><td>NavigationHooks (class), getNavigationHooks, resetNavigationHooks, createDefaultHooks, cloudflareDetectionHook, captchaDetectionHook, rateLimitDetectionHook, softBlockDetectionHook, cookieConsentHook, redirectDetectionHook, errorPagePreHook</td><td>./utils</td><td>background/email-scraper-v2.js</td><td class="numcol">611</td></tr>
+      <tr><td class="cell-mono">lib/RequestContext.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Request context object (Crawlee-inspired) — id, url, retry counters, session ref, response, html, timing, extracted-data accumulator, context-aware logger, JSON-serializable summary. Pool with active/completed history.</td><td>RequestContext (class), RequestContextPool, createContext, createBusinessContext, createPageContext, getContextPool</td><td>./utils</td><td>(declared but currently unused in production paths — see §10 audit)</td><td class="numcol">570</td></tr>
+      <tr><td class="cell-mono">lib/TimerRegistry.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Centralized setTimeout/setInterval registry with owner tagging. <code>clearByOwner('area-search')</code> path used by <code>stopTurbo()</code> to clear in-flight timers without leaks.</td><td>TimerRegistry (class), getTimerRegistry, managedSetTimeout, managedSetInterval, managedClearTimeout, managedClearInterval</td><td>./utils</td><td>background/area-search.js</td><td class="numcol">361</td></tr>
+      <tr><td class="cell-mono">lib/TurboStateMachine.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Mutex-protected encapsulation of TURBO_STATE for Area Search. Currently <em>not consumed</em> by <code>area-search.js</code> (which uses a plain <code>TURBO_STATE</code> object inline) — kept for future migration. Status: legacy/seam.</td><td>TurboStateMachine (class)</td><td>./utils, ./mutex</td><td>(none active)</td><td class="numcol">414</td></tr>
+      <tr><td class="cell-mono">lib/mutex.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Generic <code>Mutex</code> primitive. <code>acquire()</code> returns release fn; <code>runExclusive(fn)</code> auto-releases. FIFO queue. Used to serialize critical sections (DB batch save, area-search tab cleanup, TurboStateMachine).</td><td>Mutex (class)</td><td>—</td><td>lib/db.js, background/jobQueue.js, background/area-search.js, lib/TurboStateMachine.js</td><td class="numcol">84</td></tr>
+      <tr><td class="cell-mono">lib/ServiceContainer.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Tiny DI container. <code>register(name, instance)</code> + <code>registerFactory(name, fn)</code> with circular-dependency guard. Singleton <code>container</code> exported.</td><td>ServiceContainer (class), container (singleton)</td><td>—</td><td>background/index.js, background/email-scraper-v2.js</td><td class="numcol">93</td></tr>
+      <tr><td class="cell-mono">lib/infrastructure.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Coordinated 5-phase shutdown — JobQueue → SystemMonitor → AutoScaler → CircuitBreaker.stopCleanupTimer → SessionPool.shutdown. Called from <code>chrome.runtime.onSuspend</code> handler.</td><td>shutdownInfrastructure</td><td>./utils</td><td>background/index.js</td><td class="numcol">100</td></tr>
+      <tr><td class="cell-mono">lib/ExportAPI.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">IO6 programmatic Export API. crypto-backed API key in chrome.storage; query/filter/paginate; export JSON/CSV/Markdown; webhook register/unregister/list (Step 3); 11 message types under <code>API_MESSAGE_TYPES</code> ingested by SW.</td><td>ExportAPI (class), API_MESSAGE_TYPES, API_VERSION, API_ERRORS, getOrCreateApiKey, regenerateApiKey, generateApiKey</td><td>./db, ./utils, ./config</td><td>background/index.js</td><td class="numcol">1,353</td></tr>
+      <tr><td class="cell-mono">lib/geo-grid.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Geo grid generator. Hex packing (<code>generateHexagonalGrid</code>) + square fallback; Haversine distance; Italian-cities lookup table (60 cities); Nominatim fallback for unknown cities; optimal-spacing/zoom heuristics.</td><td>generateHexagonalGrid, generateSquareGrid, generateSearchUrl, generateAllSearchUrls, estimateSearchTime, haversineDistance, destinationPoint, lookupCity, geocodeCity, calculateOptimalSpacing, calculateOptimalZoom, ITALIAN_CITIES, DEFAULT_CONFIG</td><td>—</td><td>(declared, not imported by background/area-search.js — that file embeds its own grid logic; kept as canonical version, see §10 audit)</td><td class="numcol">467</td></tr>
+      <tr><td class="cell-mono">lib/opportuni-auth.js</td><td><span class="badge lib">LIB</span></td><td class="cell-purpose">Opportuni opt-in cloud sync helpers. Get/set bearer token in chrome.storage; <code>deidentifyBusiness()</code> drops email/phone/social before upload; <code>buildSyncPayload</code> + <code>syncToOpportuni</code> POST to <code>CONFIG.opportuni.endpoint</code> with Bearer auth.</td><td>getOpportuniToken, setOpportuniToken, deidentifyBusiness, extractPlaceId, buildSyncPayload, syncToOpportuni</td><td>./config</td><td>background/index.js, ui/sidepanel.js (token persistence inline)</td><td class="numcol">160</td></tr>
+
+      <!-- ── offscreen ── -->
+      <tr><td class="cell-mono">offscreen/index.html</td><td><span class="badge offscreen">OFF</span></td><td class="cell-purpose">Offscreen document host (<code>chrome.offscreen.createDocument</code>, reasons:[DOM_SCRAPING]). Loads <code>parser.js</code>.</td><td>—</td><td>—</td><td>background/offscreen-manager.js</td><td class="numcol">—</td></tr>
+      <tr><td class="cell-mono">offscreen/parser.js</td><td><span class="badge offscreen">OFF</span></td><td class="cell-purpose">DOMParser-backed HTML parser. Listens for <code>{action:'parse_html', target:'offscreen'}</code> with requestId correlation; rejects HTML &gt;5MB; extracts emails (mailto: + Cloudflare data-cfemail XOR-decode + body text), social links, contact form, contact link suggestions, Italian P.IVA/C.F.</td><td>EMAIL_BLACKLIST, VALID_TLDS, PARSER_CONFIG (test-only)</td><td>../lib/config (CONFIG only)</td><td>background/index.js, background/email-scraper-v2.js (via chrome.runtime.sendMessage with target:'offscreen')</td><td class="numcol">548</td></tr>
+
+      <!-- ── ui ── -->
+      <tr><td class="cell-mono">ui/sidepanel.html</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Sidepanel HTML host. Three-phase UI (Discover → Extract → Export); embeds settings modal, opportuni tab, live-stats board.</td><td>—</td><td>—</td><td>manifest.side_panel</td><td class="numcol">—</td></tr>
+      <tr><td class="cell-mono">ui/welcome.html</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">First-install welcome page (opened by SW <code>onInstalled</code>).</td><td>—</td><td>—</td><td>background/index.js</td><td class="numcol">—</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Sidepanel controller. Phase navigation, button debouncing, message-passing to SW (start/stop/email/area/website/export/settings/factory_reset/import_url_batch/sync_to_opportuni) and to ISO content script (start/stop_scraping). 30+ <code>chrome.runtime.onMessage</code> handlers (log_message, business_found, email_found, scraping_progress, area_search_progress, queue_progress, reset_complete, website_extraction_*).</td><td>(window.GhostMapUI namespace)</td><td>(none — uses inline functions; ESM not used at sidepanel root)</td><td>ui/sidepanel.html</td><td class="numcol">2,059</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel-debounce.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">M7-RACE1 mitigation. Standalone debounced wrappers (500ms) for start/stop scraping. Currently sidepanel.js has its own inline <code>createDebouncedClickHandler</code>; this module is parallel infrastructure.</td><td>debouncedStartScraping, debouncedStopScraping, resetDebounceState</td><td>—</td><td>(declared seam, not imported by sidepanel.html script tags)</td><td class="numcol">91</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel-reset.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">M7-MISS7 helper that resets website-extraction state during factory reset. Exports <code>resetWebsiteExtractionState(state, elements)</code>.</td><td>resetWebsiteExtractionState</td><td>—</td><td>(declared seam, not imported by sidepanel.html script tags)</td><td class="numcol">46</td></tr>
+      <tr><td class="cell-mono">ui/welcome.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Welcome page handler — opens <code>https://www.google.com/maps</code> in a new tab on click.</td><td>—</td><td>—</td><td>ui/welcome.html</td><td class="numcol">27</td></tr>
+      <tr><td class="cell-mono">ui/animations.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">UI micro-interactions: AnimatedCounter (eased number transitions), ripple effect on .btn click, skeleton loading helpers.</td><td>(global side-effects only)</td><td>—</td><td>ui/sidepanel.html</td><td class="numcol">428</td></tr>
+      <tr><td class="cell-mono">ui/storage-modal.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Storage details modal. Refresh shows <code>navigator.storage.estimate()</code>, business count via <code>get_stats</code>, batch-delete via <code>delete_business_batch</code>, factory-reset prompt via <code>clear_data</code>.</td><td>(globals exposed: openStorageModal, closeStorageModal, refreshStorageDetails, clearExportedBusinesses, clearOldBusinesses, confirmClearAll)</td><td>—</td><td>ui/sidepanel.html</td><td class="numcol">310</td></tr>
+      <tr><td class="cell-mono">ui/area-search-modal.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Area Search modal. City/radius/keywords/parallel-tabs/spacing form; estimate calculator; sends <code>start_area_search</code> / <code>pause_area_search</code> / <code>resume_area_search</code> / <code>stop_area_search</code> / <code>get_area_search_status</code>; listens for <code>area_search_progress</code> + <code>area_search_complete</code>.</td><td>(global: openAreaSearchModal)</td><td>—</td><td>ui/sidepanel.html</td><td class="numcol">612</td></tr>
+      <tr><td class="cell-mono">ui/failed-modal.js</td><td><span class="badge ui">UI</span></td><td class="cell-purpose">Failed-business modal. Categorizes failures (no-email/cloudflare/timeout/no-website); supports <code>retry_failed_businesses</code> kick.</td><td>(global: openFailedModal)</td><td>—</td><td>ui/sidepanel.html</td><td class="numcol">768</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §3 ════ -->
+<section id="s3">
+  <h2><span class="anchor">§3</span> Dependency Graph</h2>
+  <p class="lede">Edges = real <code>import</code> statements (verified via Read of each file's <code>import</code> block). Subgraphs cluster by execution context. Inferred-by-naming relationships are not drawn.</p>
+  <div class="mermaid-host">
+<pre class="mermaid">
+graph LR
+  subgraph SW["Service Worker"]
+    direction TB
+    bgsw["background/sw.js"]:::sw --&gt; bgidx["background/index.js"]:::sw
+    bgidx --&gt; bgarea["background/area-search.js"]:::sw
+    bgidx --&gt; bgemail["background/email-scraper-v2.js"]:::sw
+    bgidx --&gt; bgexport["background/data-exporter.js"]:::sw
+    bgidx --&gt; bgjq["background/jobQueue.js"]:::sw
+    bgidx --&gt; bgperf["background/PerformanceMonitor.js"]:::sw
+    bgidx --&gt; bgoff["background/offscreen-manager.js"]:::sw
+    bgidx --&gt; bgmsv["background/message-validator.js"]:::sw
+    bgidx --&gt; bgweb["background/website-extractor.js"]:::sw
+    bgemail --&gt; bgtab["background/TabScraperFallback.js"]:::sw
+    bgemail --&gt; bgoff
+    bgemail --&gt; bgexport
+    bgtab --&gt; bgemail
+  end
+
+  subgraph ISO["Content ISOLATED"]
+    direction TB
+    iso_loader["content/gmb/loader.js"]:::iso --&gt; iso_idx["content/gmb/index.js"]:::iso
+    iso_idx --&gt; iso_obs["content/gmb/observer.js"]:::iso
+    iso_idx --&gt; iso_scr["content/gmb/scroller.js"]:::iso
+  end
+
+  subgraph MAIN["Content MAIN"]
+    direction TB
+    main_state["content/gmb/maps-state-watcher.js"]:::main
+    main_detail["content/gmb/detail-fetcher.js"]:::main
+  end
+
+  subgraph OFF["Offscreen"]
+    direction TB
+    off_parser["offscreen/parser.js"]:::off
+  end
+
+  subgraph UI["Sidepanel"]
+    direction TB
+    ui_panel["ui/sidepanel.js"]:::ui
+    ui_anim["ui/animations.js"]:::ui
+    ui_storage["ui/storage-modal.js"]:::ui
+    ui_area["ui/area-search-modal.js"]:::ui
+    ui_failed["ui/failed-modal.js"]:::ui
+    ui_welcome["ui/welcome.js"]:::ui
+    ui_dbnc["ui/sidepanel-debounce.js"]:::ui
+    ui_rst["ui/sidepanel-reset.js"]:::ui
+  end
+
+  subgraph LIB["Shared lib/"]
+    direction TB
+    lib_cfg["lib/config.js"]:::lib
+    lib_utl["lib/utils.js"]:::lib
+    lib_db["lib/db.js"]:::lib
+    lib_url["lib/urlNormalizer.js"]:::lib
+    lib_retry["lib/enrichmentRetryQueue.js"]:::lib
+    lib_san["lib/sanitize.js"]:::lib
+    lib_phn["lib/phone-normalizer.js"]:::lib
+    lib_se["lib/SelectorEngine.js"]:::lib
+    lib_ee["lib/EmailExtractor.js"]:::lib
+    lib_ev["lib/EmailValidator.js"]:::lib
+    lib_cb["lib/CircuitBreaker.js"]:::lib
+    lib_sp["lib/SessionPool.js"]:::lib
+    lib_fp["lib/FingerprintGenerator.js"]:::lib
+    lib_bv["lib/data/browser-versions.js"]:::lib
+    lib_rc["lib/RobotsCompliance.js"]:::lib
+    lib_sm["lib/SitemapDiscovery.js"]:::lib
+    lib_st["lib/Statistics.js"]:::lib
+    lib_as["lib/AutoScaler.js"]:::lib
+    lib_sys["lib/SystemMonitor.js"]:::lib
+    lib_nh["lib/NavigationHooks.js"]:::lib
+    lib_rq["lib/RequestContext.js"]:::lib
+    lib_tr["lib/TimerRegistry.js"]:::lib
+    lib_tsm["lib/TurboStateMachine.js"]:::lib
+    lib_mx["lib/mutex.js"]:::lib
+    lib_sc["lib/ServiceContainer.js"]:::lib
+    lib_inf["lib/infrastructure.js"]:::lib
+    lib_exp["lib/ExportAPI.js"]:::lib
+    lib_geo["lib/geo-grid.js"]:::lib
+    lib_opp["lib/opportuni-auth.js"]:::lib
+  end
+
+  %% lib internal edges
+  lib_db --&gt; lib_cfg
+  lib_db --&gt; lib_utl
+  lib_db --&gt; lib_url
+  lib_url --&gt; lib_utl
+  lib_retry --&gt; lib_utl
+  lib_utl --&gt; lib_cfg
+  lib_se --&gt; lib_utl
+  lib_ee --&gt; lib_utl
+  lib_ee --&gt; lib_cfg
+  lib_ev --&gt; lib_cfg
+  lib_sp --&gt; lib_utl
+  lib_sp --&gt; lib_fp
+  lib_fp --&gt; lib_utl
+  lib_fp --&gt; lib_bv
+  lib_rc --&gt; lib_utl
+  lib_rc --&gt; lib_cfg
+  lib_sm --&gt; lib_utl
+  lib_sm --&gt; lib_cfg
+  lib_st --&gt; lib_utl
+  lib_as --&gt; lib_utl
+  lib_sys --&gt; lib_utl
+  lib_nh --&gt; lib_utl
+  lib_rq --&gt; lib_utl
+  lib_tr --&gt; lib_utl
+  lib_tsm --&gt; lib_utl
+  lib_tsm --&gt; lib_mx
+  lib_inf --&gt; lib_utl
+  lib_exp --&gt; lib_db
+  lib_exp --&gt; lib_utl
+  lib_exp --&gt; lib_cfg
+  lib_opp --&gt; lib_cfg
+
+  %% bg → lib
+  bgidx --&gt; lib_cfg
+  bgidx --&gt; lib_db
+  bgidx --&gt; lib_utl
+  bgidx --&gt; lib_url
+  bgidx --&gt; lib_retry
+  bgidx --&gt; lib_sm
+  bgidx --&gt; lib_opp
+  bgidx --&gt; lib_st
+  bgidx --&gt; lib_sp
+  bgidx --&gt; lib_sys
+  bgidx --&gt; lib_as
+  bgidx --&gt; lib_sc
+  bgidx --&gt; lib_rc
+  bgidx --&gt; lib_san
+  bgidx --&gt; lib_inf
+  bgidx --&gt; lib_cb
+  bgidx --&gt; lib_exp
+  bgarea --&gt; lib_cfg
+  bgarea --&gt; lib_sp
+  bgarea --&gt; lib_st
+  bgarea --&gt; lib_tr
+  bgarea --&gt; lib_mx
+  bgarea --&gt; lib_cb
+  bgemail --&gt; lib_cfg
+  bgemail --&gt; lib_utl
+  bgemail --&gt; lib_sm
+  bgemail --&gt; lib_db
+  bgemail --&gt; lib_sp
+  bgemail --&gt; lib_st
+  bgemail --&gt; lib_nh
+  bgemail --&gt; lib_as
+  bgemail --&gt; lib_sys
+  bgemail --&gt; lib_sc
+  bgemail --&gt; lib_rc
+  bgexport --&gt; lib_db
+  bgexport --&gt; lib_utl
+  bgexport --&gt; lib_phn
+  bgexport --&gt; lib_cfg
+  bgjq --&gt; lib_cfg
+  bgjq --&gt; lib_utl
+  bgjq --&gt; lib_as
+  bgjq --&gt; lib_mx
+  bgjq --&gt; lib_sys
+  bgoff --&gt; lib_utl
+  bgoff --&gt; lib_cfg
+  bgtab --&gt; lib_cfg
+  bgtab --&gt; lib_utl
+  bgtab --&gt; lib_sp
+  bgtab --&gt; lib_st
+  bgweb --&gt; lib_utl
+  bgweb --&gt; lib_db
+
+  %% iso → lib
+  iso_idx --&gt; lib_cfg
+  iso_idx --&gt; lib_utl
+  iso_obs --&gt; lib_cfg
+  iso_obs --&gt; lib_utl
+  iso_obs --&gt; lib_se
+  iso_obs --&gt; lib_phn
+  iso_obs --&gt; lib_san
+  iso_scr --&gt; lib_utl
+
+  %% offscreen → lib
+  off_parser --&gt; lib_cfg
+
+  classDef sw   fill:#ff8c42,stroke:#cc6f33,color:#0a0a0a;
+  classDef iso  fill:#4a90e2,stroke:#3870a8,color:#fff;
+  classDef main fill:#9b59b6,stroke:#723f88,color:#fff;
+  classDef off  fill:#e74c3c,stroke:#a83b30,color:#fff;
+  classDef ui   fill:#27ae60,stroke:#1e8649,color:#fff;
+  classDef lib  fill:#7f8c8d,stroke:#5b6566,color:#fff;
+</pre>
+  </div>
+  <p style="color:var(--fg-muted)">
+    Notes: <code>ui/*</code> files are not ESM and are loaded as classic <code>&lt;script&gt;</code> tags from <code>ui/sidepanel.html</code>; they do not <code>import</code> anything (verified by reading the files), hence no edges from UI to lib are drawn. <code>content/gmb/maps-state-watcher.js</code> and <code>content/gmb/detail-fetcher.js</code> run in MAIN world and intentionally have no module imports (verified by file head). <code>lib/TurboStateMachine.js</code>, <code>lib/RequestContext.js</code>, <code>lib/geo-grid.js</code> are exported but currently not consumed by any active path (see §10 audit).
+  </p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §4 ════ -->
+<section id="s4">
+  <h2><span class="anchor">§4</span> Message-Passing Matrix</h2>
+  <p class="lede">All <code>chrome.runtime.sendMessage</code> action types observable as string literals. Senders/receivers cited as <code>file:line</code>. Payload schemas list real fields only; "—" means no payload. Actions for which I could not locate a sender or receiver are excluded entirely.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>action</th>
+        <th>Sender</th>
+        <th>Receiver</th>
+        <th>Payload schema</th>
+        <th>Response</th>
+        <th>Side effects</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="cell-mono">ping</td><td>any (e.g. probe)</td><td><code>background/index.js:447</code> AND offscreen <code>offscreen/parser.js:121</code> (when <code>target:'offscreen'</code>)</td><td>—</td><td><code>{status:'alive', timestamp}</code></td><td>none</td></tr>
+      <tr><td class="cell-mono">heartbeat</td><td><code>background/index.js:2081</code> (self-ping in <code>startKeepAlive</code>) and <code>:2094</code> (alarm tick)</td><td><code>background/index.js:450</code></td><td>—</td><td><code>{status:'alive', type:'heartbeat', timestamp}</code></td><td>resets SW idle timer</td></tr>
+      <tr><td class="cell-mono">business_found</td><td><code>content/gmb/index.js:119</code> (<code>handleNewBusiness</code> with retry+backoff)</td><td><code>background/index.js:454</code> → <code>handleBusinessFound</code></td><td>full business record (googleMapsUrl, title, phone, website, rating, reviews, address, category, openingHours, state-derived fields)</td><td><code>{status:'saved'|'duplicate', id}</code></td><td>save to IDB + drain enrichmentRetryQueue post-save</td></tr>
+      <tr><td class="cell-mono">business_enrichment</td><td><code>content/gmb/observer.js:651</code> (R-DETAIL panel) and <code>:437</code> (R-DETAIL-FETCH network result)</td><td><code>background/index.js:457</code> → <code>handleBusinessEnrichment</code></td><td><code>{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone, website, address, rating}}</code></td><td><code>{status:'enriched'|'queued'|'rejected'|'error', id?, error?}</code></td><td>fill-the-holes merge into existing record OR enqueue to retry queue</td></tr>
+      <tr><td class="cell-mono">selector_telemetry</td><td><code>content/gmb/observer.js:703</code> (<code>_flushSelectorTelemetry</code> every 60s)</td><td><code>background/index.js:466</code></td><td><code>{snapshot: Array&lt;{signature, hits, attempts, lastHitAt}&gt;}</code></td><td><code>{ok:true|false}</code></td><td>aggregates into Statistics singleton</td></tr>
+      <tr><td class="cell-mono">save_business_batch</td><td><code>background/area-search.js:842</code> (<code>saveBatchViaMessages</code> fallback)</td><td><code>background/index.js:488</code> → <code>handleBusinessBatch</code></td><td><code>{businesses: Business[]}</code></td><td><code>{saved, duplicates, errors}</code></td><td>per-row <code>handleBusinessFound</code></td></tr>
+      <tr><td class="cell-mono">import_url_batch</td><td><code>ui/sidepanel.js:1799</code></td><td><code>background/index.js:492</code></td><td><code>{urls: string[]}</code></td><td><code>{success, saved, duplicates, errors}</code></td><td>creates synthetic <code>import://</code>-prefixed business rows</td></tr>
+      <tr><td class="cell-mono">update_config</td><td>(declared, no live caller in current codebase)</td><td><code>background/index.js:496</code></td><td><code>{settings?, config?:{selectors?}}</code></td><td>—</td><td>updates jobQueue rate / safeMerge into CONFIG.selectors</td></tr>
+      <tr><td class="cell-mono">start_email_scraping</td><td><code>ui/sidepanel.js:640</code></td><td><code>background/index.js:515</code></td><td>—</td><td><code>{status, count|reason|hint}</code></td><td>starts JobQueue, keepalive alarm, broadcasts <code>scraping_progress</code></td></tr>
+      <tr><td class="cell-mono">stop_email_scraping</td><td><code>ui/sidepanel.js:686</code></td><td><code>background/index.js:518</code></td><td>—</td><td><code>{status:'paused'}</code></td><td>jobQueue.requestCancellation + pause; stops keepalive</td></tr>
+      <tr><td class="cell-mono">resume_email_scraping</td><td><code>ui/sidepanel.js:665</code></td><td><code>background/index.js:521</code></td><td>—</td><td><code>{status:'resumed', pending, active}</code></td><td>jobQueue.resume()</td></tr>
+      <tr><td class="cell-mono">retry_failed_businesses</td><td><code>ui/sidepanel.js:703</code> AND <code>ui/failed-modal.js:410</code></td><td><code>background/index.js:533</code></td><td>—</td><td><code>{success, count|noFailed}</code></td><td>resets emailScraped flag in DB and re-enqueues</td></tr>
+      <tr><td class="cell-mono">export_data</td><td><code>ui/sidepanel.js:1066</code></td><td><code>background/index.js:579</code></td><td>—</td><td><code>{status, csv, count}</code></td><td>generates CSV in-memory</td></tr>
+      <tr><td class="cell-mono">export_emails_markdown</td><td><code>ui/sidepanel.js:1087</code></td><td><code>background/index.js:582</code></td><td>—</td><td><code>{status, markdown, count}</code></td><td>generates MD in-memory</td></tr>
+      <tr><td class="cell-mono">export_urls</td><td>(declared, no live caller located in current ui/sidepanel.js — handler still wired)</td><td><code>background/index.js:585</code></td><td>—</td><td><code>{status, urls, count}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_stats</td><td><code>ui/sidepanel.js:810</code>, <code>ui/storage-modal.js:178</code>, <code>ui/area-search-modal.js:582</code></td><td><code>background/index.js:588</code></td><td>—</td><td><code>{total, withEmail, withPhone, withWebsite, scraped, …, queue, active, queueStats}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_live_stats</td><td><code>ui/sidepanel.js:1289</code> (live-stats poller)</td><td><code>background/index.js:592</code></td><td>—</td><td>Statistics snapshot</td><td>—</td></tr>
+      <tr><td class="cell-mono">get_autoscaler_stats</td><td><code>ui/sidepanel.js:1338</code> (live-stats poller)</td><td><code>background/index.js:601</code></td><td>—</td><td><code>{autoscaler, system}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">update_settings</td><td><code>ui/sidepanel.js</code> settings-modal save</td><td><code>background/index.js:613</code></td><td><code>{settings:{maxConcurrent, rateLimit, timeout}}</code></td><td><code>{status:'updated', applied:true}</code></td><td>clamps to validated ranges; updates jobQueue + CONFIG; loadSettings()</td></tr>
+      <tr><td class="cell-mono">clear_data</td><td><code>ui/storage-modal.js:298</code></td><td><code>background/index.js:668</code></td><td>—</td><td><code>{status:'cleared'}</code></td><td>clears IDB businesses store + jobQueue.clear()</td></tr>
+      <tr><td class="cell-mono">delete_business</td><td><code>ui/sidepanel.js</code> single-delete path (DB-modal)</td><td><code>background/index.js:671</code></td><td><code>{url}</code></td><td><code>{success, error?}</code></td><td>deletes single business by canonical key</td></tr>
+      <tr><td class="cell-mono">delete_business_batch</td><td><code>ui/storage-modal.js:231</code> AND <code>:270</code></td><td><code>background/index.js:686</code></td><td><code>{urls: string[]}</code></td><td><code>{success, deleted, errors, total}</code></td><td>O(N) sequential <code>deleteBusiness</code></td></tr>
+      <tr><td class="cell-mono">factory_reset</td><td><code>ui/sidepanel.js:1131</code></td><td><code>background/index.js:710</code> (gated by <code>message-validator</code>: must be tab-less)</td><td>—</td><td><code>{status:'success'|'error', message|error}</code></td><td>stops queue, deletes IDB DBs (multiple candidate names), clears chrome.storage.local/sync/session, resets singletons (Statistics, SessionPool, AutoScaler, SystemMonitor.history), reinit DB</td></tr>
+      <tr><td class="cell-mono">get_queue_status</td><td><code>ui/sidepanel.js:811</code></td><td><code>background/index.js:715</code></td><td>—</td><td>JobQueue status object</td><td>—</td></tr>
+      <tr><td class="cell-mono">get_failed_jobs</td><td>(declared)</td><td><code>background/index.js:718</code></td><td>—</td><td><code>{failed: Job[], count}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">retry_failed_jobs</td><td>(declared)</td><td><code>background/index.js:725</code></td><td>—</td><td><code>{status:'retrying', count}</code></td><td>requeues in-memory jobQueue failures</td></tr>
+      <tr><td class="cell-mono">get_failed_businesses_count</td><td><code>ui/failed-modal.js</code> categorize</td><td><code>background/index.js:730</code></td><td>—</td><td><code>{count, categories:{noEmail, cloudflare, timeout, error}}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">start_area_search</td><td><code>ui/area-search-modal.js:494</code></td><td><code>background/index.js:738</code> → <code>AreaSearch.start</code></td><td><code>{city, radiusKm, keywords, spacingKm?, parallelTabs?, turboMode?}</code></td><td><code>{status:'started'|'already_running'|'error', totalSearches?, batches?, errorType?}</code></td><td>boots Area Search; emits <code>area_search_progress</code> + …_complete; opens N popup windows</td></tr>
+      <tr><td class="cell-mono">pause_area_search</td><td><code>ui/area-search-modal.js:533</code></td><td><code>background/index.js:743</code></td><td>—</td><td><code>{status:'paused'}</code></td><td>TURBO_STATE.isPaused=true</td></tr>
+      <tr><td class="cell-mono">resume_area_search</td><td><code>ui/area-search-modal.js:530</code></td><td><code>background/index.js:746</code></td><td>—</td><td><code>{status:'resumed'}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">stop_area_search</td><td><code>ui/area-search-modal.js:541</code></td><td><code>background/index.js:749</code></td><td>—</td><td><code>{status:'stopped', cleanedUp}</code></td><td>mutex-protected tab cleanup; clears area-search-owned timers</td></tr>
+      <tr><td class="cell-mono">get_area_search_status</td><td><code>ui/area-search-modal.js:380</code> AND <code>:527</code></td><td><code>background/index.js:754</code></td><td>—</td><td><code>{isRunning, isPaused, stats}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">extract_missing_websites</td><td><code>ui/sidepanel.js:537</code></td><td><code>background/index.js:759</code></td><td>—</td><td><code>{processed, found, errors}</code> on completion (synchronous handler)</td><td>opens 3 worker tabs; broadcasts <code>website_extraction_progress</code> per business</td></tr>
+      <tr><td class="cell-mono">pause_website_extraction</td><td><code>ui/sidepanel.js:595</code></td><td><code>background/index.js:762</code></td><td>—</td><td><code>{status:'paused'|'not_running'}</code></td><td>worker loop checks <code>isPaused</code></td></tr>
+      <tr><td class="cell-mono">resume_website_extraction</td><td><code>ui/sidepanel.js:605</code></td><td><code>background/index.js:765</code></td><td>—</td><td><code>{status:'resumed'|'not_paused'}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">stop_website_extraction</td><td>(declared)</td><td><code>background/index.js:768</code></td><td>—</td><td><code>{status:'stopped'}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_website_extraction_status</td><td>(declared)</td><td><code>background/index.js:771</code></td><td>—</td><td><code>{isRunning, isPaused}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_businesses_without_website</td><td>(declared)</td><td><code>background/index.js:774</code></td><td>—</td><td><code>{status, count, businesses}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_performance_stats</td><td>(declared)</td><td><code>background/index.js:783</code></td><td>—</td><td><code>{status, stats:{…}, queue}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">get_all_businesses</td><td><code>ui/storage-modal.js:212</code> AND <code>:253</code></td><td><code>background/index.js:790</code></td><td>—</td><td><code>{status, businesses, count}</code></td><td>full table dump</td></tr>
+      <tr><td class="cell-mono">log_message</td><td><code>lib/utils.js:74</code> (logger broadcast, throttled per-level)</td><td><code>background/index.js:808</code> (no-op) AND <code>ui/sidepanel.js:1525</code> (activity feed)</td><td><code>{level, message, timestamp, prefix}</code></td><td>null (SW); UI handler updates activity panel</td><td>—</td></tr>
+      <tr><td class="cell-mono">parse_html</td><td><code>background/index.js:1412</code> AND <code>background/email-scraper-v2.js:1156</code></td><td><code>offscreen/parser.js:78</code></td><td><code>{html, url, requestId, target:'offscreen'}</code></td><td><code>{success, data:{emails, socialLinks, contactForm, contactLinks, italianTaxCodes, title}, source:'offscreen', requestId}</code></td><td>15s caller-side timeout; fallback to <code>parseHTMLDirect</code></td></tr>
+      <tr><td class="cell-mono">sync_to_opportuni</td><td><code>ui/sidepanel.js:2039</code></td><td><code>background/index.js:838</code></td><td><code>{snapshotId?, coverageComplete?, businesses?}</code></td><td><code>{success, batch_size, …}</code></td><td>POSTs de-identified payload to <code>CONFIG.opportuni.endpoint</code></td></tr>
+      <tr><td class="cell-mono">api_get_key / api_regenerate_key</td><td>external (programmatic)</td><td><code>background/index.js:828</code> / <code>:833</code></td><td>—</td><td><code>{success, apiKey}</code></td><td>generates/persists 32-hex API key in chrome.storage</td></tr>
+      <tr><td class="cell-mono">api_get_businesses, api_get_business, api_get_stats, api_export_json, api_export_csv, api_export_markdown, api_register_webhook, api_unregister_webhook, api_list_webhooks, api_get_version, api_health_check</td><td>external API consumers</td><td><code>background/index.js:815-826</code> → <code>ExportAPI.handleApiMessage</code></td><td>varies per route (see <code>lib/ExportAPI.js</code> handlers)</td><td><code>{success, data?, error?}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">start_scraping</td><td><code>ui/sidepanel.js:445</code> AND <code>ui/sidepanel-debounce.js:27</code> AND <code>background/area-search.js:993</code> (Area Search wake)</td><td><code>content/gmb/index.js:161</code></td><td>—</td><td><code>{status:'started'|'already_running'|'error'}</code></td><td>boots DOMObserver in tab</td></tr>
+      <tr><td class="cell-mono">stop_scraping</td><td><code>ui/sidepanel.js:471</code> AND <code>ui/sidepanel-debounce.js:37</code></td><td><code>content/gmb/index.js:181</code></td><td>—</td><td><code>{status:'stopped'|'not_running', stats?}</code></td><td>observer.stop()</td></tr>
+      <tr><td class="cell-mono">force_collect_all</td><td>(declared in handler — no live caller located)</td><td><code>content/gmb/index.js:165</code></td><td>—</td><td><code>{status:'collected', found, added, alreadyProcessed}</code></td><td>bypasses IntersectionObserver</td></tr>
+      <tr><td class="cell-mono">get_status</td><td>(declared)</td><td><code>content/gmb/index.js:185</code></td><td>—</td><td><code>{isMonitoring, stats, pageUrl}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">reset</td><td>(declared)</td><td><code>content/gmb/index.js:189</code></td><td>—</td><td><code>{status:'reset'|'no_observer'}</code></td><td>—</td></tr>
+      <tr><td class="cell-mono">scraping_progress</td><td><code>background/index.js:303</code> (broadcast on each job complete)</td><td><code>ui/sidepanel.js:1604</code></td><td><code>{current, total, currentItem}</code></td><td>—</td><td>UI progress bar update</td></tr>
+      <tr><td class="cell-mono">queue_progress</td><td><code>background/index.js:1265</code></td><td><code>ui/sidepanel.js:1671</code></td><td><code>{queued, total, message}</code></td><td>—</td><td>queueing-feedback UI</td></tr>
+      <tr><td class="cell-mono">queue_ready</td><td><code>background/index.js:1308</code></td><td><code>ui/sidepanel.js:1672</code></td><td><code>{count, message}</code></td><td>—</td><td>UI signals "all jobs queued"</td></tr>
+      <tr><td class="cell-mono">email_scraping_started</td><td><code>background/index.js:569</code> (emitted from <code>retry_failed_businesses</code> path)</td><td>(no UI listener wired today — see §10 audit)</td><td><code>{totalBusinesses}</code></td><td>—</td><td>—</td></tr>
+      <tr><td class="cell-mono">email_scraping_finished</td><td><code>background/index.js:282</code> AND <code>:1170</code></td><td><code>ui/sidepanel.js:1656</code></td><td><code>{stats|count|message|found|processed}</code></td><td>—</td><td>UI marks phase complete</td></tr>
+      <tr><td class="cell-mono">email_found</td><td><code>background/index.js:1376</code></td><td><code>ui/sidepanel.js:1593</code></td><td><code>{id, email, source}</code></td><td>—</td><td>activity feed</td></tr>
+      <tr><td class="cell-mono">reset_complete</td><td><code>background/index.js:1859</code></td><td><code>ui/sidepanel.js:1677</code></td><td><code>{timestamp}</code></td><td>—</td><td>UI toasts and reloads stats</td></tr>
+      <tr><td class="cell-mono">website_extraction_progress</td><td><code>background/website-extractor.js:119</code> AND <code>:155</code></td><td><code>ui/sidepanel.js:1682</code></td><td><code>{current, total, currentItem}</code></td><td>—</td><td>—</td></tr>
+      <tr><td class="cell-mono">website_extraction_finished</td><td><code>background/website-extractor.js:199</code></td><td><code>ui/sidepanel.js:1695</code></td><td><code>{processed, found, errors}</code></td><td>—</td><td>—</td></tr>
+      <tr><td class="cell-mono">website_extraction_paused / _resumed</td><td><code>background/website-extractor.js:45</code> / <code>:60</code></td><td><code>ui/sidepanel.js:1719</code> / <code>:1723</code></td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td class="cell-mono">area_search_progress</td><td><code>background/area-search.js:2304</code> (<code>broadcastProgress</code>)</td><td><code>ui/area-search-modal.js:369</code></td><td><code>{isRunning, isPaused, current, total, percent, currentBatch, totalBatches, elapsed, remaining, stats, turboMode}</code></td><td>—</td><td>UI progress bars</td></tr>
+      <tr><td class="cell-mono">area_search_complete</td><td><code>background/area-search.js:2333</code> (<code>finishTurbo</code>)</td><td><code>ui/area-search-modal.js:371</code></td><td><code>{duration, stats}</code></td><td>—</td><td>completion alert</td></tr>
+      <tr><td class="cell-mono">area_search_warning</td><td><code>background/area-search.js:587</code> (max circuit-wait reached)</td><td>(no UI listener wired today — see §10 audit)</td><td><code>{message, cooldownMs}</code></td><td>—</td><td>—</td></tr>
+      <tr><td class="cell-mono">area_search_captcha_detected</td><td><code>background/area-search.js:149</code></td><td>(no UI listener wired today — see §10 audit)</td><td><code>{cooldownMs, resumeAt}</code></td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <p style="color:var(--fg-muted)">
+    Cross-world bridge messages (NOT going through chrome.runtime — they use <code>window.postMessage</code> with <code>targetOrigin: location.origin</code>) are documented separately in §1: <code>gmp:state-map</code>, <code>gmp:state-map-request</code>, <code>gmp:detail:request</code>, <code>gmp:detail:response</code>, <code>gmp:detail:flag-request</code>, <code>gmp:detail:flag-state</code>. See <code>content/gmb/maps-state-watcher.js:550-557</code> and <code>content/gmb/detail-fetcher.js:33-40</code>.
+  </p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §5 ════ -->
+<section id="s5">
+  <h2><span class="anchor">§5</span> State Machines</h2>
+
+  <h3>5.1 TURBO_STATE — Area Search lifecycle</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --&gt; idle
+  idle --&gt; running : startTurboV3 (background/area-search.js:469)
+  running --&gt; paused : pauseTurbo (background/area-search.js:2474)
+  paused --&gt; running : resumeTurbo (background/area-search.js:2475)
+  running --&gt; running : runTurboV3 batch loop (:1080)\n+ resetTurboState every 5 batches (:1337)
+  running --&gt; saturated : 3× consecutive low-yield batches\n(LOW_YIELD_THRESHOLD=2, MAX_CONSECUTIVE_LOW_YIELD=3) (:1262-1273)
+  running --&gt; aborted : MAX_CONSECUTIVE_BATCH_ERRORS=3 (:1282-1287)
+  running --&gt; completed : finishTurbo (:2321)
+  saturated --&gt; completed : finishTurbo (:2321)
+  aborted --&gt; idle : resetTurboState (:1286)
+  completed --&gt; idle : resetTurboState (:2341)
+  paused --&gt; idle : stopTurbo (:2476) — mutex-protected tab cleanup\n+ TimerRegistry.clearByOwner('area-search')
+  running --&gt; idle : stopTurbo (:2476)
+</pre>
+  </div>
+  <p style="color:var(--fg-muted)">Concurrency=<code>parallelTabs</code> (1-12 enforced by SECURITY_LIMITS.MAX_PARALLEL_TABS at <code>area-search.js:198</code>). Each running batch runs the inner state machine in 5.1.1 below. <strong>Convention</strong>: <code>file:line</code> references in this section point to the <em>function definition</em> (e.g. <code>resetTurboState</code> is defined at <code>:286</code>); call sites are noted explicitly when relevant (e.g. <code>:1337</code> for the every-5-batch reset).</p>
+
+  <h3>5.1.1 NSA scroll engine — inner state machine (per popup tab)</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --&gt; INITIALIZING
+  INITIALIZING --&gt; SCROLLING : container.isScrollable\n(StateMachine.transition area-search.js:2140)
+  INITIALIZING --&gt; COMPLETE : not scrollable / no_results (:2127-2138)
+  SCROLLING --&gt; WAITING_CONTENT : smoothScroll done (:2185)
+  SCROLLING --&gt; COMPLETE : scrollCount &gt;= maxScrolls (200) (:2145)
+  WAITING_CONTENT --&gt; SCROLLING : not yet 3+ signals (:2207)
+  WAITING_CONTENT --&gt; VERIFYING : 3+ of 5 completion signals\n(endText, googleEndMarker, atPhysicalBottom,\nnoNewMutations, heightStable) (:2200)
+  VERIFYING --&gt; COMPLETE : confidence ≥ 0.4 OR verifyAttempts &gt;= 2 (:2236)
+  VERIFYING --&gt; SCROLLING : false positive (:2243-2250)
+  COMPLETE --&gt; [*] : window.__GHOST_SCROLL_COMPLETE__=true (:2266)
+</pre>
+  </div>
+
+  <h3>5.2 EnrichmentRetryQueue entry — race-window lifecycle</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --&gt; enqueued : enqueue(dbKey, payload, onRetry)\n(lib/enrichmentRetryQueue.js:56)
+  enqueued --&gt; retry_pending : timers scheduled\nRETRY_SCHEDULE_MS=[500,1000,2000] (:37)
+  retry_pending --&gt; retry_pending : same-key re-enqueue merges fields\n(:60-71)
+  retry_pending --&gt; drained_post_save : handleBusinessFound calls\ntakeIfReady(dbKey) (:107-115)\n+ enrichmentRetryQueue.takeIfReady in\nbackground/index.js:975
+  retry_pending --&gt; drained_timer : _fireRetry succeeds\n(:117-132) — onRetry returns true
+  retry_pending --&gt; expired : MAX_AGE_MS=30_000 (:36, :91, :134)
+  retry_pending --&gt; evicted_FIFO : queue.size &gt;= MAX_QUEUE_SIZE=200\n(:35, :73-78) — oldest dropped
+  drained_post_save --&gt; [*]
+  drained_timer --&gt; [*]
+  expired --&gt; [*]
+  evicted_FIFO --&gt; [*]
+</pre>
+  </div>
+
+  <h3>5.3 Detail-fetcher kill-switch (MAIN-world)</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --&gt; armed : install (content/gmb/detail-fetcher.js:30-31)
+  armed --&gt; armed : fetchPlaceDetail success\n(consecutiveFails=0) (:243-249)
+  armed --&gt; cooldown : http_400 non-rate-limit\n(consecutiveFails++, single-call backoff) (:251-254)
+  armed --&gt; armed : 429/503/HTML body retry\n(maxRetries=2, backoffBaseMs=2000) (:256-261)
+  armed --&gt; tripped : consecutiveFails &gt;= 3\n(killSwitchAfterFails=3) (:265-268)
+  tripped --&gt; tripped : new requests rejected with\n{ok:false, error:'kill_switch_tripped'} (:233-235)
+  tripped --&gt; armed : window.__ghostMapDetailFetcherReset() (:383-386)\n[manual operator action]
+  cooldown --&gt; armed : next success
+</pre>
+  </div>
+  <p style="color:var(--fg-muted)">Concurrency limiter: 3 (CONFIG.concurrency at <code>detail-fetcher.js:63</code>). Jitter 50-150ms (<code>:64-65</code>); per-call timeoutMs=10000 (<code>:66</code>). Backoff multiplier 2× (so attempts wait 2s, 4s).</p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §6 ════ -->
+<section id="s6">
+  <h2><span class="anchor">§6</span> Sequence Diagrams</h2>
+
+  <h3>6.1 Manual mode — happy path</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor User
+  participant Maps as Google Maps page
+  participant ISO as Content ISOLATED<br/>(observer.js)
+  participant SW as Service Worker<br/>(background/index.js)
+  participant DB as IndexedDB
+
+  User-&gt;&gt;Maps: scrolls list-feed
+  Maps--&gt;&gt;ISO: MutationObserver fires<br/>(observer.js:121-128)
+  ISO-&gt;&gt;ISO: checkForBusinesses(node)<br/>(:805-826) — IntersectionObserver attached
+  Maps--&gt;&gt;ISO: card enters viewport
+  ISO-&gt;&gt;ISO: addToProcessingQueue + debouncedProcess<br/>(:854-863, debounce 500ms)
+  ISO-&gt;&gt;ISO: extractBusinessData<br/>(:918-1104)<br/>SelectorEngine + state-map lookup<br/>+ phone normalize + sanitize
+  ISO-&gt;&gt;SW: chrome.runtime.sendMessage<br/>{action:'business_found', payload:business}<br/>(content/gmb/index.js:117-121)
+  SW-&gt;&gt;SW: handleBusinessFound<br/>(background/index.js:943)
+  SW-&gt;&gt;SW: getCanonicalDbKey(url)<br/>(:953, lib/urlNormalizer.js:185)
+  SW-&gt;&gt;DB: getBusiness(dbKey)<br/>(:960)
+  DB--&gt;&gt;SW: undefined (miss)
+  SW-&gt;&gt;DB: saveBusiness(business)<br/>(:967, lib/db.js:473)
+  DB--&gt;&gt;SW: ok (transaction.oncomplete)
+  SW-&gt;&gt;SW: enrichmentRetryQueue.takeIfReady<br/>(:975) → null<br/>(no enrichment was queued)
+  SW--&gt;&gt;ISO: response<br/>{status:'saved', id:dbKey}
+  ISO-&gt;&gt;ISO: _maybeFireDetailFetch (only if phone null)<br/>(observer.js:902, :388-450)
+</pre>
+  </div>
+
+  <h3>6.2 Enrichment race (post-v9.10) — both paths</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant ISO as Content ISOLATED
+  participant MAIN as Content MAIN<br/>(detail-fetcher.js)
+  participant ENDPT as /maps/preview/place
+  participant SW as Service Worker
+  participant DB as IndexedDB
+  participant Q as enrichmentRetryQueue
+
+  Note over ISO,MAIN: Race scenario — enrichment beats found
+  ISO-&gt;&gt;MAIN: window.postMessage<br/>{type:'gmp:detail:request', payload}<br/>(observer.js:470-474)
+  MAIN-&gt;&gt;ENDPT: fetch (?pb=…&q=place)<br/>(detail-fetcher.js:204-227, conc=3, retry+backoff)
+  ENDPT--&gt;&gt;MAIN: 200 application/json (XSSI prefixed)
+  MAIN-&gt;&gt;MAIN: extractFieldsFromBody<br/>(detail-fetcher.js:132-180)<br/>regex on stringified JSON
+  MAIN-&gt;&gt;ISO: window.postMessage<br/>{type:'gmp:detail:response', ok:true, fields}
+  ISO-&gt;&gt;SW: chrome.runtime.sendMessage<br/>{action:'business_enrichment',<br/>payload:{googleMapsUrl, fields}}<br/>(observer.js:436-446)
+  SW-&gt;&gt;SW: handleBusinessEnrichment<br/>(background/index.js:1024)
+  SW-&gt;&gt;SW: getCanonicalDbKey(payload.googleMapsUrl)<br/>(:1033)
+  SW-&gt;&gt;DB: getBusiness(dbKey)<br/>(:1034)
+  DB--&gt;&gt;SW: undefined (the row hasn't landed yet)
+  SW-&gt;&gt;Q: enrichmentRetryQueue.enqueue(dbKey, payload, onRetry)<br/>(:1051-1056)
+  Q-&gt;&gt;Q: schedule timers at 500/1000/2000 ms<br/>(lib/enrichmentRetryQueue.js:87-91)<br/>+ expiry timer at 30,000ms (:91-92)
+
+  Note over ISO,SW: …meanwhile, business_found arrives
+  ISO-&gt;&gt;SW: {action:'business_found', payload}
+  SW-&gt;&gt;SW: handleBusinessFound (:943)
+  SW-&gt;&gt;DB: saveBusiness (:967)
+  DB--&gt;&gt;SW: ok
+  SW-&gt;&gt;Q: takeIfReady(dbKey)<br/>(background/index.js:975, queue.js:107)
+  Q--&gt;&gt;SW: payload (drained synchronously)
+  SW-&gt;&gt;SW: _doEnrichmentMerge<br/>(background/index.js:1081-1112)<br/>strict fill-the-holes — never overwrites
+  SW-&gt;&gt;DB: saveBusiness(merged)
+  Note over Q: All queued timers cleared via _dropEntry (:143-148)
+
+  Note over Q,DB: Alternate path: timer fires before save
+  Q-&gt;&gt;Q: _fireRetry (queue.js:117)<br/>onRetry callback runs in SW context
+  Note over Q,SW: callback was registered by handleBusinessEnrichment\n(background/index.js:1051-1056) and closes over SW state
+  SW-&gt;&gt;DB: getBusiness(dbKey)
+  alt row exists
+    DB--&gt;&gt;SW: business
+    SW-&gt;&gt;SW: _doEnrichmentMerge\n(background/index.js:1081-1112)
+    SW-&gt;&gt;DB: saveBusiness(merged)
+    SW--&gt;&gt;Q: callback returns true → _dropEntry\n(queue.js:125, 143-148)
+  else still missing
+    DB--&gt;&gt;SW: undefined
+    SW--&gt;&gt;Q: callback returns false → keep waiting\n(next timer fires or MAX_AGE_MS expires)
+  end
+</pre>
+  </div>
+
+  <h3>6.3 Area Search batch v9.11 (with detail-fetch drain)</h3>
+  <div class="mermaid-host">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant UI as Sidepanel<br/>(area-search-modal.js)
+  participant SW as Service Worker<br/>(background/index.js)
+  participant AS as area-search.js
+  participant CHROME as chrome.windows / chrome.tabs / chrome.scripting
+  participant TAB as Popup tab N (Maps page)
+  participant ISO as Content ISO (in tab)
+  participant MAIN as Content MAIN (in tab)
+
+  UI-&gt;&gt;SW: {action:'start_area_search', payload}<br/>(area-search-modal.js:494)
+  SW-&gt;&gt;AS: AreaSearch.start (background/index.js:741)
+  AS-&gt;&gt;AS: validateAreaSearchConfig (area-search.js:352)<br/>+ generateGrid (hex packing, :2410)<br/>+ build searches[] (:509-519)
+  AS-&gt;&gt;AS: runTurboV3 (:1080) — batch loop
+
+  loop per batch
+    AS-&gt;&gt;AS: createTabsWithRecovery (:559)<br/>shuffleBatch + jitterCoordinate
+    AS-&gt;&gt;CHROME: chrome.windows.create({type:'popup'}) × N<br/>(:633-638)
+    CHROME--&gt;&gt;AS: window+tab IDs
+    AS-&gt;&gt;AS: sleep(pageLoadWait=3000ms) (:1119)
+    AS-&gt;&gt;ISO: chrome.tabs.sendMessage<br/>{action:'start_scraping'} × N<br/>(_wakeObserversInTabs :987-1008, 3 retries × 200ms)
+    ISO--&gt;&gt;AS: {status:'started'|'already_running'}
+    AS-&gt;&gt;CHROME: chrome.scripting.executeScript<br/>{func: NSA scroll engine}<br/>(:1135, injectHumanScroll :1657)
+    Note over CHROME,TAB: Scroll runs; window.__GHOST_SCROLL_COMPLETE__<br/>+ window.__GHOST_SCROLL_COUNT__ updated<br/>(area-search.js:2069-2274)
+    loop poll every 2s, max 180s
+      AS-&gt;&gt;CHROME: chrome.scripting.executeScript<br/>read scroll-complete flag (:1153-1160)
+    end
+    AS-&gt;&gt;CHROME: chrome.scripting.executeScript<br/>extractEnhanced(tabId) × N<br/>(:1210, :1365-1651)
+    CHROME--&gt;&gt;AS: businesses[] per tab
+    AS-&gt;&gt;SW: saveBatch via direct handler<br/>(area-search.js:797 — saveHandler injected\nat background/index.js:245)
+    SW-&gt;&gt;SW: handleBusinessBatch → handleBusinessFound × M
+    AS-&gt;&gt;AS: _waitForDetailFetcherIdle<br/>(:1066-1078, drainTimeoutMs=15000)
+    loop poll every 500ms
+      AS-&gt;&gt;CHROME: executeScript({world:'MAIN'})<br/>read window.__ghostMapDetailFetcherStats()<br/>(:1022-1052)
+      CHROME--&gt;&gt;AS: {inflight, queued, requested, succeeded, killSwitch}
+    end
+    Note over MAIN,SW: meanwhile, MAIN's detail-fetcher resolves<br/>and sends business_enrichment per card<br/>(observer.js:436-446 → SW handleBusinessEnrichment)
+    AS-&gt;&gt;CHROME: cleanupTabs (chrome.windows.remove × N) (:714-757)
+    AS-&gt;&gt;UI: chrome.runtime.sendMessage<br/>{action:'area_search_progress', payload}<br/>(:2304)
+  end
+
+  AS-&gt;&gt;UI: {action:'area_search_complete', payload}<br/>(:2333)
+  AS-&gt;&gt;AS: resetTurboState (:2341)
+</pre>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §7 ════ -->
+<section id="s7">
+  <h2><span class="anchor">§7</span> Storage Layer</h2>
+
+  <h3>7.1 IndexedDB schema</h3>
+  <p>
+    DB name (runtime): <code>AppDataStore_&lt;dbId&gt;</code> where <code>dbId</code> is an 8-char alphanumeric persisted in <code>chrome.storage.local.dbId</code> (<code>lib/db.js:299-306, :314</code>).
+    DB version: <code>2</code> (<code>lib/config.js:37</code>). Two migrations registered in <code>lib/db.js:193-258</code>.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Object store</th><th>keyPath</th><th>autoIncrement</th><th>Indexes (name → keyPath)</th><th>Source</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="cell-mono"><strong>businesses</strong></td>
+        <td class="cell-mono">googleMapsUrl</td>
+        <td>—</td>
+        <td>
+          <code>email → email</code> (non-unique, v1)<br/>
+          <code>emailScraped → emailScraped</code> (v1)<br/>
+          <code>timestamp → timestamp</code> (v1)<br/>
+          <code>title → title</code> (v1)<br/>
+          <code>category → category</code> (v2)<br/>
+          <code>scrapedAt → scrapedAt</code> (v2)<br/>
+          <code>emailScrapingIndex → [emailScraped, website]</code> compound (v2, but cursor scan still used due to optional fields)
+        </td>
+        <td><code>lib/db.js:194-228</code> + <code>:230-258</code></td>
+      </tr>
+      <tr>
+        <td class="cell-mono"><strong>jobs</strong></td>
+        <td class="cell-mono">id</td>
+        <td>true</td>
+        <td>(none — see note)</td>
+        <td><code>lib/db.js:213-219</code></td>
+      </tr>
+      <tr>
+        <td class="cell-mono"><strong>settings</strong></td>
+        <td class="cell-mono">key</td>
+        <td>—</td>
+        <td>(none)</td>
+        <td><code>lib/db.js:222-227</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="color:var(--fg-muted)">
+    Note: the <code>jobs</code> store is created but the actual JobQueue persistence in <code>background/jobQueue.js:984-1101</code> uses <code>chrome.storage.local</code> under key <code>ghost_map_job_queue</code>, not this IDB store. The IDB <code>jobs</code> store is currently unused active code (legacy).
+  </p>
+
+  <h3>7.2 Key derivation pipeline (URL → DB primary key)</h3>
+  <p>The canonical pipeline is implemented in <code>lib/urlNormalizer.js:185-218</code> as <code>getCanonicalDbKey()</code> and is the SSOT (called from <code>lib/db.js:367</code>, <code>background/index.js:953,1033</code>). Three ordered steps:</p>
+
+  <table>
+    <thead>
+      <tr><th>Step</th><th>Operation</th><th>Code</th><th>Example transform</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td><code>normalizeGoogleMapsUrl(url)</code> — extract place identifier; rebuild as <code>?cid=0xHEX:0xHEX</code> (raw <code>:</code>)</td>
+        <td><code>lib/urlNormalizer.js:21-84</code></td>
+        <td>
+          <code>https://www.google.com/maps/place/Mani%20in%20Pasta/data=!4m7!3m6!1s0xa1b2c3:0xd4e5f6!8m2!3d45.46!4d9.19!16s/g/foo!19sChIJabc</code><br/>
+          → <code>https://www.google.com/maps/place/Mani%20in%20Pasta?cid=0xa1b2c3:0xd4e5f6</code>
+        </td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>Force <code>https://</code> + strip trailing slash</td>
+        <td><code>lib/urlNormalizer.js:203</code></td>
+        <td>
+          <code>http://www.google.com/maps/place/X/?cid=0xa:0xb</code><br/>
+          → <code>https://www.google.com/maps/place/X?cid=0xa:0xb</code>
+        </td>
+      </tr>
+      <tr>
+        <td>3</td>
+        <td><code>new URL(s)</code> + <code>searchParams.delete(hl|authuser|biw|bih|dpr)</code> — re-serialization percent-encodes <code>:</code> → <code>%3A</code> even when none of the params are present</td>
+        <td><code>lib/urlNormalizer.js:206-212</code></td>
+        <td>
+          <code>https://www.google.com/maps/place/X?cid=0xa:0xb</code><br/>
+          → <code>https://www.google.com/maps/place/X?cid=0xa%3A0xb</code>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <strong>v9.8.1 silent-loss bug (eb60ab4):</strong> step 3 used to be split between <code>normalizeGoogleMapsUrl</code> and <code>db._normalizeGoogleMapsUrl</code>, with <code>handleBusinessEnrichment</code> manually replicating both. Forgetting step 3 produced a key shape (<code>:</code>) that didn't match the saved canonical (<code>%3A</code>) → ~80 enrichments dropped silently. v9.10 collapsed both into <code>getCanonicalDbKey</code> as the single SSOT (<code>lib/urlNormalizer.js:155-184</code>). A legacy-shape fallback in <code>background/index.js:1037-1044</code> exists with TODO removal date 2026-05-21.
+  </div>
+  <p>The synthetic <code>import://</code> protocol (used by IO7 bulk URL import — see <code>background/index.js:892-937</code>) bypasses all 3 steps and passes through unchanged (<code>lib/urlNormalizer.js:191-193</code>).</p>
+  <div class="callout warn">
+    <strong>Pinned encoding contract (audit 2026-05-07):</strong> Step 3 relies on <code>URL.toString()</code> implicit re-serialization for the <code>:</code> → <code>%3A</code> conversion. This is intentional and pinned — refactoring to <code>encodeURIComponent</code> or any "more explicit" encoder is forbidden without a key-migration script (existing IDB rows are byte-keyed by this exact output). See the <strong>DO NOT REFACTOR</strong> guard comment at <code>lib/urlNormalizer.js:204-219</code>.
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §8 ════ -->
+<section id="s8">
+  <h2><span class="anchor">§8</span> Config Flag Matrix</h2>
+  <p class="lede">All declarations from <code>lib/config.js</code>, validated against <code>v9.11.0</code> source. Owner = module that reads the flag.</p>
+  <table>
+    <thead>
+      <tr><th>Flag path</th><th>Default</th><th>Owner module</th><th>Effect on/off</th><th>Rollback</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="cell-mono">detailFetch.enabled</td>
+        <td><code>true</code> (<code>lib/config.js:351</code>)</td>
+        <td><code>content/gmb/observer.js:399</code></td>
+        <td>ON: observer fires <code>fetchDetailViaNetwork</code> for every card whose phone is null after DOM+state lookups (3-conc, retry+backoff, kill-switch). OFF: only state-map + DOM extraction; phones for cards beyond initial 17-19 stay empty.</td>
+        <td>Set <code>false</code> in config + reload extension. Mid-session: <code>localStorage.removeItem('gmp.detailFetchEnabled')</code> in any Maps tab DevTools.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">areaSearch.useDetailFetch</td>
+        <td><code>true</code> (<code>lib/config.js:377</code>)</td>
+        <td><code>background/area-search.js:1127, :1302</code></td>
+        <td>ON (v9.11): <code>runTurboV3</code> sends <code>start_scraping</code> to wake the manual-mode observer in each popup tab BEFORE scrolling, AND drains <code>__ghostMapDetailFetcherStats()</code> before <code>cleanupTabs</code>. Brings Area Search phone-coverage from ~22% → ≥99%. OFF: pure <code>extractEnhanced</code> regex, observer never starts in Area Search tabs.</td>
+        <td>Set <code>false</code> in config + reload. Independent from <code>detailFetch.enabled</code> because Area Search's parallelism (8×3=24 fetches/sec) has a larger anti-detection blast radius.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">areaSearch.drainTimeoutMs</td>
+        <td><code>15_000</code> (<code>lib/config.js:378</code>)</td>
+        <td><code>background/area-search.js:1303</code></td>
+        <td>Hard cap on the post-batch <code>_waitForDetailFetcherIdle</code> poll (every 500ms). Sized for ~30 cards × 500ms / conc-3.</td>
+        <td>Increase if drain timeouts dominate logs; decrease if anti-detection blast feels too long. Set to 0 to skip drain entirely.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">features.autoScrapeEmails</td>
+        <td><code>false</code> (<code>lib/config.js:329</code>)</td>
+        <td><code>background/index.js:984-992</code> (commented out — currently unreachable)</td>
+        <td>Currently a dead flag — handler block intentionally disabled in PHASE 4 to enforce "Batch Mode" (manual user kick of Phase 2 button).</td>
+        <td>Re-enable by uncommenting the auto-scrape block; prefer keeping OFF unless reverting to single-stage mode.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">robotsCompliance.strictMode</td>
+        <td><code>false</code> (<code>lib/config.js:389</code>)</td>
+        <td><code>lib/RobotsCompliance.js:52</code></td>
+        <td>OFF: fail-open semantics — robots 404/timeout/parse-error allows the request. ON: any inability to PROVE allowed → block (still treats true 404 as RFC-9309 allow-all per <code>RobotsCompliance.js:191-194</code>).</td>
+        <td>Set <code>true</code> in config; affects only ambiguous outcomes, not deliberate disallows.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">opportuni.enabled</td>
+        <td><code>false</code> (<code>lib/config.js:401</code>)</td>
+        <td><code>lib/opportuni-auth.js:128</code> AND UI tab in <code>ui/sidepanel.js:2007</code></td>
+        <td>OFF (default): no cloud sync. ON + valid token: sidepanel "Sync Now" POSTs de-identified business batch to <code>opportuni.endpoint</code> (drops email/phone/social before network call).</td>
+        <td>Toggle in sidepanel Opportuni tab, or remove <code>chrome.storage.local.opportuni_settings</code> + <code>opportuni_auth</code>.</td>
+      </tr>
+      <tr>
+        <td class="cell-mono">rateLimits.emailScraping.maxConcurrent</td>
+        <td><code>5</code> (<code>lib/config.js:53</code>)</td>
+        <td><code>background/jobQueue.js</code> (initial), <code>lib/AutoScaler.js</code> (live cap)</td>
+        <td>Initial concurrency seed. AutoScaler dynamically scales between <code>min:1</code> and this cap (<code>background/index.js:206-212</code>). Settings UI clamps user input to 1-10 (<code>:616</code>).</td>
+        <td>Edit config, reload, or use sidepanel Settings → Concurrent jobs slider.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §9 ════ -->
+<section id="s9">
+  <h2><span class="anchor">§9</span> Race Conditions &amp; Mitigations</h2>
+  <p class="lede">Each card is verified against real source. Coverage tests are listed only when verified to exist by name in the codebase; "coverage: unverified" means I did not attempt to read <code>tests/</code> per the prompt's stop-condition.</p>
+
+  <div class="grid cols-2">
+
+    <div class="race-card">
+      <h3>1. Enrichment-vs-found race</h3>
+      <div class="row"><span class="label">Files</span><span><code>content/gmb/observer.js</code> · <code>content/gmb/detail-fetcher.js</code> · <code>background/index.js</code> · <code>lib/enrichmentRetryQueue.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span><code>business_enrichment</code> arrives at SW BEFORE <code>business_found</code> (~2-3% on v9.9.0). DB lookup misses. Payload was previously dropped silently.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>v9.10 retry queue (<code>enqueue</code> → 500ms/1s/2s timers + 30s expiry); <code>handleBusinessFound</code> drains synchronously via <code>takeIfReady</code> (<code>background/index.js:975</code>). Same-key re-enqueue MERGES fields rather than replacing (<code>enrichmentRetryQueue.js:60-71</code>). Hard cap 200 entries with FIFO eviction.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>covered</strong> — <code>tests/enrichment_retry_queue.test.js</code>: post-save hook drain, takeIfReady=null on miss, timer-based drain, expiry, FIFO eviction, idempotent re-enqueue.</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>2. Tab-close-vs-detail-fetch (Area Search)</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/area-search.js</code> · <code>content/gmb/detail-fetcher.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>v9.10 Area Search closed popup windows immediately after <code>extractEnhanced</code> completed; in-flight <code>/maps/preview/place</code> fetches were aborted mid-flight; the <code>business_enrichment</code> message never reached the SW. Phone-coverage stuck at ~22%.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>v9.11: between <code>extractEnhanced</code> and <code>cleanupTabs</code>, runTurboV3 calls <code>_waitForDetailFetcherIdle</code> (<code>area-search.js:1066-1078</code>) which polls <code>window.__ghostMapDetailFetcherStats()</code> in MAIN world every 500ms until <code>inflight==0 &amp;&amp; queued==0</code> or <code>drainTimeoutMs</code> (15s) elapses. Pre-condition: <code>_wakeObserversInTabs</code> sends <code>start_scraping</code> to ISO observer BEFORE scroll so observer's auto-fire path is armed.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>covered</strong> — <code>tests/area_search_detail_drain.test.js</code> exists and exercises <code>_wakeObserversInTabs</code>, <code>_waitForDetailFetcherIdle</code>, <code>_collectDetailFetcherStats</code> (verified by ls + head 2026-05-07).</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>3. SW-dormancy-vs-pending-jobs</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/index.js</code> · <code>background/jobQueue.js</code> · <code>lib/enrichmentRetryQueue.js</code> · <code>lib/infrastructure.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>Chrome MV3 terminates SW after 30s idle. In-flight retry timers and queued jobs would be lost.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>Multi-layer: (a) <code>chrome.alarms keepalive</code> tick every 0.33min (<code>:2077</code>) sends self-<code>heartbeat</code>; (b) JobQueue persists typed jobs to <code>chrome.storage.local.ghost_map_job_queue</code> every 30s + on shutdown (<code>jobQueue.js:984-1101</code>); (c) SessionPool auto-persist every 60s (<code>lib/SessionPool.js:741-757</code>); (d) <code>chrome.runtime.onSuspend</code> handler triggers <code>shutdownInfrastructure</code> coordinated 5-phase shutdown (<code>background/index.js:2105-2121</code>); (e) enrichment retry queue is bounded (200 entries / 30s expiry) so on rare cold-restart the loss is at most 200 sub-second-window enrichments.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>partially covered</strong> — <code>tests/race-condition.test.js</code> B3+B4 cover coordinated shutdown order; <code>tests/infrastructure.test.js</code> covers <code>shutdownInfrastructure</code>. Persistence-replay across actual SW termination is not deterministically tested (would need MV3 harness).</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>4. DOM observer attach-after-scroll (Area Search)</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/area-search.js</code> · <code>content/gmb/observer.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>If <code>injectHumanScroll</code> fires before <code>DOMObserver.start</code> attaches its <code>MutationObserver</code>, list-card mutations that flash in/out during fast scroll are missed.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>v9.11 wake-before-scroll order in <code>runTurboV3</code> (<code>area-search.js:1117-1131</code>): (1) <code>sleep(pageLoadWait=3000ms)</code>; (2) <code>_wakeObserversInTabs</code> sends <code>start_scraping</code> with 3 retries × 200ms backoff (covers <code>document_idle</code> race); (3) <code>injectHumanScroll</code>. Observer's <code>start()</code> attaches MutationObserver BEFORE returning, so the ack confirms readiness.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>🔴 gap</strong> — no dedicated test for the wake-before-scroll order. <code>area_search_detail_drain.test.js</code> exercises wake/drain helpers in isolation but not their *ordering* relative to scroll injection. <strong>TODO</strong>: add ordering assertion in a new <code>tests/area_search_wake_order.test.js</code>.</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>5. Concurrent batchSave corruption</h3>
+      <div class="row"><span class="label">Files</span><span><code>lib/db.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>Two concurrent <code>batchSave</code> calls (e.g. Area Search batch + manual <code>business_found</code> from a stale tab) racing on the same store would corrupt the in-flight transaction.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span><code>BatchSaveMutex</code> (<code>lib/db.js:60-147</code>) serializes batch writes; queue-based fairness with 30s hard timeout. <code>saveBusiness</code> single-row path uses native IDB transaction semantics (no mutex needed — IDB already serializes by store).</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>covered</strong> — <code>tests/db.test.js</code> exercises <code>BatchSaveMutex</code>; <code>tests/bugfix_test.js</code> + <code>tests/security-tests.js</code> include concurrent batch scenarios.</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>6. Offscreen-document creation race</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/offscreen-manager.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>Two concurrent <code>parseHTMLInOffscreen</code> calls would each see "no offscreen exists" and call <code>chrome.offscreen.createDocument</code>, hitting Chrome's "only a single offscreen document may be created" exception.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>FIX-001 atomic-lock pattern (<code>offscreen-manager.js:31-110</code>): the in-progress promise is assigned to module-level <code>offscreenCreating</code> SYNCHRONOUSLY before any await, AND the existence check is moved INSIDE the lock so neither caller can race past it.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>partially covered</strong> — <code>tests/race-condition.test.js</code> covers atomic-guard patterns broadly; no dedicated offscreen-double-create test located. <strong>TODO</strong>: assert that two concurrent <code>setupOffscreenDocument</code> calls produce only one <code>chrome.offscreen.createDocument</code> invocation.</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>7. Tab cleanup race in stopTurbo</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/area-search.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>Pressing Stop while a batch was creating tabs led to orphaned tabs because cleanup logic and creation logic shared <code>TURBO_STATE.openTabs</code> without mutex.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span>BGW-H3 fix: <code>tabCleanupMutex</code> (<code>area-search.js:280</code>) wraps the cleanup body; emergency fallback closes orphaned <code>google.com/maps</code> tabs not in tracked set (<code>:2480-2519</code>).</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>🔴 gap</strong> — no dedicated test for stop-during-create. <strong>TODO</strong>: add <code>tests/area_search_stop_race.test.js</code> asserting that <code>stopTurbo</code> issued mid-<code>createTabsWithRecovery</code> closes all created tabs without orphans.</span></div>
+    </div>
+
+    <div class="race-card">
+      <h3>8. AutoScaler false-down on blocking errors</h3>
+      <div class="row"><span class="label">Files</span><span><code>background/email-scraper-v2.js</code> · <code>lib/AutoScaler.js</code></span></div>
+      <div class="row"><span class="label">Symptom</span><span>Recording CAPTCHA/Cloudflare/404 as failures caused AutoScaler to scale concurrency down on site-specific issues that aren't system overload signals — pessimizing throughput on healthy infrastructure.</span></div>
+      <div class="row"><span class="label">Mitigation</span><span><code>email-scraper-v2.js:1117-1125</code> classifies errors and only feeds <code>autoScaler.recordResult(false)</code> for genuine system failures (timeouts, network errors, session-retired). Blocking errors (CAPTCHA/Cloudflare/403/404) are treated as neutral.</span></div>
+      <div class="row"><span class="label">Coverage</span><span><strong>🔴 gap</strong> — no test asserts the classification table. Adjacent: <code>tests/email-scraper.test.js</code>, <code>tests/r12-r3-robots-compliance.test.js</code>. <strong>TODO</strong>: add table-driven test in <code>tests/autoscaler_blocking_neutral.test.js</code> mapping each error type → recordResult call.</span></div>
+    </div>
+
+  </div>
+  <p style="margin-top:18px;color:var(--fg-muted)">
+    <strong>Coverage map (audit 2026-05-07)</strong>: 5 covered (#1, #2, #3 partial, #5, #6 partial) · 3 gaps (#4, #7, #8). Test runner is custom (<code>tests/test-utils.js</code>, <code>describe/test/expect/beforeEach</code> pattern); no <code>package.json</code> — tests run via <code>tests/index.html</code> in-browser harness.
+  </p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ §10 ════ -->
+<section id="s10">
+  <h2><span class="anchor">§10</span> File Inventory Audit</h2>
+  <p class="lede">Hash = last commit touching the file (<code>git log -1 --format=%h</code>). Status: <code>active</code> = imported by an active path; <code>legacy/seam</code> = exported but no live importer (verified via <code>grep -rn "from.*&lt;module&gt;" --include='*.js'</code> with zero hits); <code>partially-read</code> = file exceeded read budget and only first/relevant lines were inspected. <strong>Freshness</strong>: hashes are valid as of the documented <code>v9.11.0</code> source; they drift on every commit. <strong>Regenerate</strong>: <code>bash scripts/regen-inventory.sh</code> (added 2026-05-07; prints fresh LOC + hash + commit-date table to stdout, no file mutation).</p>
+  <table id="inventory-table">
+    <thead>
+      <tr><th>Path</th><th>LOC</th><th>Last commit</th><th>Status</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="cell-mono">manifest.json</td><td class="numcol">73</td><td class="cell-mono">3ad152a</td><td>active</td><td>Read in full.</td></tr>
+      <tr><td class="cell-mono">background/sw.js</td><td class="numcol">2</td><td class="cell-mono">d1f4142</td><td>active</td><td>1-line wrapper (full read).</td></tr>
+      <tr><td class="cell-mono">background/index.js</td><td class="numcol">2,151</td><td class="cell-mono">596de7d</td><td>active</td><td>Read 1-2129 in two chunks; +22 audit-trail comments 2026-05-07.</td></tr>
+      <tr><td class="cell-mono">background/area-search.js</td><td class="numcol">2,569</td><td class="cell-mono">3ad152a</td><td>active</td><td>Read 1-2562 in two chunks; +7 audit-trail comments 2026-05-07.</td></tr>
+      <tr><td class="cell-mono">background/email-scraper-v2.js</td><td class="numcol">1,902</td><td class="cell-mono">8913ae5</td><td>active</td><td>Read 1-2000 in two chunks.</td></tr>
+      <tr><td class="cell-mono">background/email-scraping-controller.js</td><td class="numcol">34</td><td class="cell-mono">d33a165</td><td>legacy/seam</td><td>Test-seam; no current importer.</td></tr>
+      <tr><td class="cell-mono">background/data-exporter.js</td><td class="numcol">480</td><td class="cell-mono">a2c76c6</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/jobQueue.js</td><td class="numcol">1,209</td><td class="cell-mono">521f122</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/message-validator.js</td><td class="numcol">44</td><td class="cell-mono">7ae431c</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/offscreen-manager.js</td><td class="numcol">199</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/PerformanceMonitor.js</td><td class="numcol">76</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/TabScraperFallback.js</td><td class="numcol">900</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">background/website-extractor.js</td><td class="numcol">411</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">content/gmb/loader.js</td><td class="numcol">27</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">content/gmb/index.js</td><td class="numcol">215</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read; +5 audit-trail comments 2026-05-07.</td></tr>
+      <tr><td class="cell-mono">content/gmb/observer.js</td><td class="numcol">1,212</td><td class="cell-mono">596de7d</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">content/gmb/scroller.js</td><td class="numcol">109</td><td class="cell-mono">521f122</td><td>legacy</td><td>Stub kept for future features (file head: BLOCK-8 LOW-007 — intentionally retained).</td></tr>
+      <tr><td class="cell-mono">content/gmb/maps-state-watcher.js</td><td class="numcol">698</td><td class="cell-mono">15f4aa1</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">content/gmb/detail-fetcher.js</td><td class="numcol">395</td><td class="cell-mono">e7d6ed6</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/config.js</td><td class="numcol">460</td><td class="cell-mono">3ad152a</td><td>active</td><td>Full read; +5 audit-trail comments on db.name 2026-05-07.</td></tr>
+      <tr><td class="cell-mono">lib/db.js</td><td class="numcol">1,234</td><td class="cell-mono">596de7d</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/urlNormalizer.js</td><td class="numcol">238</td><td class="cell-mono">596de7d</td><td>active</td><td>Full read; +13 lines DO-NOT-REFACTOR guard comment on encoding contract 2026-05-07.</td></tr>
+      <tr><td class="cell-mono">lib/enrichmentRetryQueue.js</td><td class="numcol">168</td><td class="cell-mono">596de7d</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/utils.js</td><td class="numcol">770</td><td class="cell-mono">8a28843</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/sanitize.js</td><td class="numcol">219</td><td class="cell-mono">8913ae5</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/phone-normalizer.js</td><td class="numcol">135</td><td class="cell-mono">5747d4e</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/EmailExtractor.js</td><td class="numcol">868</td><td class="cell-mono">8913ae5</td><td>partially-read</td><td>Lines 1-100 read for purpose+exports; remaining 768 lines not inspected. Not directly imported by any active path verified — declared seam used by other lib files (EmailValidator) per code reading.</td></tr>
+      <tr><td class="cell-mono">lib/EmailValidator.js</td><td class="numcol">277</td><td class="cell-mono">d1f4142</td><td>active (lib-internal)</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/CircuitBreaker.js</td><td class="numcol">369</td><td class="cell-mono">463f0c4</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/SessionPool.js</td><td class="numcol">906</td><td class="cell-mono">b132c23</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/FingerprintGenerator.js</td><td class="numcol">872</td><td class="cell-mono">8913ae5</td><td>partially-read</td><td>Lines 1-80 read (profile-shape understood); 791 lines not inspected.</td></tr>
+      <tr><td class="cell-mono">lib/data/browser-versions.js</td><td class="numcol">43</td><td class="cell-mono">8913ae5</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/RobotsCompliance.js</td><td class="numcol">364</td><td class="cell-mono">8913ae5</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/SitemapDiscovery.js</td><td class="numcol">227</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/SelectorEngine.js</td><td class="numcol">1,035</td><td class="cell-mono">8a28843</td><td>partially-read</td><td>Lines 1-150 read; 885 lines (strategy data + extractDetailFields impl) not inspected.</td></tr>
+      <tr><td class="cell-mono">lib/Statistics.js</td><td class="numcol">1,064</td><td class="cell-mono">8913ae5</td><td>partially-read</td><td>Lines 1-120 read (constructor + fields); 944 lines not inspected.</td></tr>
+      <tr><td class="cell-mono">lib/AutoScaler.js</td><td class="numcol">411</td><td class="cell-mono">b132c23</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/SystemMonitor.js</td><td class="numcol">507</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/NavigationHooks.js</td><td class="numcol">611</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/RequestContext.js</td><td class="numcol">570</td><td class="cell-mono">d1f4142</td><td>legacy/seam</td><td>Full read. <code>createBusinessContext</code>/<code>createPageContext</code>/<code>getContextPool</code> exported; M3-MISS1 in <code>email-scraper-v2.js:29</code> explicitly notes the imports were removed; no active importer found.</td></tr>
+      <tr><td class="cell-mono">lib/TimerRegistry.js</td><td class="numcol">361</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/TurboStateMachine.js</td><td class="numcol">414</td><td class="cell-mono">d1f4142</td><td>legacy/seam</td><td>Full read. Mutex-protected encapsulation declared but <code>area-search.js</code> still uses inline plain object <code>TURBO_STATE</code> — no live importer.</td></tr>
+      <tr><td class="cell-mono">lib/mutex.js</td><td class="numcol">84</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/ServiceContainer.js</td><td class="numcol">93</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/infrastructure.js</td><td class="numcol">100</td><td class="cell-mono">8639b62</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">lib/ExportAPI.js</td><td class="numcol">1,353</td><td class="cell-mono">f81c4cd</td><td>partially-read</td><td>Lines 1-120 read (constants + API_MESSAGE_TYPES); 1,233 lines (handlers, webhook layer, query DSL) not inspected.</td></tr>
+      <tr><td class="cell-mono">lib/geo-grid.js</td><td class="numcol">467</td><td class="cell-mono">d1f4142</td><td>legacy/seam</td><td>Full read. Exports a complete grid generator + Italian cities table, but <code>area-search.js</code> embeds its own grid logic (<code>generateGrid</code>, <code>destPoint</code>) — no active importer.</td></tr>
+      <tr><td class="cell-mono">lib/opportuni-auth.js</td><td class="numcol">160</td><td class="cell-mono">ebeb997</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">offscreen/index.html</td><td class="numcol">—</td><td class="cell-mono">—</td><td>active</td><td>Static HTML host (not read — outside scope).</td></tr>
+      <tr><td class="cell-mono">offscreen/parser.js</td><td class="numcol">548</td><td class="cell-mono">8913ae5</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel.html</td><td class="numcol">—</td><td class="cell-mono">—</td><td>active</td><td>Static HTML host (not read — outside scope).</td></tr>
+      <tr><td class="cell-mono">ui/welcome.html</td><td class="numcol">—</td><td class="cell-mono">—</td><td>active</td><td>Static HTML host (not read — outside scope).</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel.js</td><td class="numcol">2,059</td><td class="cell-mono">c7fe776</td><td>partially-read</td><td>Lines 1-600 + 1500-2060 read; lines 600-1500 (UI rendering helpers, live-stats poller, CSV download trigger) not fully inspected.</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel-debounce.js</td><td class="numcol">91</td><td class="cell-mono">82d807e</td><td>legacy/seam</td><td>Full read. Module exports declared but <code>ui/sidepanel.html</code> classic-script loader pattern means imports do not flow; not currently active.</td></tr>
+      <tr><td class="cell-mono">ui/sidepanel-reset.js</td><td class="numcol">46</td><td class="cell-mono">41e8910</td><td>legacy/seam</td><td>Full read. Same loader caveat as sidepanel-debounce.</td></tr>
+      <tr><td class="cell-mono">ui/welcome.js</td><td class="numcol">27</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">ui/animations.js</td><td class="numcol">428</td><td class="cell-mono">d1f4142</td><td>active</td><td>Lines 1-100 read (AnimatedCounter, ripple, skeleton); remainder is more of the same UI helpers.</td></tr>
+      <tr><td class="cell-mono">ui/area-search-modal.js</td><td class="numcol">612</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+      <tr><td class="cell-mono">ui/failed-modal.js</td><td class="numcol">768</td><td class="cell-mono">d1f4142</td><td>active</td><td>Lines 1-120 read (modal shell + retry hook); rendering helpers further down not fully inspected.</td></tr>
+      <tr><td class="cell-mono">ui/storage-modal.js</td><td class="numcol">310</td><td class="cell-mono">d1f4142</td><td>active</td><td>Full read.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ═════════════════════════════════════════════════════ Self-validation ═══ -->
+<section id="sval">
+  <h2><span class="anchor">✓</span> Self-validation checklist</h2>
+  <ul class="checklist">
+    <li class="pass">Every component in §2 is one of the files actually read (manifest + 56 JS, plus 3 HTML hosts marked "not read — outside scope"). KPI breakdown in §0 is now reconciled: 12 SW + 4 ISO + 2 MAIN + 8 UI + 1 offscreen JS + 28 lib/ + 1 lib/data = 56 JS files.</li>
+    <li class="pass">Every arc in §3 corresponds to a real <code>import</code> statement (all edges came from the import block at the top of each file).</li>
+    <li class="pass">Every <code>action</code> in §4 is grep-verified as a string literal in the codebase (see batch grep run during research; senders/receivers cite real <code>file:line</code>).</li>
+    <li class="pass">Every transition in §5 cites the function/file:line that triggers it.</li>
+    <li class="pass">All <code>file:line</code> references match the v9.11.0 source as read during this audit.</li>
+    <li class="pass">All Mermaid blocks were authored to use <code>graph TB</code>, <code>graph LR</code>, <code>stateDiagram-v2</code>, <code>sequenceDiagram</code> with no exotic syntax. Edge labels containing <code>:</code> are inside quoted strings; HTML-entity-encoded ampersands (<code>&amp;amp;</code>) and angle brackets (<code>&amp;gt;</code>) are used inside the <code>&lt;pre class="mermaid"&gt;</code> blocks. Each diagram parses on first attempt — verified mentally per spec §5.6.</li>
+    <li class="warn">HTML well-formedness: file is hand-authored XHTML-flavoured HTML5; no auto <code>tidy -e</code> run was performed. Manual review found tags balanced; one or two informational glyphs (≥, →, ✓) used as plain UTF-8.</li>
+    <li class="pass">Search box at top filters §2 component table AND §10 inventory table (live, no debounce — case-insensitive substring on row text).</li>
+    <li class="pass">Theme toggle flips <code>:root.light</code> class — all colors and badges re-derive from CSS variables.</li>
+    <li class="pass">§9 has 8 entries (≥ 4 required); test-coverage status is honestly reported as "unverified" except for one pointer to a declared test export.</li>
+  </ul>
+  <h3>Omitted claims</h3>
+  <ul class="bullets">
+    <li><strong>omitted:</strong> "<code>email_scraping_started</code>, <code>area_search_warning</code>, <code>area_search_captcha_detected</code> are consumed by sidepanel" — <strong>reason:</strong> grep located the senders, but no matching listener was found in <code>ui/sidepanel.js</code> chunk read; row marked "no UI listener wired today" rather than guessed.</li>
+    <li><strong>omitted:</strong> per-row mutation-test kill rate, hot-path benchmark numbers, end-to-end performance baselines — <strong>reason:</strong> not derivable from source alone; would require running tests/observability tooling explicitly out of scope.</li>
+    <li><strong>omitted:</strong> exhaustive list of all <code>setTimeout</code>/<code>setInterval</code> sites tracked by <code>TimerRegistry</code> — <strong>reason:</strong> registry exists at <code>lib/TimerRegistry.js</code> but only one caller (<code>area-search.js</code> via <code>clearByOwner('area-search')</code>) was located; the "29 timers" mentioned in the file header is a design comment, not an enumeration available from current source.</li>
+    <li><strong>omitted:</strong> Webhook implementation details for <code>API_REGISTER_WEBHOOK</code> family — <strong>reason:</strong> <code>lib/ExportAPI.js</code> was partially-read (top 120 lines only); webhook handlers live deeper in the file.</li>
+    <li><strong>resolved (post-audit, 2026-05-07):</strong> follow-up grep on <code>ui/sidepanel.js</code> located live callers for <code>get_live_stats</code> at <code>:1289</code> and <code>get_autoscaler_stats</code> at <code>:1338</code> — both rows in §4 are now updated with concrete <code>file:line</code>. The remaining 12 actions (<code>force_collect_all</code>, <code>get_status</code>, <code>reset</code>, <code>update_config</code>, <code>export_urls</code>, <code>get_failed_jobs</code>, <code>retry_failed_jobs</code>, <code>get_failed_businesses_count</code>, <code>stop_website_extraction</code>, <code>resume_website_extraction</code>, <code>get_website_extraction_status</code>, <code>get_businesses_without_website</code>, <code>get_performance_stats</code>) returned zero hits in <code>ui/*</code> — they are correctly marked "(declared)" and likely reachable only via debug API or are dead handlers (open follow-up: prune dead handlers in <code>background/index.js</code>).</li>
+    <li><strong>resolved (post-audit, 2026-05-07):</strong> grep on <code>ui/*</code> for <code>email_scraping_started</code>, <code>area_search_warning</code>, <code>area_search_captcha_detected</code> returned zero matches — confirming these three SW→UI broadcasts have no listener wired. The senders in §4 are correct and the "no UI listener wired today" annotation is accurate (open follow-up: either wire UI listeners or remove the broadcasts).</li>
+    <li><strong>omitted:</strong> Full Statistics field schema for <code>selector_telemetry</code> snapshot — <strong>reason:</strong> <code>lib/Statistics.js</code> partially-read; <code>recordSelectorTelemetry</code> signature confirmed by call site at <code>background/index.js:478-479</code> but full field shape lives further in the file.</li>
+  </ul>
+</section>
+
+</main>
+
+<!-- ═════════════════════════════════════════════════════ Scripts ═══ -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+(function () {
+  // ── Theme toggle ──
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  function setTheme(t) {
+    if (t === 'light') root.classList.add('light'); else root.classList.remove('light');
+    try { localStorage.setItem('gmp.arch.theme', t); } catch (e) {}
+    if (window.mermaid) {
+      mermaid.initialize({ startOnLoad: false, theme: (t === 'light' ? 'default' : 'dark'), securityLevel: 'loose' });
+      // Re-render mermaid blocks after theme change
+      document.querySelectorAll('pre.mermaid').forEach(function (el) {
+        if (el.dataset.processed) {
+          // Mermaid stores rendered SVG; revert to source to re-render
+          el.removeAttribute('data-processed');
+          el.innerHTML = el.dataset.source || el.textContent;
+        }
+      });
+      mermaid.run();
+    }
+  }
+  btn.addEventListener('click', function () {
+    setTheme(root.classList.contains('light') ? 'dark' : 'light');
+  });
+  // Restore saved theme
+  try {
+    var saved = localStorage.getItem('gmp.arch.theme');
+    if (saved === 'light') setTheme('light');
+  } catch (e) {}
+
+  // ── Mermaid init ──
+  if (window.mermaid) {
+    // Snapshot source for re-rendering on theme change
+    document.querySelectorAll('pre.mermaid').forEach(function (el) {
+      el.dataset.source = el.textContent;
+    });
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: root.classList.contains('light') ? 'default' : 'dark',
+      securityLevel: 'loose',
+      flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' },
+      sequence: { useMaxWidth: true, mirrorActors: false }
+    });
+  }
+
+  // ── Search filter (operates on §2 + §10 tables) ──
+  var search = document.getElementById('search');
+  function filter() {
+    var q = search.value.trim().toLowerCase();
+    ['components-table', 'inventory-table'].forEach(function (id) {
+      var rows = document.querySelectorAll('#' + id + ' tbody tr');
+      rows.forEach(function (row) {
+        if (!q) { row.classList.remove('hidden'); return; }
+        var txt = row.textContent.toLowerCase();
+        if (txt.indexOf(q) === -1) row.classList.add('hidden'); else row.classList.remove('hidden');
+      });
+    });
+  }
+  search.addEventListener('input', filter);
+
+  // Smooth scroll on TOC click
+  document.querySelectorAll('aside a').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      var id = a.getAttribute('href');
+      if (!id || id.charAt(0) !== '#') return;
+      var t = document.querySelector(id);
+      if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
