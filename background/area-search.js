@@ -1137,6 +1137,42 @@ function _applyBatchStatsToTurbo(stats, batch) {
     stats.withPhone       += batch.phones;
 }
 
+/**
+ * Record the outcome of an observer-wake batch (F-01b).
+ *
+ * Increments tabsFailedWake counter and broadcasts a high-fail-rate warning
+ * when more than 30% of tabs failed to ack start_scraping — a signal that
+ * those tabs will fall back to legacy DOM-only extraction without enrichment,
+ * silently degrading record quality (1–5% of records per docs §F-01b).
+ *
+ * Broadcast pattern matches the existing area_search_warning channel at
+ * ~line 593 (CAPTCHA circuit-open warning); fire-and-forget with .catch.
+ *
+ * Spec & regression test: tests/run-f01b-wake-outcome-node.mjs (LAST-SYNCED 2026-05-08).
+ */
+function _recordWakeOutcome(stats, woken, failedCount, totalTabs) {
+    if (!stats.detailFetch) {
+        stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0 };
+    }
+    stats.detailFetch.tabsFailedWake = (stats.detailFetch.tabsFailedWake || 0) + failedCount;
+    if (totalTabs <= 0) return;  // defensive: no division by zero
+    const failRate = failedCount / totalTabs;
+    if (failRate > 0.30) {
+        console.warn(`[area-search] HIGH WAKE FAIL RATE: ${failedCount}/${totalTabs} tabs failed observer wake (${Math.round(failRate * 100)}%). Those tabs will fall back to legacy DOM-only extraction.`);
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({
+                action: 'area_search_warning',
+                payload: {
+                    type: 'high_wake_fail_rate',
+                    rate: failRate,
+                    failed: failedCount,
+                    total: totalTabs
+                }
+            }).catch(() => { });
+        }
+    }
+}
+
 async function runTurboV3() {
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
@@ -1188,6 +1224,9 @@ async function runTurboV3() {
                 const wakeStart = Date.now();
                 const { woken, failed } = await _wakeObserversInTabs(createdTabs);
                 console.log(`  🔔 Observer wake: ${woken} ack / ${failed} fail (${Date.now() - wakeStart}ms)`);
+                // F-01b: surface tabs that failed to wake so the dashboard
+                //        can spot silent-degradation outbreaks (1–5% record loss).
+                _recordWakeOutcome(TURBO_STATE.stats, woken, failed, createdTabs.length);
             }
 
             // ===== 3. SCROLL ALL TABS =====
@@ -1380,7 +1419,7 @@ async function runTurboV3() {
                 // Update aggregate stats so the UI/sidepanel can show how
                 // many of the cumulative phones came from detail-fetch.
                 if (!TURBO_STATE.stats.detailFetch) {
-                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0 };
+                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0 };
                 }
                 TURBO_STATE.stats.detailFetch.requested += totRequested;
                 TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
