@@ -145,6 +145,10 @@ const CaptchaDetector = {
             recordCircuitFailure(CAPTCHA_DOMAIN, 'CAPTCHA');
             console.error('[CAPTCHA] Circuit breaker OPEN via unified module');
 
+            // AUDIT 2026-05-07: no UI listener wired (verified). UX decision pending —
+            // showing a CAPTCHA toast may signal anti-detection state to the user;
+            // PO must decide if this is desirable. .catch(()=>{}) absorbs the
+            // "Receiving end does not exist" error when sidepanel is closed.
             chrome.runtime.sendMessage({
                 action: 'area_search_captcha_detected',
                 payload: {
@@ -582,7 +586,10 @@ async function createTabsWithRecovery(batch) {
             // BUG FIX: Prevent silent fail by limiting circuit wait attempts
             if (circuitWaitAttempts >= MAX_CIRCUIT_WAIT_ATTEMPTS) {
                 console.error(`[CAPTCHA] Max circuit wait attempts reached. Aborting batch to prevent silent fail.`);
-                // Broadcast warning to UI
+                // AUDIT 2026-05-07: no UI listener wired for area_search_warning (verified).
+                // Currently a console-only signal. PO decision needed: surface to user
+                // as toast/banner, or let area_search_progress payload carry the warning
+                // (already routed to sidepanel and could include a warning field).
                 chrome.runtime.sendMessage({
                     action: 'area_search_warning',
                     payload: {

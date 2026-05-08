@@ -493,6 +493,9 @@ async function handleMessage(message, sender) {
                 // IO7: Bulk URL import - convert URLs to business objects
                 return await handleUrlImport(payload.urls);
 
+            // @deprecated 2026-05-07 (audit): no UI caller located in ui/*.js.
+            // `update_settings` (case at :613) is the live UI path. This `update_config`
+            // form is a legacy variant — candidate for removal in v9.13.
             case 'update_config':
                 if (message.settings) {
                     const s = message.settings;
@@ -565,6 +568,10 @@ async function handleMessage(message, sender) {
                         jobQueue.start();
                     }
 
+                    // AUDIT 2026-05-07: this broadcast has no UI listener (verified via grep on ui/*.js).
+                    // Decision pending product owner: either wire a toast in ui/sidepanel.js
+                    // ('Retrying N failed businesses…') or remove this broadcast.
+                    // For now retained — emits to extension log only (no UX impact).
                     broadcastMessage({
                         action: 'email_scraping_started',
                         totalBusinesses: failedBusinesses.length
@@ -582,6 +589,8 @@ async function handleMessage(message, sender) {
             case 'export_emails_markdown':
                 return await exportEmailsMarkdown();
 
+            // @deprecated 2026-05-07 (audit): no UI caller located. Bulk URL export
+            // is currently consumed via api_export_csv path. Candidate for removal v9.13.
             case 'export_urls':
                 return await exportUrls();
 
@@ -715,6 +724,8 @@ async function handleMessage(message, sender) {
             case 'get_queue_status':
                 return jobQueue.getStatus();
 
+            // @deprecated 2026-05-07 (audit): no UI caller for get_failed_jobs.
+            // The "failed businesses" UI flow uses get_failed_businesses_count instead.
             case 'get_failed_jobs':
                 // AUDIT FIX #10: Expose failed jobs to UI
                 return {
@@ -722,11 +733,16 @@ async function handleMessage(message, sender) {
                     count: jobQueue.getFailedJobs().length
                 };
 
+            // @deprecated 2026-05-07 (audit): no UI caller. retry_failed_businesses
+            // (case at :533) is the live UI retry path. This handler operates on
+            // in-memory jobQueue failures; candidate for removal v9.13.
             case 'retry_failed_jobs':
                 // OLD: In-memory job queue retry (only works for errors during execution)
                 jobQueue.retryFailedJobs();
                 return { status: 'retrying', count: jobQueue.getFailedJobs().length };
 
+            // @deprecated 2026-05-07 (audit): no UI caller located via grep on ui/*.js.
+            // ui/failed-modal.js may use it dynamically — verify before removing.
             case 'get_failed_businesses_count':
                 // NEW: Get count of failed businesses from database
                 return await getFailedBusinessesCount();
@@ -765,12 +781,17 @@ async function handleMessage(message, sender) {
             case 'resume_website_extraction':
                 return resumeWebsiteExtraction();
 
+            // @deprecated 2026-05-07 (audit): no UI caller located. UI uses
+            // pause_website_extraction (live at sidepanel.js:595) but never stop.
             case 'stop_website_extraction':
                 return stopWebsiteExtraction();
 
+            // @deprecated 2026-05-07 (audit): no UI caller located.
             case 'get_website_extraction_status':
                 return getWebsiteExtractionStatus();
 
+            // @deprecated 2026-05-07 (audit): no UI caller via grep — failed-modal
+            // may use it dynamically. Verify before removing in v9.13.
             case 'get_businesses_without_website':
                 const businessesWithoutWebsite = await getBusinessesWithoutWebsite();
                 return {
@@ -780,6 +801,7 @@ async function handleMessage(message, sender) {
                 };
 
 
+            // @deprecated 2026-05-07 (audit): no UI caller — likely DevTools-only.
             case 'get_performance_stats':
                 return {
                     status: 'success',

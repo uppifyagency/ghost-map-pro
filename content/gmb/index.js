@@ -162,6 +162,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 response = startMonitoring();
                 break;
 
+            // @deprecated 2026-05-07 (audit): no UI caller located in ui/*.js.
+            // Likely DevTools-console-only. Candidate for removal in v9.13 if logs
+            // confirm zero invocations across users.
             case 'force_collect_all':
                 // Force immediate collection of all businesses (Turbo mode)
                 if (!observer) {
@@ -182,10 +185,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 response = stopMonitoring();
                 break;
 
+            // @deprecated 2026-05-07 (audit): no UI caller located. DevTools-only.
             case 'get_status':
                 response = getStatus();
                 break;
 
+            // @deprecated 2026-05-07 (audit): no UI caller located. DevTools-only.
             case 'reset':
                 response = reset();
                 break;
