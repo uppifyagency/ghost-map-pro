@@ -1084,6 +1084,22 @@ async function _waitForDetailFetcherIdle(tabs, timeoutMs, pollMs = 500) {
     return { drainedFully: false, elapsedMs: Date.now() - start, stats: finalStats };
 }
 
+/**
+ * Apply per-batch stats to global TURBO_STATE.
+ *
+ * H-02: businessesFound counts UNIQUE-SAVED, not raw DOM-extracted, so the
+ * Area Search toast doesn't inflate by duplicates. duplicatesFound is the
+ * sibling counter for observability.
+ *
+ * Spec & regression test: tests/run-h02-stats-apply-node.mjs (LAST-SYNCED 2026-05-08).
+ */
+function _applyBatchStatsToTurbo(stats, batch) {
+    stats.businessesFound += batch.saved;
+    stats.duplicatesFound = (stats.duplicatesFound || 0) + (batch.duplicates || 0);
+    stats.withWebsite     += batch.websites;
+    stats.withPhone       += batch.phones;
+}
+
 async function runTurboV3() {
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
@@ -1249,10 +1265,8 @@ async function runTurboV3() {
                 batchStats.duplicates += saveResult.duplicates || 0;
             }
 
-            // Update global stats
-            TURBO_STATE.stats.businessesFound += batchStats.found;
-            TURBO_STATE.stats.withWebsite += batchStats.websites;
-            TURBO_STATE.stats.withPhone += batchStats.phones;
+            // Update global stats — H-02: count unique-saved, not DOM-extracted
+            _applyBatchStatsToTurbo(TURBO_STATE.stats, batchStats);
 
             console.log(`  📊 Results: ${batchStats.found} businesses | ${batchStats.websites} websites | ${batchStats.phones} phones`);
 
