@@ -688,6 +688,58 @@ No-regression: 145 baseline + n nuovi = m verdi
 [Methodology note opzionale: cosa è stato learned, cosa pivot]
 ```
 
+### 2026-05-09 — A.2 — EmailExtractor live (3 sites IT B2B)
+
+Branch: `mcp-bounty/A2-email-extractor-live`
+PR: pending (this session)
+Verdict: **CLEAN (3/3 sites)** — but **low bug-yield**, deferred deeper audit.
+
+Sites capturati:
+  - **#1 Sorbillo** (`https://www.sorbillo.it/contatti/`) — 1 mailto
+    `info@sorbillo.it`, parser CLEAN
+  - **#2 Peck** (`https://peck.it/contatti`) — 1 mailto
+    `customer.service@peck.it` (404 page ma email in footer), parser CLEAN
+  - **#3 Barilla Group** (`https://www.barillagroup.com/it/contattaci/`)
+    — form-only contact, zero email DOM-exposed. Parser correctly empty
+    (no false-positive)
+
+Findings:
+  - **Bug yield ZERO**. Mainstream B2B sites o investono in protezione
+    (Barilla form-only, recaptcha, JS lazy-load) o tengono semplice
+    (Sorbillo/Peck mailto in footer). Le bug class HIGH-yield
+    (Cloudflare email-protection, `[at]/[dot]` text obfuscation,
+    multi-email con file-extension FP, JS-rendered) NON sono state
+    esercitate live.
+  - **Recommendation**: pass A.2 #2 mirato a small-PMI / WordPress-blog
+    / studi legali-commercialisti — segmenti che usano comunemente CF
+    e obfuscation testuale. Defer a separate audit cycle.
+
+Fixture: `tests/fixtures/email-extractor-live-3-sites.json`
+(schema `email-extractor-live-capture/v1`, contains 3 sites' ground
+truth + parsed output + limitations notes).
+
+Tests added: nessun runner nuovo. La fixture serve come reference per
+future regression.
+
+No-regression: nessun code change in this audit (handoff-only entry).
+
+Methodology lessons:
+  - **Live capture on mainstream B2B sites is low-yield**. Mainstream
+    sites protect email or expose it cleanly. The bug classes that
+    `EmailExtractor` is designed to catch (CF, obfuscation, dirty
+    extraction) live in small/long-tail websites. A targeted sweep
+    of those segments would yield more.
+  - **Replica focused-on-fast-path è pragmatica**: full replica del
+    `extractClean` (~700 LOC) è eccessivo per evaluate_script.
+    `isValidEmail_minimal` covers Tier 1 INSTANT_REJECT + key Tier 2
+    filters (subset of 18); sufficient to catch the bug classes the
+    live capture exposed (none).
+  - **`wait_for` post-navigate**: per pagine con form lazy-loaded
+    (Barilla), un evaluate_script a +3.5s può perdere il render.
+    Pattern future: `wait_for` su selettore form prima di capture.
+
+---
+
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
