@@ -1490,7 +1490,6 @@ round precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
-=======
 ### 2026-05-09 — SessionPool — pure-logic + Archetype 7 verification
 
 Branch: `audit/SessionPool-pure-logic`
@@ -1570,6 +1569,7 @@ gli entries dei round precedenti vivono in
 
 ---
 
+=======
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
