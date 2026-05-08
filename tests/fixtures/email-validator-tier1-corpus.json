@@ -1,0 +1,87 @@
+{
+  "schema": "email-validator-tier1-rejects/v1",
+  "captured": "2026-05-08",
+  "source": "static-analysis lib/EmailExtractor.js:533 (TIER 1 INSTANT_REJECT regex)",
+  "bug_id": "BUG-EX-Tier1-Img",
+  "bug_class": "char-class-vs-anchor-misuse",
+  "bug_description": [
+    "TIER 1 INSTANT_REJECT regex contains the alternative `@\\d+x[\\.\\$]` (char class with literal dot and literal dollar).",
+    "Intent (per the comment in `EmailExtractor.js:556` Filter 1b second arm `/@\\d+x$/i`) is",
+    "to catch image-size patterns like `image@2x` either followed by a dot OR at end-of-string.",
+    "But inside a character class, `\\$` is just a literal `$` — it does NOT act as an end-of-string anchor.",
+    "Net effect: `image@2x` (canonical end-of-string form) is NOT rejected by TIER 1.",
+    "It is compensated by Filter 1b's second arm so no functional regression today, but TIER 1's",
+    "stated job (catch 60%+ of false positives instantly) is broken for this class.",
+    "Fix: replace `@\\d+x[\\.\\$]` with `@\\d+x(\\.|$)` (alternation with proper end-of-string anchor)."
+  ],
+  "cases": [
+    {
+      "input": "image@2x",
+      "preFixTier1Match": false,
+      "postFixTier1Match": true,
+      "category": "image-size-eos",
+      "note": "Canonical form per Filter 1b. Pre-fix MISSED in TIER 1, caught only in TIER 2."
+    },
+    {
+      "input": "icon@3x",
+      "preFixTier1Match": false,
+      "postFixTier1Match": true,
+      "category": "image-size-eos"
+    },
+    {
+      "input": "logo@10x",
+      "preFixTier1Match": false,
+      "postFixTier1Match": true,
+      "category": "image-size-eos-multidigit"
+    },
+    {
+      "input": "image@2x.png",
+      "preFixTier1Match": true,
+      "postFixTier1Match": true,
+      "category": "image-size-then-dot",
+      "note": "Both pre-fix and post-fix correctly reject — sanity case"
+    },
+    {
+      "input": "image@2x.com",
+      "preFixTier1Match": true,
+      "postFixTier1Match": true,
+      "category": "image-size-then-dot-tld",
+      "note": "TIER 1 catches via @2x. — also caught by separate `.png|.jpg|...$` arm only if matching extension"
+    },
+    {
+      "input": "info@example.com",
+      "preFixTier1Match": true,
+      "postFixTier1Match": true,
+      "category": "tier1-other-arm-example-domain",
+      "note": "Caught by `@(example|test|placeholder|sample)\\.` arm — sanity that we don't break other arms"
+    },
+    {
+      "input": "info@azienda.com",
+      "preFixTier1Match": false,
+      "postFixTier1Match": false,
+      "category": "valid-business-email-no-tier1-reject",
+      "note": "Sanity: real-world email must NOT trigger TIER 1 either before or after fix"
+    },
+    {
+      "input": "logo@2xservice.com",
+      "preFixTier1Match": false,
+      "postFixTier1Match": false,
+      "category": "at2x-prefix-of-domain-letter-follows",
+      "note": "`@2x` followed by letter `s` — not image pattern, real domain. Both arms must NOT match."
+    },
+    {
+      "input": "image@2x$rare",
+      "preFixTier1Match": true,
+      "postFixTier1Match": false,
+      "category": "literal-dollar-edge-case",
+      "note": "ACCEPTED REGRESSION: pre-fix matched literal `$` (`[\\.\\$]` char class). Post-fix does not. This input is not a real-world email — strict extractor regex forbids `$` in domain. No functional impact: extraction-regex already excludes it upstream of isValidEmail."
+    },
+    {
+      "input": "support@2x",
+      "preFixTier1Match": false,
+      "postFixTier1Match": true,
+      "category": "image-size-eos-no-tld",
+      "note": "Pathological no-TLD form; downstream filters reject it anyway, but TIER 1 must catch the `@2x` shape per its declared job."
+    }
+  ]
+}
