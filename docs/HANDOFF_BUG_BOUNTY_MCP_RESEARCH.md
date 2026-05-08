@@ -464,6 +464,47 @@ Verdict: **CLEAN** (3000ms abbastanza per DOMContentLoaded a 105ms; G-01 è opti
 Places: Bar Pizzeria Anna, Pizzeria Nettuno, Ristorante Oberdan da Mario
 Verdict: **CLEAN** — fix MCP-1 robusti su 4 field × 3 places = 12 verifiche, zero regression
 
+### 2026-05-08 — MCP-A — address parser ZIP-anchor first
+
+Branch: `mcp-bounty/MCP-A-address-review-trap` (PR pending)
+Verdict: **BUG (1 trovato)** — Archetype 1 review-text-trap
+
+Findings:
+  - address review-text-trap: regex `(?:Via|Viale|Piazza|...)\s[^"\\]{4,120}`
+    in `extractFieldsFromBody` matched review prose like "abbiamo cenato in
+    Via Garibaldi 5" before the structural pb 2-element tuple
+    `["<street>","<5digits> <City> <PR>"]`. Same archetype as the hours
+    cluster-trap (`c6dd402`). Fix: invert layer order — ZIP-anchored
+    structural pattern first, prefix regex fallback for places without IT
+    postal block (foreign places, shape drift).
+
+Fix: `content/gmb/detail-fetcher.js` lines 143-167 (layer order inverted +
+TODO Wave 2 comment refreshed since address is now anchor-based).
+
+Fixture: `tests/fixtures/preview-place-bar-anna.json` — added
+`_decoy_slices_for_negative_tests.review_with_via_prose`.
+
+Tests added (`tests/run-detail-fields-parser-node.mjs` Section F):
+  - F1: real Anna address fixture → "Via Carlo Barlassina, 8"
+  - F2: pre-fix repro + post-fix validation on review-trap synth body
+  - F3: abbreviated-prefix review-trap (P.zza/C.so in review)
+  - F4: pure prefix fallback (no ZIP block)
+  - F5/F6: empty / no-address bodies (no false-positive)
+  - F7: quoted-comma street survives `[^"\\]` char class
+  - F8: 20KB review-prose distance — ZIP-anchor still wins
+  Both `extractAddress` (post-fix) and `extractAddressBUGGY` (pre-fix
+  replica) helpers in runner — same pattern as Test E5 website pre-fix
+  replication.
+
+No-regression: 130/130 green (119 baseline + 11 new).
+Manifest: bumped to 9.12.1 (patch).
+
+Methodology note: bug captured offline via fixture-based test instead of
+live MCP capture. Same archetype as 3 prior MCP-discovered bugs (review-trap,
+array-comma, escape-incompatible) — the class is structural, place-independent.
+Live MCP validation on a ≥1000-review place can be added as a follow-up
+sanity check but is not required for the fix to be sound.
+
 ---
 
 ## 11. Storia & lessons learned
