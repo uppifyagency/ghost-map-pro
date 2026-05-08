@@ -70,6 +70,18 @@ import {
 import { resetStatistics, getStatistics } from '../lib/Statistics.js';
 import { resetSessionPool, initializeSessionPool, shutdownSessionPool } from '../lib/SessionPool.js';
 
+// v9.12 Wave 1: detail-fetch enrichment telemetry. Counts hit/miss for
+// PROVISIONAL parsers (currently: hours). Surfaced via getEnrichmentTelemetry()
+// for smoke-run inspection and future UI.
+const enrichmentTelemetry = {
+    hoursFound: 0,           // hoursRaw was non-null in incoming fields
+    hoursMissing: 0,         // hoursRaw was null/absent
+    hoursDaysFoundSum: 0     // sum of daysFound across hits (avg = sum/hoursFound)
+};
+export function getEnrichmentTelemetry() {
+    return { ...enrichmentTelemetry };
+}
+
 // CRAWLEE PHASE 3: System Monitor and AutoScaler
 import { initializeSystemMonitor, stopSystemMonitor, getSystemMonitor } from '../lib/SystemMonitor.js';
 import { getAutoScaler } from '../lib/AutoScaler.js';
@@ -1128,6 +1140,19 @@ async function _doEnrichmentMerge(existing, fields, dbKey) {
     if (!merged.website && f.website) merged.website = f.website;
     if ((merged.rating == null || merged.rating === '') && f.rating != null) {
         merged.rating = f.rating;
+    }
+    // v9.12 Wave 1: hours raw from /maps/preview/place pb response. Telemetry
+    // tracks parse hit rate so smoke run reveals if the regex pattern matches
+    // real Maps responses (PROVISIONAL — see content/gmb/detail-fetcher.js).
+    if (!merged.hoursRaw && f.hoursRaw) merged.hoursRaw = f.hoursRaw;
+    if (merged.hoursDaysFound == null && f.hoursDaysFound != null) {
+        merged.hoursDaysFound = f.hoursDaysFound;
+    }
+    if (f.hoursRaw) {
+        enrichmentTelemetry.hoursFound++;
+        enrichmentTelemetry.hoursDaysFoundSum += (f.hoursDaysFound || 0);
+    } else {
+        enrichmentTelemetry.hoursMissing++;
     }
     await saveBusiness(merged);
     logger.info(`[ENRICH] Merged deep-fields for ${merged.title || dbKey}`);

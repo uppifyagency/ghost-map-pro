@@ -176,6 +176,47 @@
         // Rating — first decimal x.y after "4," or "4." in plausible range
         const rating = text.match(/\b([1-5][.,]\d)\b/);
         if (rating) fields.rating = parseFloat(rating[1].replace(',', '.'));
+
+        // Hours — opening hours grouped by day. The pb shape varies wildly
+        // (split lunch, "Aperto 24 ore", "Chiusura per ferie"), so we ship
+        // RAW STRING capture, not a structured {monday: open/close} parser.
+        // V2 can normalize once we have real-Chrome captures of the response.
+        // Reverse-eng doc rec: "cerca array di 7 elementi con Lunedì, Martedì..."
+        // → match day names (italian + english fallback), slice from first
+        //   to last day occurrence + small tail.
+        // PROVISIONAL: pattern not validated against real pb response yet —
+        //   smoke run with telemetry (hoursFound/hoursMissing in SW) reveals
+        //   truth; iterate from there.
+        const DAY_KEYS = {
+            luned: 'mon', monday: 'mon',
+            marted: 'tue', tuesday: 'tue',
+            mercoled: 'wed', wednesday: 'wed',
+            gioved: 'thu', thursday: 'thu',
+            venerd: 'fri', friday: 'fri',
+            sabato: 'sat', saturday: 'sat',
+            domenica: 'sun', sunday: 'sun'
+        };
+        // \b after italian day names with ì FAILS in JS regex because ì is
+        // not a \w char (ASCII word). Use (?![a-zA-Z]) lookahead instead.
+        const dayRegex = /\b(Luned[ìi]|Marted[ìi]|Mercoled[ìi]|Gioved[ìi]|Venerd[ìi]|Sabato|Domenica|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?![a-zA-Z])/gi;
+        const dayMatches = [...text.matchAll(dayRegex)];
+        if (dayMatches.length >= 7) {
+            const firstIdx = dayMatches[0].index;
+            const seventh = dayMatches[6];
+            const endIdx = seventh.index + seventh[0].length + 80;
+            fields.hoursRaw = text.slice(firstIdx, Math.min(endIdx, firstIdx + 1000));
+            const uniqDays = new Set();
+            for (const m of dayMatches) {
+                const lower = m[1].toLowerCase().replace('ì', 'i');
+                for (const pref of Object.keys(DAY_KEYS)) {
+                    if (lower.startsWith(pref)) { uniqDays.add(DAY_KEYS[pref]); break; }
+                }
+            }
+            fields.hoursDaysFound = uniqDays.size;
+        } else {
+            fields.hoursDaysFound = dayMatches.length;
+        }
+
         return fields;
     }
 
