@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // inlined copy is equivalent. If they drift, the LAST-SYNCED comment
 // below is the pointer to re-sync.
 //
-// LAST-SYNCED: 2026-05-07 with background/area-search.js
+// LAST-SYNCED: 2026-05-08 with background/area-search.js (F-02 dead-tab signal)
 async function _wakeObserversInTabs(tabs) {
     let woken = 0;
     let failed = 0;
@@ -72,7 +72,8 @@ async function _collectDetailFetcherStats(tabs) {
             });
             out.push({ tabId: tab.id, ...(r?.result || { idle: true }) });
         } catch (e) {
-            out.push({ tabId: tab.id, idle: true, error: e?.message });
+            // F-02: dead is NOT idle. drainedFully flips false in the caller.
+            out.push({ tabId: tab.id, idle: false, dead: true, error: e?.message });
         }
     }
     return out;
@@ -80,16 +81,43 @@ async function _collectDetailFetcherStats(tabs) {
 
 async function _waitForDetailFetcherIdle(tabs, timeoutMs, pollMs = 500) {
     const start = Date.now();
+    const lastKnown = new Map();
     while (Date.now() - start < timeoutMs) {
         const stats = await _collectDetailFetcherStats(tabs);
-        const allIdle = stats.every(s => s.idle);
-        if (allIdle) {
-            return { drainedFully: true, elapsedMs: Date.now() - start, stats };
+        for (const s of stats) {
+            if (!s.dead) lastKnown.set(s.tabId, s);
+        }
+        const allTerminal = stats.every(s => s.idle || s.dead);
+        if (allTerminal) {
+            const deadTabs = stats.filter(s => s.dead).length;
+            const lostInflight = stats
+                .filter(s => s.dead)
+                .reduce((sum, s) => sum + (lastKnown.get(s.tabId)?.inflight || 0), 0);
+            return {
+                drainedFully: deadTabs === 0,
+                elapsedMs: Date.now() - start,
+                stats,
+                deadTabs,
+                lostInflight
+            };
         }
         await sleep(pollMs);
     }
     const finalStats = await _collectDetailFetcherStats(tabs);
-    return { drainedFully: false, elapsedMs: Date.now() - start, stats: finalStats };
+    for (const s of finalStats) {
+        if (!s.dead) lastKnown.set(s.tabId, s);
+    }
+    const deadTabs = finalStats.filter(s => s.dead).length;
+    const lostInflight = finalStats
+        .filter(s => s.dead)
+        .reduce((sum, s) => sum + (lastKnown.get(s.tabId)?.inflight || 0), 0);
+    return {
+        drainedFully: false,
+        elapsedMs: Date.now() - start,
+        stats: finalStats,
+        deadTabs,
+        lostInflight
+    };
 }
 
 // ============================================================================
@@ -187,12 +215,13 @@ describe('_collectDetailFetcherStats', () => {
         expect(stats[0].killSwitch).toBe(true);
     });
 
-    test('chrome.scripting throws (tab closed) → idle:true graceful', async () => {
+    test('chrome.scripting throws (tab closed) → dead:true, idle:false (F-02)', async () => {
         installChromeMock({
             executeScript: async () => { throw new Error('No tab with id'); }
         });
         const stats = await _collectDetailFetcherStats([{ tab: { id: 1 } }]);
-        expect(stats[0].idle).toBe(true);
+        expect(stats[0].idle).toBe(false);
+        expect(stats[0].dead).toBe(true);
         expect(stats[0].error).toBeTruthy();
     });
 

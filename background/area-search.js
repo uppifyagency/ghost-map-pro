@@ -1051,37 +1051,74 @@ async function _collectDetailFetcherStats(tabs) {
             });
             out.push({ tabId: tab.id, ...(r?.result || { idle: true }) });
         } catch (e) {
-            // Tab closed or scripting failed — treat as idle so drain doesn't hang.
-            out.push({ tabId: tab.id, idle: true, error: e?.message });
+            // F-02: tab closed / scripting failed is NOT idle. Honest "we
+            //       don't know" signal: dead:true keeps the loop from
+            //       hanging (terminal state) but flips drainedFully to
+            //       false so the caller logs the truth instead of
+            //       pretending success.
+            out.push({ tabId: tab.id, idle: false, dead: true, error: e?.message });
         }
     }
     return out;
 }
 
 /**
- * Block until every tab's detail-fetcher reports inflight=0 && queued=0,
- * or the timeout expires. Polls every 500ms.
+ * Block until every tab's detail-fetcher reaches a TERMINAL state — either
+ * cleanly idle (inflight=queued=0) or dead (chrome.scripting threw). Polls
+ * every 500ms. Returns the elapsed time + final stats.
  *
- * Returns the elapsed time + final stats. Caller logs them and proceeds
- * to cleanupTabs whether we drained fully or not.
+ * F-02: distinguishes clean drain from degraded exit. drainedFully is true
+ * only when zero tabs died during drain. deadTabs / lostInflight let the
+ * caller log the postmortem honestly. lastKnown captures the last live
+ * stats per tab so we can report what was inflight at the moment of death.
  *
  * @param {Array<{tab: {id: number}}>} tabs
  * @param {number} timeoutMs
  * @param {number} [pollMs=500]
- * @returns {Promise<{drainedFully: boolean, elapsedMs: number, stats: Array}>}
+ * @returns {Promise<{drainedFully: boolean, elapsedMs: number, stats: Array, deadTabs: number, lostInflight: number}>}
  */
 async function _waitForDetailFetcherIdle(tabs, timeoutMs, pollMs = 500) {
     const start = Date.now();
+    const lastKnown = new Map();  // tabId → last live stats (pre-death snapshot)
     while (Date.now() - start < timeoutMs) {
         const stats = await _collectDetailFetcherStats(tabs);
-        const allIdle = stats.every(s => s.idle);
-        if (allIdle) {
-            return { drainedFully: true, elapsedMs: Date.now() - start, stats };
+        for (const s of stats) {
+            if (!s.dead) lastKnown.set(s.tabId, s);
+        }
+        // F-02: exit when every tab is terminal (idle OR dead). drainedFully
+        // is true only if no tab died — otherwise caller knows it was a
+        // degraded drain.
+        const allTerminal = stats.every(s => s.idle || s.dead);
+        if (allTerminal) {
+            const deadTabs = stats.filter(s => s.dead).length;
+            const lostInflight = stats
+                .filter(s => s.dead)
+                .reduce((sum, s) => sum + (lastKnown.get(s.tabId)?.inflight || 0), 0);
+            return {
+                drainedFully: deadTabs === 0,
+                elapsedMs: Date.now() - start,
+                stats,
+                deadTabs,
+                lostInflight
+            };
         }
         await sleep(pollMs);
     }
     const finalStats = await _collectDetailFetcherStats(tabs);
-    return { drainedFully: false, elapsedMs: Date.now() - start, stats: finalStats };
+    for (const s of finalStats) {
+        if (!s.dead) lastKnown.set(s.tabId, s);
+    }
+    const deadTabs = finalStats.filter(s => s.dead).length;
+    const lostInflight = finalStats
+        .filter(s => s.dead)
+        .reduce((sum, s) => sum + (lastKnown.get(s.tabId)?.inflight || 0), 0);
+    return {
+        drainedFully: false,
+        elapsedMs: Date.now() - start,
+        stats: finalStats,
+        deadTabs,
+        lostInflight
+    };
 }
 
 /**
@@ -1328,20 +1365,34 @@ async function runTurboV3() {
                 const totInflight = drainResult.stats.reduce((a, s) => a + (s.inflight || 0), 0);
                 const totQueued = drainResult.stats.reduce((a, s) => a + (s.queued || 0), 0);
                 const trippedTabs = drainResult.stats.filter(s => s.killSwitch).length;
+                const deadTabs = drainResult.deadTabs || 0;
+                const lostInflight = drainResult.lostInflight || 0;
                 if (drainResult.drainedFully) {
                     console.log(`  ✓ detail-fetcher drained: ${totSucceeded}/${totRequested} succeeded across ${createdTabs.length} tabs in ${drainResult.elapsedMs}ms (kill-switch: ${trippedTabs})`);
+                } else if (deadTabs > 0) {
+                    // F-02: degraded drain — tab(s) died mid-flight. Distinct
+                    //       from a real timeout; report it as such instead of
+                    //       pretending it was clean.
+                    console.warn(`  ⚠️  detail-fetcher drain DEGRADED after ${drainResult.elapsedMs}ms: ${deadTabs} tab(s) died mid-drain (~${lostInflight} inflight lost), ${totSucceeded}/${totRequested} succeeded, ${totInflight} inflight + ${totQueued} queued aborted by tab close (kill-switch: ${trippedTabs})`);
                 } else {
                     console.warn(`  ⚠️  detail-fetcher drain TIMEOUT after ${drainResult.elapsedMs}ms: ${totSucceeded}/${totRequested} succeeded, ${totInflight} inflight + ${totQueued} queued aborted by tab close (kill-switch: ${trippedTabs})`);
                 }
                 // Update aggregate stats so the UI/sidepanel can show how
                 // many of the cumulative phones came from detail-fetch.
                 if (!TURBO_STATE.stats.detailFetch) {
-                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0 };
+                    TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0 };
                 }
                 TURBO_STATE.stats.detailFetch.requested += totRequested;
                 TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
                 TURBO_STATE.stats.detailFetch.killSwitchTrips += trippedTabs;
-                if (!drainResult.drainedFully) TURBO_STATE.stats.detailFetch.drainTimeouts++;
+                // F-02: separate counters for the two failure modes so the
+                //       dashboard can tell "tabs are dying" from "drain too
+                //       short" — they call for different fixes.
+                if (deadTabs > 0) {
+                    TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain = (TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain || 0) + deadTabs;
+                } else if (!drainResult.drainedFully) {
+                    TURBO_STATE.stats.detailFetch.drainTimeouts++;
+                }
             }
 
             // ===== GUARANTEED CLEANUP (CRITICAL SECURITY) =====
