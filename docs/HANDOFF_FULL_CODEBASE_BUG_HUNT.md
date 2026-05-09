@@ -1136,11 +1136,107 @@ Methodology lessons:
 
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2, D.1;
 gli entries dei round precedenti vivono in
+### 2026-05-09 — D.2 — RobotsCompliance pure-logic audit (Archetype 8)
+
+Branch: `audit/D2-robots-compliance`
+PR: pending (this session)
+Verdict: **1 BUG REAL fixato (P3-P4)** + classe wider audit CLEAN.
+
+Audit su `lib/RobotsCompliance.js` (364 LOC). Pure-logic test su
+`_parseRobotsTxt`, `_checkPath`, `_matches`, `_matchUserAgent` —
+network fetch e cache TTL out of scope (richiederebbe fake-fetch mock).
+
+Findings:
+
+  - **BUG-RC-Regex-Question-Mark** (P3-P4, FIXED): il regex-escape char
+    class a `lib/RobotsCompliance.js:326` era
+    `[.+^${}()|[\]\\]` — **mancava `?`**. Pattern robots.txt con
+    literal `?` (es. `Disallow: /admin?`) → diventa regex `^/admin?`
+    dove `?` è quantifier (zero-or-one) → `n` diventa optional → matcha
+    sia `/admin` che `/admi` → **over-blocks paths unrelated**.
+
+    Repro:
+    ```js
+    pattern = '/admin?'    // literal ? in robots.txt
+    path    = '/admi/users'
+    PRE_FIX: regex /^\/admin?/ → matches → path BLOCKED (BUG: over-block)
+    POST_FIX: regex /^\/admin\?/ → no match → path ALLOWED (correct)
+    ```
+
+    Impatto: bassa frequenza nel mondo reale (most sites usano `/*?*`
+    wildcards per query strings, gestiti correttamente). Ma sites che
+    usano literal `?` per pattern specifici → over-block silenzioso.
+
+    Fix: aggiungere `?` alla escape char class:
+    `[.+^${}()|[\]\\?]/g`. `*` STAYS OUT (re-converted a wildcard
+    `.*` dal next replace).
+
+    Severity P3-P4: bug-class real, real-world impact bassa-media,
+    fix isolato single-char diff + commento.
+
+  - **Cache redirect race** (LOW, DEFERRED): `_fetchRobotsTxt` usa
+    fetch default `redirect: 'follow'`. Cache key è hostname originale.
+    Se hostname redirect a www-canonical o sub-domain con robots.txt
+    diverso, il cache è stale. Effetto: re-fetch su next call dopo
+    24h TTL. Bassa priorità — comportamento conservative.
+
+  - **Wider audit CLEAN**:
+    • RFC 9309 §2.2.2 longest-match Allow vs Disallow: ✅ correct
+    • Allow wins on length tie: ✅ per RFC
+    • UA matching specificity (longest token wins): ✅
+    • Case-insensitive UA matching: ✅
+    • Multi-UA shared block (consecutive User-agent lines): ✅
+    • Wildcard `*` and end-anchor `$`: ✅
+    • Empty Disallow (allow-all per RFC): ✅
+    • CRLF line handling (trim strips `\r`): ✅
+    • Inline comment stripping: ✅
+    • Special chars escape (parens, brackets, dots): ✅
+    • Crawl-delay parsing (with float seconds): ✅
+    • Strict mode vs fail-open semantics: ✅ documented
+
+Test runner: `tests/run-robots-compliance-node.mjs` (+46 asserzioni):
+  • Test 1 _parseRobotsTxt (5 sub-tests): basic shape, multi-UA shared,
+    new-group separation, comment+inline strip, empty-disallow allow-all
+  • Test 2 _matches simple (8 asserts): exact prefix, root, empty,
+    wildcard, end-anchor variants
+  • Test 3 BUG-RC-Regex-Question-Mark (7 asserts): PRE-FIX bug repro
+    + POST-FIX correctness + sanity that other patterns still work
+  • Test 4 _checkPath longest-match (4 asserts): allow-shadows-disallow,
+    tie-Allow-wins, empty-rules
+  • Test 5 _matchUserAgent specificity (5 asserts): longest-wins,
+    case-insensitive, no-match
+  • Test 6 realistic robots.txt e2e (9 asserts): multi-UA real-shape
+    fixture with /admin + /private + .pdf$ + Googlebot-specific
+  • Test 7 edge cases (5 asserts): CRLF, empty, whitespace, special chars
+
+Pattern: dual-helper `_matches_PRE_FIX` + `_matches_POST_FIX` +
+shared `makeCheckPath(matchFn)` factory. Pure-function isolation
+(no fetch, no cache, no IndexedDB).
+
+No-regression: 170 baseline + 46 nuovi = **216 verdi**.
+
+Manifest: 9.12.2 → 9.12.7 (skipped 9.12.3-6 — A.4/A.1/D.1/B.2/D.3
+branch versions; ogni branch usa version distinta).
+
+Methodology lessons:
+  - **Regex escape char class audit pattern**: per qualsiasi
+    `String.replace(/[...]/g, '\\$&')` che protegge contro regex
+    injection o regex-quantifier collision, enumerare ESPLICITAMENTE
+    quali special chars sono in scope. Confronto con char list
+    completa di JS regex specials (`.+*?^${}()|[]\\`). Missing `?`
+    è il pattern più comune di bug — `?` è "raro" in input ma
+    devastante se omesso.
+  - **Pure-function isolation**: per moduli con fetch + cache,
+    estrarre le funzioni puro-logica (parse, match, check) come
+    inline copy nel runner permette test deterministici senza
+    fake-fetch mock.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2; gli entries dei round precedenti vivono in
 `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
-=======
 ### 2026-05-09 — AutoScaler — pure-logic audit + falsy defaults fix
 
 Branch: `audit/AutoScaler-pure-logic`
@@ -1234,6 +1330,7 @@ round precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
+=======
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
