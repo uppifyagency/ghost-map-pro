@@ -1564,12 +1564,101 @@ Methodology lessons:
 
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
 D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler, jobQueue, SessionPool;
+### 2026-05-09 — jobQueue — pure-logic audit + falsy defaults fix
+
+Branch: `audit/jobQueue-pure-logic`
+PR: pending (this session)
+Verdict: **1 BUG fix P4 (defensive, consistency)** + wider audit CLEAN.
+
+Audit su `background/jobQueue.js` (1209 LOC). Pure-logic test su
+`calculateBackoff`, `_acquireDomainToken` (token bucket),
+`_checkDomainRetryBudget` / `_incrementDomainRetryBudget`,
+priority sort, e `||` defaults migration.
+
+Findings:
+
+  - **BUG-JQ-Falsy-Defaults** (P4 defensive, FIXED): SAME class come
+    AutoScaler/Statistics audits. Constructor a `background/jobQueue.js:96-101`
+    usava `||` per 4 numeric option defaults (sameDomainDelayMs,
+    backoffBase, backoffMax, backoffJitterPercent). Caller passing 0
+    silenziosamente fallback al default.
+
+    Real-world impact OGGI: ZERO (no caller passa 0 in `background/index.js:218`
+    o `background/jobQueue.js:41`). Trap rimosso per consistency col
+    pattern già stabilito.
+
+    Fix: 4-line `||` → `??` swap.
+
+  - **Wider audit CLEAN**:
+    • `calculateBackoff` exponential growth con cap a `backoffMax`: ✅
+    • Jitter ±25% (default) random ∈ [-1, 1) × range: ✅
+    • Floor 100ms anche con extreme negative jitter: ✅ (verified
+      100 iterations)
+    • Token bucket `_acquireDomainToken` math:
+      - Initial burst di 5 tokens immediati: ✅
+      - 6° immediate negato: ✅
+      - Refill rate 5/min = 1 token / 12s: ✅
+      - Full refill dopo 60s: ✅
+    • Domain retry budget:
+      - No budget → check true: ✅
+      - Budget at max → check false: ✅
+      - Window expiry → check true + auto-cleanup: ✅
+    • Priority sort descending (`b.priority - a.priority`): ✅
+    • TOCTOU race fixes M4-BUG1, M4-RACE2 already documented in source
+
+  - **NOT in scope**:
+    • Mutex/processing-loop integration (M4-RACE2, M4-BUG1 fixes
+      verified solo nei comment del source, non runtime test)
+    • Gaussian-delay edge case Math.random()===0 → Infinity (very
+      rare, clamped to 5000ms by Math.min — defer)
+    • Stale domainTokens cleanup interval (timer-driven, requires
+      browser/test harness integration)
+
+Test runner: `tests/run-jobqueue-pure-logic-node.mjs` (+24 asserzioni):
+  • Test 1: BUG-JQ-Falsy-Defaults (10) — PRE/POST per 4 zero-value
+    options + sanity undefined-default
+  • Test 2: calculateBackoff math (4) — retry 0/3/10 boundary, floor
+    100ms holds across 100 iterations
+  • Test 3: token bucket (5) — burst, refill rate 1/12s, full refill
+  • Test 4: retry budget (4) — check/exceed/expiry/cleanup
+  • Test 5: priority sort descending (1)
+
+Pattern: pure-function inline (no Date.now real, no setInterval,
+no logger). `nowFn()` injection per token bucket / retry budget tests
+permette deterministic time control.
+
+No-regression: 170 baseline + 24 nuovi = **194 verdi**.
+
+Manifest: 9.12.2 → 9.12.11 (skipped 9.12.3-10 per branch-version-distinct
+convention; ogni branch usa version distinta per evitare merge collisions).
+
+Methodology lessons:
+  - **`||` → `??` audit pattern (3rd consolidation)**: Statistics
+    + AutoScaler + jobQueue all share the same defaults-pattern bug.
+    Pattern emergente: any constructor that does
+    `this.X = options.X || default` for numeric/boolean/string option
+    is at risk of silent override per legitimate-zero callers. Add
+    an automated lint check (TODO future) to flag this pattern.
+  - **`nowFn() injection`**: deterministic time-control without
+    fake-timer libs (sinon, jest.useFakeTimers). Pattern usato in
+    AutoScaler audit too. Consolidato.
+  - **Source comments come baseline**: M4-RACE2/M4-BUG1 fixes già
+    in-place + documented. Pure-logic test non li RI-VERIFICA, ma
+    accept them as fixed per existing source comments (trust but
+    verify pattern). Runtime race-condition testing è separate audit
+    requiring stress harness.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler, jobQueue;
 gli entries dei round precedenti vivono in
 `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
+<<<<<<< HEAD
 =======
+=======
+>>>>>>> fcda807 (fix(jobqueue): nullish-coalesce constructor defaults (BUG-JQ-Falsy-Defaults))
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`

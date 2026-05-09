@@ -93,12 +93,18 @@ export class JobQueue {
         // CRAWLEE FEATURE 1.3: Same Domain Delay
         // ═══════════════════════════════════════════════════════════════════════════════
         this.lastDomainRequest = new Map(); // domain -> timestamp
-        this.sameDomainDelayMs = options.sameDomainDelayMs || 2000; // Default 2 seconds between same-domain requests
+        // BUG-JQ-Falsy-Defaults (jobQueue audit, 2026-05-09): same `||` →
+        // `??` pattern as AutoScaler / Statistics audits. `||` would override
+        // legitimate caller intent of `0` (e.g. sameDomainDelayMs: 0 to
+        // disable, backoffBase: 0 for instant retry). Use `??` to honor
+        // explicit zeros.
+        // Test: tests/run-jobqueue-pure-logic-node.mjs (Test 1).
+        this.sameDomainDelayMs = options.sameDomainDelayMs ?? 2000; // Default 2 seconds between same-domain requests
 
         // CRAWLEE FEATURE 1.5: Enhanced Backoff
-        this.backoffBase = options.backoffBase || 1000; // 1 second base
-        this.backoffMax = options.backoffMax || 30000; // 30 seconds max
-        this.backoffJitterPercent = options.backoffJitterPercent || 0.25; // ±25% jitter
+        this.backoffBase = options.backoffBase ?? 1000; // 1 second base
+        this.backoffMax = options.backoffMax ?? 30000; // 30 seconds max
+        this.backoffJitterPercent = options.backoffJitterPercent ?? 0.25; // ±25% jitter
 
         // BGW-H2 FIX: Timer registry to prevent orphaned timers
         this._pendingTimers = new Set();
