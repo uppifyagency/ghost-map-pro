@@ -1141,6 +1141,99 @@ gli entries dei round precedenti vivono in
 ---
 
 =======
+### 2026-05-09 — AutoScaler — pure-logic audit + falsy defaults fix
+
+Branch: `audit/AutoScaler-pure-logic`
+PR: pending (this session)
+Verdict: **1 BUG fix P4 (defensive)** + wider audit CLEAN.
+
+Audit su `lib/AutoScaler.js` (411 LOC). Pure-logic test su `recordResult`,
+`getSuccessRate`, `getWeightedSuccessRate`, `evaluate` decision logic
+(scale up/down, hysteresis, isOverloaded short-circuit, cooldown,
+critical-state 2× step, min/max clamps).
+
+Findings:
+
+  - **BUG-AS-Falsy-Defaults** (P4 defensive, FIXED): constructor
+    a `lib/AutoScaler.js:46-58` usava `||` per option defaults. Per
+    callers che passano `0` (es. `scaleUpIntervalMs: 0` per disabilitare
+    cooldown, o `successRateThresholdUp: 0` per always-scale-up), il
+    `||` falsy fallback OVERRIDE silentemente con il default.
+
+    Repro:
+    ```js
+    new AutoScaler({ scaleUpIntervalMs: 0 })
+    PRE-FIX: options.scaleUpIntervalMs = 0 || 10000 = 10000  ← BUG
+    POST-FIX: options.scaleUpIntervalMs = 0 ?? 10000 = 0     ← correct
+    ```
+
+    Real-world impact OGGI: ZERO. Verified via grep:
+    - `background/jobQueue.js:41` passa minConcurrency=2, maxConcurrency=8,
+      scaleUpIntervalMs=15000, scaleDownIntervalMs=5000,
+      successRateThresholdUp=0.85, successRateThresholdDown=0.6 — none zero
+    - `background/index.js:218` passa minConcurrency=1, maxConcurrency=5,
+      desiredConcurrency=3, successRateThresholdUp=0.85,
+      successRateThresholdDown=0.6 — none zero
+
+    Severity P4: bug puramente DEFENSIVE. Fix è 11-line `||` → `??`,
+    zero behavior change per callers attuali, ma chiude il trap per
+    futuri tests / experimental config / refactor che passano 0.
+
+  - **Wider audit CLEAN**:
+    • `recordResult` rolling window trim: ✅
+    • `getSuccessRate` empty-window→1: ✅
+    • `getWeightedSuccessRate` linear weighting recency-bias: ✅
+    • `evaluate` hysteresis band [0.7, 0.9): ✅ (con caveat che
+      effectiveRate = min(plain, weighted), quindi recent failures
+      dominano — INTENTIONAL per safer decisions)
+    • `evaluate` isOverloaded short-circuit: ✅ overrides scale-up,
+      forces scale-down anche con 100% success rate
+    • `evaluate` critical state 2× step: ✅
+    • `evaluate` min/max clamps: ✅ (no over/under shoot)
+    • `evaluate` cooldown enforcement: ✅ (scaleUpIntervalMs blocks
+      successive ups)
+
+Test runner: `tests/run-autoscaler-pure-logic-node.mjs` (+28 asserzioni):
+  • Test 1: BUG-AS-Falsy-Defaults (10 asserts: PRE/POST diverge per
+    3 zero-value options; sanity sundefined-default agreement; real-caller
+    agreement)
+  • Test 2: success-rate computations (4 asserts: empty/plain/weighted)
+  • Test 3: hysteresis band (2 asserts: failures-early in-band hold,
+    failures-late dominate weighted scale-down)
+  • Test 4: isOverloaded short-circuit (3 asserts)
+  • Test 5: critical state 2× step (1 assert)
+  • Test 6: cooldown enforcement (3 asserts: sequential evals respect cooldown)
+  • Test 7: min/max clamps (4 asserts)
+
+Pattern: `makeAutoScaler(opts, nowFn)` factory permette injection di
+fake `now()` per test deterministici di cooldown senza Date.now real.
+Pure-function inline (no setInterval, no logger).
+
+No-regression: 170 baseline + 28 nuovi = **198 verdi**.
+
+Manifest: 9.12.2 → 9.12.10 (skipped 9.12.3-9 per branch-version-distinct
+convention).
+
+Methodology lesson:
+  - **Recency-bias surprise**: hysteresis band is `effectiveRate ∈
+    [thresholdDown, thresholdUp]`, MA `effectiveRate = min(plain,
+    weighted)`. Quindi un workload con failures all'inizio + success
+    al finale ha PLAIN=low ma WEIGHTED=high → effectiveRate dominata
+    da plain low → in band. Vice-versa con failures finali. Test deve
+    costruire ordering esplicito per testare la band, non assumere
+    che plain rate determini la decisione.
+  - **Defensive `||` → `??` audit pattern (continuation)**: stesso
+    pattern di Statistics audit. Per qualsiasi `options.field || default`
+    su numeric/boolean/string fields, asserire che 0/false/'' input
+    NON triggera il fallback. JS truthy semantics + legitimate-zero/
+    legitimate-empty values = silent bug class.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler; gli entries dei
+round precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+
+---
+
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
