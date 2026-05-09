@@ -445,7 +445,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
  * @returns {Promise<Object>} Response object with status and data
  */
 async function handleMessage(message, sender) {
-    const { action, payload } = message;
+    const { action } = message;
+    // D.1 audit (2026-05-09): null-coalesce payload to {} so case-level
+    // accesses like `payload.businesses` / `payload.urls` (lines :502, :506)
+    // don't throw TypeError when caller sends `{action}` with no payload.
+    // The outer try/catch was already converting the TypeError to a generic
+    // error response; this gives downstream handlers (handleBusinessBatch,
+    // handleUrlImport, etc., which all already validate their input via
+    // !arr || !Array.isArray() guards) a chance to emit clearer "Missing
+    // X" responses. No regression: 0 occurrences of `if (payload)` /
+    // `if (!payload)` in this file (verified via grep), so the truthiness
+    // shift {undefined → {}} never flips a guard branch.
+    const payload = message.payload || {};
 
     // M2-SEC1: Defense-in-depth sender origin validation
     const senderCheck = validateMessageSender(sender, action, chrome.runtime.id);
