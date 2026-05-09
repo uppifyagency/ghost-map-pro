@@ -1037,6 +1037,45 @@ Methodology lessons:
 
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
 D.1, B.2, D.3, D.2, H-01, Statistics; gli entries dei round
+### 2026-05-09 — H-01 — Area-search payload H-01 closure
+
+Branch: `audit/H01-area-search-strip-fix`
+PR: pending (this session)
+Verdict: **H-01 FIXED** in area-search.js (urlNormalizer-side era già
+fixato in D.3 PR).
+
+H-01 era CONFERMATO in D.3 audit (P1, area-search-deep-dive §H-01)
+ma il fix area-search.js era DEFERRED per scope-limited PR
+atomic-per-bug. Questo audit chiude il loose end.
+
+Findings:
+  - **H-01 fix applicato** a `background/area-search.js:1699-1736`.
+    Pre-fix: `url = url.split('?')[0]` strippava la querystring PRIMA
+    di passare al payload. Per shape B (data-param nel querystring),
+    lo strip droppava `!1s` → fallback canonical → diverge da Path B.
+    Post-fix: `seenKey = url.split('?')[0]` per dedup locale; `url`
+    full passato al payload `googleMapsUrl: url`.
+
+Combined effect (D.3 + H-01):
+  - D.3: getCanonicalDbKey ora idempotent (saveBusiness re-canonical
+    safely)
+  - H-01: area-search.js sends FULL URL → canonicalization sees
+    `!1s` regardless of shape A or B
+
+Fix è single-line semantic + 15-line commento esplicativo. Risk basso.
+
+Test runner: `tests/run-h01-area-search-payload-node.mjs` (+13
+asserzioni, dual-helper PRE/POST).
+
+No-regression: 170 baseline + 13 nuovi = **183 verdi**.
+Manifest: 9.12.2 → 9.12.8.
+
+Methodology lesson: cross-file findings split into atomic PRs for
+scope-limited review; merge order matters (D.3 first per canonical
+fix, then H-01 per call-site fix).
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01-area-search; gli entries dei round
 precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
