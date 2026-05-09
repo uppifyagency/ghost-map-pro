@@ -1698,12 +1698,30 @@ async function extractEnhanced(tabId) {
 
                 links.forEach(link => {
                     try {
-                        let url = link.href;
+                        const url = link.href;
                         if (!url || !url.includes('/maps/place/')) return;
 
-                        url = url.split('?')[0];
-                        if (seen.has(url)) return;
-                        seen.add(url);
+                        // H-01 fix (D.3 + H01-area-search-strip-fix audit, 2026-05-09):
+                        // Pre-fix did `url = url.split('?')[0]` and used the
+                        // stripped form BOTH for local dedup AND for the
+                        // payload `googleMapsUrl`. When Maps emits the data-
+                        // param (`!1s0xHEX:0xHEX`) in the QUERYSTRING (shape B
+                        // of D.3 corpus), the strip dropped the !1s and
+                        // `getCanonicalDbKey` fell back to the placeholder-only
+                        // form. Path A (here) and Path B (DOM observer with
+                        // full URL) then produced different DB keys → 2 records
+                        // for the same business.
+                        //
+                        // Post-fix: derive a `seenKey` for LOCAL per-tab dedup
+                        // (which still wants the strip — we don't want different
+                        // querystrings of the same place to count as separate)
+                        // and pass the FULL `url` in the payload so
+                        // `getCanonicalDbKey` in handleBusinessFound has the
+                        // complete data-param to canonicalize from.
+                        // Test: tests/run-h01-area-search-payload-node.mjs.
+                        const seenKey = url.split('?')[0];
+                        if (seen.has(seenKey)) return;
+                        seen.add(seenKey);
 
                         // Find container
                         const container = link.closest('[role="article"]') ||
