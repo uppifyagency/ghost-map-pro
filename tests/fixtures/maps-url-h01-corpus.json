@@ -1,0 +1,63 @@
+{
+  "schema": "maps-url-canonical-key/v1",
+  "captured": "2026-05-09",
+  "bug_id": "H-01-Strip-On-Question-Before-Canonical",
+  "audit": "D.3 / urlNormalizer-h01",
+  "description": [
+    "Maps place URLs are observed in two structural shapes:",
+    "  (A) modern: !1s<placeId> embedded in the PATH segment",
+    "      e.g. /maps/place/X/data=!4m...!1s0xABC:0xDEF...?param",
+    "  (B) legacy/alternate: !1s<placeId> embedded in the QUERYSTRING",
+    "      e.g. /maps/place/X?data=!1s0xABC:0xDEF",
+    "  (C) degraded: no !1s present (encoded place name only)",
+    "      e.g. /maps/place/X",
+    "",
+    "extractEnhanced (background/area-search.js:1704) does:",
+    "  url = url.split('?')[0]",
+    "BEFORE passing url to handleBusinessFound → getCanonicalDbKey.",
+    "",
+    "For shape (A), split('?')[0] preserves !1s — canonical key UNCHANGED.",
+    "For shape (B), split('?')[0] DROPS !1s — canonical key DEGRADED to",
+    "fallback. Path A (extractEnhanced) and Path B (DOM observer with",
+    "full URL) produce DIFFERENT keys → 2 records in DB for same business.",
+    "",
+    "Fix: change line 1704 to use stripped URL ONLY for local dedup,",
+    "send FULL url in payload."
+  ],
+  "cases": [
+    {"id": "A-01", "shape": "path-data", "url": "https://www.google.com/maps/place/Gino+Sorbillo+Lievito+Madre/data=!4m7!3m6!1s0x4786c6a562361289:0x3182794d14963116!8m2!3d45.4648801!4d9.1956446!16s%2Fg%2F11bccjj52z!19sChIJiRI2YqXGhkcRFjGWFE15gjE?authuser=0&hl=it"},
+    {"id": "A-02", "shape": "path-data", "url": "https://www.google.com/maps/place/Eataly/data=!4m7!3m6!1s0x4786c134c16350b1:0x92a6473a04c8baf5!8m2!3d45.4806249!4d9.1878807!16s%2Fg%2F11cn9tkhpk?entry=ttu"},
+    {"id": "A-03", "shape": "path-data", "url": "https://www.google.com/maps/place/Tabaccheria/data=!4m7!3m6!1s0x4786c79c0457a7bf:0x32f32a0d91ffadb8!8m2!3d45.5088197!4d9.2465396!16s%2Fg%2F11f6c_nw9f?hl=it"},
+    {"id": "A-04", "shape": "path-data-no-query", "url": "https://www.google.com/maps/place/Test/data=!4m7!3m6!1s0x4786c6a562361289:0x3182794d14963116"},
+    {"id": "A-05", "shape": "path-data-with-rclk", "url": "https://www.google.com/maps/place/Sorbillo+Isola/data=!4m7!3m6!1s0x4786c142189d1557:0x16348a225075df2c!8m2!3d45.4881772!4d9.1886514!16s%2Fg%2F11p5t9dzhh?authuser=0&hl=it&rclk=1"},
+    {"id": "A-06", "shape": "path-data-with-bih", "url": "https://www.google.com/maps/place/X/data=!1s0xAAA:0xBBB?biw=1920&bih=900&dpr=2"},
+    {"id": "A-07", "shape": "path-data-utf8", "url": "https://www.google.com/maps/place/Caf%C3%A9+%C3%A4%C3%B6%C3%BC/data=!1s0xAAA:0xBBB"},
+    {"id": "A-08", "shape": "path-data-uppercase-hex", "url": "https://www.google.com/maps/place/X/data=!1s0xABCDEF:0x123456ABC"},
+    {"id": "A-09", "shape": "path-data-mixed-case-hex", "url": "https://www.google.com/maps/place/X/data=!1s0xaBcDeF:0x123ABCdef"},
+    {"id": "A-10", "shape": "path-data-x-suffix", "url": "https://www.google.com/maps/place/X/data=!1s0x4786c6a:0x3182794dx"},
+
+    {"id": "B-01", "shape": "query-data-only", "url": "https://www.google.com/maps/place/Acme/?data=!1s0xAAA:0xBBB&hl=it"},
+    {"id": "B-02", "shape": "query-data-only-no-hl", "url": "https://www.google.com/maps/place/Acme/?data=!1s0xAAA:0xBBB"},
+    {"id": "B-03", "shape": "query-data-mixed", "url": "https://www.google.com/maps/place/Foo/?utm_src=z&data=!1s0x123:0x456&authuser=0"},
+    {"id": "B-04", "shape": "query-data-with-fragment", "url": "https://www.google.com/maps/place/Baz/?data=!1s0xCAFE:0xBEEF#hash"},
+    {"id": "E-06", "shape": "edge-encoded-bang-not-real-world", "url": "https://www.google.com/maps/place/Bar/?data=%211s0x123:0x456", "note": "synthetic case where ! is URL-encoded as %21 — Maps never emits this; no !1s match by design"},
+
+    {"id": "C-01", "shape": "no-data", "url": "https://www.google.com/maps/place/Acme+Coffee+Shop"},
+    {"id": "C-02", "shape": "no-data-with-coords", "url": "https://www.google.com/maps/place/Acme/@45.4648801,9.1956446,16z"},
+    {"id": "C-03", "shape": "no-data-trailing-slash", "url": "https://www.google.com/maps/place/Acme/"},
+    {"id": "C-04", "shape": "no-data-tracking-only", "url": "https://www.google.com/maps/place/Acme?utm_source=footer&utm_medium=email"},
+    {"id": "C-05", "shape": "no-data-hl-param", "url": "https://www.google.com/maps/place/Acme?hl=en"},
+
+    {"id": "D-01", "shape": "http-not-https", "url": "http://www.google.com/maps/place/X/data=!1s0xAAA:0xBBB"},
+    {"id": "D-02", "shape": "no-www", "url": "https://google.com/maps/place/X/data=!1s0xAAA:0xBBB"},
+    {"id": "D-03", "shape": "with-fragment-only", "url": "https://www.google.com/maps/place/Y#fragment-only"},
+    {"id": "D-04", "shape": "double-slash-path", "url": "https://www.google.com/maps/place/Test//data=!1s0xAAA:0xBBB"},
+    {"id": "D-05", "shape": "import-synthetic", "url": "import://acme.com/1234567890-abc-0"},
+
+    {"id": "E-01", "shape": "ambiguous-no-cid-with-query", "url": "https://www.google.com/maps/place/X/?authuser=0&hl=it"},
+    {"id": "E-02", "shape": "tracking-only-with-query", "url": "https://www.google.com/maps/place/X?biw=1920&bih=900"},
+    {"id": "E-03", "shape": "long-utf8-id", "url": "https://www.google.com/maps/place/Ristorante+%22Da+Mario%22+%26+Co./data=!1s0xAAA:0xBBB"},
+    {"id": "E-04", "shape": "id-with-special-chars", "url": "https://www.google.com/maps/place/Place(name)+with[brackets]/data=!1s0xAAA:0xBBB"},
+    {"id": "E-05", "shape": "trailing-amp", "url": "https://www.google.com/maps/place/X/data=!1s0xAAA:0xBBB?hl=it&"}
+  ]
+}

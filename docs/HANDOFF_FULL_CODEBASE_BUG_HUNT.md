@@ -1233,6 +1233,127 @@ Methodology lessons:
 
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
 D.1, B.2, D.3, D.2; gli entries dei round precedenti vivono in
+### 2026-05-09 — D.3 — urlNormalizer re-audit (H-01 + new BUG)
+
+Branch: `audit/D3-url-normalizer-h01`
+PR: pending (this session)
+Verdict: **2 BUG REAL trovati** — 1 fixato (P1), 1 H-01 confermato e DEFERRED.
+
+Audit su `lib/urlNormalizer.js` (238 LOC) con corpus di 30 Maps URL
+across 5 shape families (path-data / query-data / no-data / degraded /
+edge cases).
+
+Findings:
+
+  - **BUG-URL-Idempotency-Cid** (P1, FIXED): `getCanonicalDbKey` NON è
+    idempotente, contrariamente al commento file (`* Idempotent:
+    calling twice produces the same string.`). La 2° chiamata droppa
+    silenziosamente il `?cid=...` perché `normalizeGoogleMapsUrl`
+    cerca solo il regex `!1s(0xHEX:0xHEX)` nell'URL, non il `cid=`
+    form (che è il proprio output).
+
+    **Effetto in produzione**: in `handleBusinessFound`
+    (`background/index.js:987`):
+    ```js
+    const dbKey = getCanonicalDbKey(business.googleMapsUrl);   // 1st canonical
+    business.googleMapsUrl = dbKey;
+    const existing = await getBusiness(dbKey);                 // lookup with 1st-canonical
+    await saveBusiness(business);                              // saveBusiness re-canonicalizes
+    ```
+    `saveBusiness` (db.js:483) chiama `_normalizeGoogleMapsUrl` →
+    `getCanonicalDbKey(dbKey)`. Su input ALREADY-canonical (`?cid=`),
+    pre-fix dropoff il cid → write key = placeholder-only.
+    Read key (1st-canonical, with cid) ≠ Write key (2nd-canonical,
+    no cid). Silent duplicate-detection failure: `result.duplicates`
+    sempre 0, ogni save è un upsert (no DB corruption, ma stats
+    inaccurate).
+
+    Identical class del v9.8.1 BUG #4 (commit eb60ab4) menzionato
+    nello stesso file (riga 167-170). Il fix v9.10 ASSUMEVA
+    idempotency ma non l'ha verified empirically.
+
+    Fix: estendere `dataMatch` regex per matchare ENTRAMBI i form:
+    ```js
+    const dataMatch =
+        url.match(/!1s(0x[0-9a-fA-F]+:[0-9a-fA-Fx]+)/) ||
+        url.match(/[?&]cid=(0x[0-9a-fA-F]+(?::|%3A)0x[0-9a-fA-Fx]+)/i);
+    if (dataMatch) {
+        const placeId = dataMatch[1].replace(/%3A/gi, ':');
+        return `https://www.google.com/maps/place/${placeIdentifier}?cid=${placeId}`;
+    }
+    ```
+    `%3A` → `:` normalization sul captured group: step 3
+    (`searchParams.delete` re-encode) ri-produce `%3A` consistente.
+    Idempotency confermata 30/30 cases post-fix.
+
+  - **H-01 Strip-On-Question-Before-Canonical** (P1, DEFERRED):
+    `extractEnhanced` (`background/area-search.js:1704`) fa
+    `url = url.split('?')[0]` PRIMA di passare URL a
+    handleBusinessFound. Quando `!1s` è nel querystring (shape B della
+    fixture), il split lo droppa → fallback canonical. 4/30 case
+    mostrano divergence pre-fix. PRE_FIX replica nel runner conferma
+    H-01 esiste nel codice originale.
+
+    **Mitigation post-D.3-Idempotency-Cid-Fix**: con la dataMatch
+    estesa, anche se `extractEnhanced` strippa il querystring, il
+    `cid=` form resterebbe POI nei lookup successivi. Però il PRIMO
+    save dopo lo strip ANCORA usa key degraded. La fix completa di
+    H-01 richiede modifica di area-search.js.
+
+    Defer perché:
+    (a) attuale Maps emette `!1s` nel PATH segment, non nel
+    querystring — bug rate empirico ~0%
+    (b) modifica area-search.js cross-cutting (touch payload pipeline)
+    (c) idempotency fix copre il read-write key mismatch class
+
+    Quando applicare: prossimo audit Tier-A che tocca area-search.js
+    (B.1 observer o A.3 sweep). Il fix proposto:
+    ```diff
+    - url = url.split('?')[0];
+    - if (seen.has(url)) return;
+    - seen.add(url);
+    + const seenKey = url.split('?')[0]; // local dedup only
+    + if (seen.has(seenKey)) return;
+    + seen.add(seenKey);
+    + // url stays full for payload sent to handleBusinessFound
+    ```
+
+Fixture: `tests/fixtures/maps-url-h01-corpus.json` (30 cases × 5
+shape families con id-prefix A/B/C/D/E).
+
+Test runner: `tests/run-h01-strip-on-question-node.mjs` (+57 asserzioni):
+  • Test 1 per-case divergence audit (table print)
+  • Test 2 shape A SAME assertion (10 cases × 1 = 10 asserts)
+  • Test 3 shape B DIVERGE assertion + PRE-FIX confirmation
+    (4 cases × 2 = 8 asserts)
+  • Test 4 shape B post-fix property: cid in full, NOT in stripped
+    (4 cases × 2 = 8 asserts)
+  • Test 5 idempotence (30 cases × 1 = 30 asserts) — TUTTI PASS post-fix
+  • Test 6 import:// passthrough (1 assert)
+
+Pattern dual-helper: `getCanonicalDbKey` (post-fix) +
+`getCanonicalDbKey_PRE_FIX` (regression-proof della bug class).
+
+No-regression: 170 baseline + 57 nuovi = **227 verdi**.
+
+Manifest: 9.12.2 → 9.12.6 (skipped 9.12.3/4/5 — A.4/A.1/D.1 branch
+versions; ogni branch usa version distinta per evitare merge collisions).
+
+Methodology lessons:
+  - **Idempotency assertion è un CRITICAL property test** che spesso
+    è documentato ma non testato. Aggiungerlo a TUTTI gli audit
+    futuri di funzioni "canonical*" / "normalize*" / "key*" che
+    sono caching/lookup-keying critical.
+  - **PRE_FIX replica nel runner** è regression-proof: il bug class
+    è "locked" — qualsiasi modifica al codice che re-introdurre il
+    bug fa fail il test. Pattern già usato in MCP-A/B, A.4, A.1-closure.
+  - **Cross-file audit**: bug come H-01 richiedono lettura di
+    `urlNormalizer.js` + `area-search.js` + `background/index.js`
+    + `db.js` per capire il flow end-to-end. Lettura combinata
+    deep-dive HTML + grep-based call-chain audit.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3; gli entries dei round precedenti vivono in
 `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
