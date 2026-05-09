@@ -491,6 +491,10 @@ export class JobQueue {
                     // This prevents race condition where queue reports empty before job starts
                     this.activeJobs.add(job.id);
 
+                    // B6-1: Persist active job to chrome.storage.session so it survives
+                    // SW eviction. Fire-and-forget (non-blocking); _executeJob proceeds.
+                    this._persistActiveJob(job);
+
                     // Execute job (async, runs in background)
                     this._executeJob(job);
 
@@ -537,6 +541,8 @@ export class JobQueue {
             if (typeof job.fn !== 'function') {
                 logger.warn(`[JobQueue] Skipping job ${job.id} - function not valid (got ${typeof job.fn}). Removing from queue.`);
                 this.activeJobs.delete(job.id);
+                // B6-1: also remove from active-jobs storage
+                this._unpersistActiveJob(job.id);
                 // Don't retry - just remove silently
                 return;
             }
@@ -640,6 +646,9 @@ export class JobQueue {
             }
         } finally {
             this.activeJobs.delete(job.id);
+            // B6-1: also remove from active-jobs storage so it isn't re-queued
+            // as orphaned on next loadQueue (post-eviction).
+            this._unpersistActiveJob(job.id);
 
             // PHASE 2 FIX: Trigger AutoScaler evaluation after each job
             // IMPROVEMENT: Pass system status for system-aware scaling
@@ -904,6 +913,28 @@ export class JobQueue {
     _persistKey = 'ghost_map_job_queue';
 
     /**
+     * Storage key for active-job tracking (B6-1 P0 fix).
+     * Separate from _persistKey because active jobs need different lifecycle:
+     * written on dispatch, removed on completion, scanned on init for orphans.
+     * @private
+     */
+    _activeJobsPersistKey = 'ghost_map_job_queue.active_jobs';
+
+    /**
+     * Schema version for the active-jobs persisted payload (B6-1 NSA hardening).
+     * Bump on incompatible schema change; mismatched payloads are discarded.
+     * @private
+     */
+    _activeJobsSchemaVersion = 1;
+
+    /**
+     * Recovery telemetry — count of orphaned jobs recovered on the last
+     * loadQueue() call. Exposed via getPersistenceStats() for observability.
+     * @private
+     */
+    _lastRecoveredOrphanedCount = 0;
+
+    /**
      * Job type registry for deserialization
      * Maps job types to factory functions
      * @private
@@ -978,6 +1009,208 @@ export class JobQueue {
         }
 
         return job.id;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // B6-1 P0 FIX: Active-job persistence (eviction-safe)
+    // ─────────────────────────────────────────────────────────────────────────
+    // saveQueue() explicitly excludes activeJobs (line above is `!this.activeJobs.has(job.id)`).
+    // Pre-fix consequence: an in-flight job at the moment of SW eviction is
+    // SILENTLY LOST — no recovery, no retry, no metric. For email scraping
+    // with maxConcurrent=5, every eviction wipes up to 5 emails.
+    //
+    // Fix: persist each active typed job to chrome.storage.session at dispatch
+    // time, remove on completion, and re-enqueue any orphaned entries on next
+    // loadQueue() call (with retry counter incremented to bound recovery loops).
+    //
+    // Closure jobs (added via add(jobFunction)) are NOT persistable — no `type`,
+    // no factory to reconstruct. They remain a B6-2 (P1) concern — see audit.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Persist a job to the active-jobs storage entry. Called immediately after
+     * activeJobs.add() so the job survives SW eviction.
+     *
+     * Only typed/persistable jobs are stored — closure-only jobs cannot be
+     * reconstructed from storage and are silently skipped.
+     *
+     * Storage entry shape (schema v1):
+     *   {
+     *     version: 1,
+     *     entries: {
+     *       <jobId>: { id, type, params, retries, maxRetries, addedAt, domain, startedAt, persistable: true }
+     *     }
+     *   }
+     *
+     * @private
+     * @param {Object} job
+     */
+    async _persistActiveJob(job) {
+        if (!job?.persistable || !job?.type) return;  // closure jobs: skip
+        try {
+            const r = await chrome.storage.session.get(this._activeJobsPersistKey);
+            const cur = r[this._activeJobsPersistKey];
+            const entries = (cur && cur.version === this._activeJobsSchemaVersion && cur.entries)
+                ? cur.entries
+                : {};
+            entries[job.id] = {
+                id: job.id,
+                type: job.type,
+                params: job.params,
+                retries: job.retries || 0,
+                maxRetries: job.maxRetries || CONFIG.errors.maxRetries,
+                addedAt: job.addedAt,
+                domain: job.domain,
+                startedAt: Date.now(),
+                persistable: true
+            };
+            await chrome.storage.session.set({
+                [this._activeJobsPersistKey]: {
+                    version: this._activeJobsSchemaVersion,
+                    entries
+                }
+            });
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.debug('[JobQueue] _persistActiveJob failed:', msg);
+        }
+    }
+
+    /**
+     * Remove a job from the active-jobs storage entry. Called from the
+     * activeJobs.delete() sites (success path, early-exit, finally block).
+     *
+     * @private
+     * @param {string} jobId
+     */
+    async _unpersistActiveJob(jobId) {
+        if (!jobId) return;
+        try {
+            const r = await chrome.storage.session.get(this._activeJobsPersistKey);
+            const cur = r[this._activeJobsPersistKey];
+            if (!cur || cur.version !== this._activeJobsSchemaVersion || !cur.entries) return;
+            if (!(jobId in cur.entries)) return;
+            delete cur.entries[jobId];
+            await chrome.storage.session.set({
+                [this._activeJobsPersistKey]: cur
+            });
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.debug('[JobQueue] _unpersistActiveJob failed:', msg);
+        }
+    }
+
+    /**
+     * Recover active jobs that were in-flight at the moment of SW eviction.
+     * Called from loadQueue() after the regular queue restore.
+     *
+     * Strategy:
+     *   - Read active-jobs storage entry. Drop on schema mismatch (NSA).
+     *   - Filter by maxAge (1h): jobs older than that are stale, drop them.
+     *   - Type-validate each entry; reject malformed payloads.
+     *   - Re-enqueue each surviving job with retries incremented (bounds
+     *     infinite recovery loops; respects per-job maxRetries).
+     *   - Wipe the active-jobs storage entry after recovery.
+     *
+     * @private
+     * @returns {Promise<number>} Number of jobs recovered
+     */
+    async _recoverOrphanedActiveJobs() {
+        try {
+            const r = await chrome.storage.session.get(this._activeJobsPersistKey);
+            const cur = r[this._activeJobsPersistKey];
+            if (!cur || typeof cur !== 'object') {
+                this._lastRecoveredOrphanedCount = 0;
+                return 0;
+            }
+            // Schema check
+            if (cur.version !== this._activeJobsSchemaVersion || !cur.entries) {
+                logger.warn(
+                    `[JobQueue] active-jobs schema mismatch (got v${cur.version}, ` +
+                    `expected v${this._activeJobsSchemaVersion}). Discarding.`
+                );
+                await chrome.storage.session.remove(this._activeJobsPersistKey);
+                this._lastRecoveredOrphanedCount = 0;
+                return 0;
+            }
+
+            const maxAge = 60 * 60 * 1000;  // 1h, same as queue persistence
+            const now = Date.now();
+            let recovered = 0;
+            let dropped = 0;
+
+            for (const jobData of Object.values(cur.entries)) {
+                // Type validation (NSA hardening)
+                if (!jobData || typeof jobData !== 'object') { dropped++; continue; }
+                const j = /** @type {any} */ (jobData);
+                if (typeof j.id !== 'string' || typeof j.type !== 'string') { dropped++; continue; }
+                if (typeof j.startedAt !== 'number' || !Number.isFinite(j.startedAt)) { dropped++; continue; }
+
+                // Age check
+                if (now - j.startedAt > maxAge) {
+                    logger.debug(`[JobQueue] orphaned job ${j.id} too old (${Math.round((now - j.startedAt) / 60000)}min), dropping`);
+                    dropped++;
+                    continue;
+                }
+
+                // Factory check
+                const factory = this._jobRegistry.get(j.type);
+                if (!factory) {
+                    logger.warn(`[JobQueue] orphaned job ${j.id}: unknown type "${j.type}", dropping`);
+                    dropped++;
+                    continue;
+                }
+
+                // Retry budget — orphaned jobs are partial-execution; bump retries
+                // to bound recovery loops. If already at max, drop.
+                const newRetries = (j.retries || 0) + 1;
+                if (newRetries > (j.maxRetries || CONFIG.errors.maxRetries)) {
+                    logger.warn(`[JobQueue] orphaned job ${j.id}: retry budget exhausted, dropping`);
+                    dropped++;
+                    continue;
+                }
+
+                // Re-enqueue. Avoid duplicate if loadQueue already restored it.
+                const existing = this.queue.find(qj => qj.id === j.id);
+                if (existing) { dropped++; continue; }
+
+                const reconstructed = {
+                    id: j.id,
+                    type: j.type,
+                    params: j.params,
+                    fn: factory(j.params),
+                    priority: 10,  // High priority — recovery first
+                    retries: newRetries,
+                    maxRetries: j.maxRetries || CONFIG.errors.maxRetries,
+                    addedAt: j.addedAt || Date.now(),
+                    domain: j.domain || null,
+                    persistable: true
+                };
+                this.queue.push(reconstructed);
+                recovered++;
+            }
+
+            if (recovered > 0 || dropped > 0) {
+                logger.info(
+                    `[JobQueue] 🔄 Active-job recovery: ${recovered} re-enqueued, ${dropped} dropped ` +
+                    `(stale/invalid/exhausted-retry)`
+                );
+                // Sort by priority — recovered jobs (priority=10) go to front
+                this.queue.sort((a, b) => b.priority - a.priority);
+            }
+
+            // Wipe storage entry: recovered jobs now live in queue and will be
+            // re-persisted via _persistActiveJob when they execute.
+            await chrome.storage.session.remove(this._activeJobsPersistKey);
+
+            this._lastRecoveredOrphanedCount = recovered;
+            return recovered;
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.warn('[JobQueue] _recoverOrphanedActiveJobs failed:', msg);
+            this._lastRecoveredOrphanedCount = 0;
+            return 0;
+        }
     }
 
     /**
@@ -1080,7 +1313,11 @@ export class JobQueue {
                 logger.info(`[JobQueue] 📂 Loaded ${loaded} jobs from storage (${validJobs.length - loaded} skipped)`);
             }
 
-            return loaded;
+            // B6-1: After regular queue restore, recover any active jobs that
+            // were in-flight at the moment of SW eviction. Adds to `loaded` count.
+            const recovered = await this._recoverOrphanedActiveJobs();
+
+            return loaded + recovered;
         } catch (error) {
             logger.warn(`[JobQueue] Load failed: ${error.message}`);
             return 0;
@@ -1201,7 +1438,10 @@ export class JobQueue {
             totalJobs: this.queue.length,
             persistableJobs: persistableCount,
             registeredTypes: Array.from(this._jobRegistry.keys()),
-            autoSaveEnabled: !!this._autoSaveInterval
+            autoSaveEnabled: !!this._autoSaveInterval,
+            // B6-1: telemetry — count of orphaned jobs recovered on last loadQueue.
+            // Useful for monitoring SW eviction frequency × active-job impact.
+            lastRecoveredOrphanedCount: this._lastRecoveredOrphanedCount
         };
     }
 }
