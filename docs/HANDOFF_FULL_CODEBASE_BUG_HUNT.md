@@ -1491,6 +1491,85 @@ round precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 ---
 
 =======
+### 2026-05-09 — SessionPool — pure-logic + Archetype 7 verification
+
+Branch: `audit/SessionPool-pure-logic`
+PR: pending (this session)
+Verdict: **1 BUG fix P4 (consistency, 4th `||`→`??` consolidation)** +
+**Archetype 7 NOT PRESENT (CLEAN)** + wider audit CLEAN.
+
+Audit su `lib/SessionPool.js` (906 LOC), C.3 nel handoff. Pure-logic
+test su `||` defaults migration, session scoring math, Archetype 7
+fingerprint-reuse invariant, errorScore semantics.
+
+Findings:
+
+  - **BUG-SP-Falsy-Defaults** (P4 defensive, FIXED): 4° consolidation
+    del `||` → `??` pattern. Constructor a `lib/SessionPool.js:54-66`
+    usava `||` per 5 numeric option defaults: maxPoolSize,
+    maxUsageCount, maxErrorScore, maxAgeSecs, maxMemoryBytes.
+    Real-world impact OGGI: ZERO; trap rimosso per consistency.
+
+  - **Archetype 7 NOT PRESENT** (handoff §3, hypothesis CLEAN):
+    Hypothesis era "FingerprintGenerator produces fingerprint ad ogni
+    call, ma SessionPool cachea sessioni con fingerprint vecchio".
+    Verifica:
+    - `_createSession` (lib/SessionPool.js:156-180) genera
+      fingerprint UNA volta a session-create
+    - Fingerprint stored in `session.fingerprint` / `session.headers`
+    - `getSession` reuses cached session WITHOUT regenerating
+      fingerprint
+    - Same session across requests → SAME fingerprint instance ✅
+    - Different session → new fingerprint ✅
+    - Fingerprint per-session-lifetime (immutable) ✅
+    Test fingerprint-reuse invariant passes 7/7. **Archetype 7 closed**.
+
+  - **Wider audit CLEAN**:
+    • Session scoring (lower usage + lower errors = higher score): ✅
+    • markBad / errorScore semantics (auto-retire at maxErrorScore): ✅
+    • markGood floor at 0 (never goes negative): ✅
+    • Double-retirement guard via retiredSessionIds Set: ✅ (FIX-002)
+
+Test runner: `tests/run-sessionpool-pure-logic-node.mjs` (+28 asserzioni):
+  • Test 1: BUG-SP-Falsy-Defaults (10) — PRE/POST per 5 zero-value options
+  • Test 2: session scoring (4) — fresh / used / errored / both
+  • Test 3: **Archetype 7 invariant** (7) — fingerprint per-lifetime,
+    new session → new fingerprint
+  • Test 4: errorScore semantics (7) — markBad auto-retire,
+    markGood floor at 0
+
+Pattern: pure-function inline + mock SessionPool with deterministic
+counter for fingerprint generation. Verifica EXPLICIT che same session
+→ same fingerprint OBJECT (`===` identity check).
+
+No-regression: 170 baseline + 28 nuovi = **198 verdi**.
+
+Manifest: 9.12.2 → 9.12.12 (skipped 9.12.3-11 per branch-version-distinct
+convention).
+
+Methodology lessons:
+  - **`||` → `??` audit pattern (4th consolidation)**: Statistics +
+    AutoScaler + jobQueue + SessionPool. Pattern profondamente
+    consolidato. Recommendation **STRONG**: aggiungere lint check
+    automated per flaggare `this.X = options.X || default` for
+    numeric/boolean/string options. Questo pattern emergente dovrebbe
+    essere estirpato a livello codebase via codemod o lint policy.
+  - **Archetype hypothesis verification > assumption**: il handoff §3
+    Archetype 7 era "sospettato", non "confermato". Read-the-code
+    verification ha mostrato che NON è presente. Pattern: archetype
+    hypotheses devono essere verificate con un test invariant prima
+    di assumere bug.
+  - **Test runner identity check (`===`) per shared instance**:
+    `session.fingerprint === fp1` proof immutability. Più strong di
+    deep-equality perché cattura accidental clone or regenerate.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler, jobQueue, SessionPool;
+gli entries dei round precedenti vivono in
+`HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+
+---
+
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
