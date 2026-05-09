@@ -27,7 +27,7 @@ export class JobQueue {
         this.failedJobs = [];
         this.mutex = new Mutex();
         // BUG-023 FIX: Validate test mode is only used in test environments
-        this.testMode = options.testMode || false;
+        this.testMode = options.testMode ?? false;
         // BLOCK-1 FIX: Use globalThis instead of window (service workers don't have window)
         // BGW-M2 FIX: Use logger.debug instead of console.warn to avoid console noise in production
         // This warning is only useful for developers who accidentally enable testMode
