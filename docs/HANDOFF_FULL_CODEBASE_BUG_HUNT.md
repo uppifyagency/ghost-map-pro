@@ -947,12 +947,101 @@ Methodology consolidation:
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
 D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler, jobQueue, SessionPool,
 Bulk-Falsy-Defaults, FingerprintGenerator-pure-logic; gli entries dei round
+### 2026-05-09 — Statistics — pure-logic audit + percentile bug fix
+
+Branch: `audit/Statistics-counter-correctness`
+PR: pending (this session)
+Verdict: **1 BUG REAL fixato (P3-P4)** + wider audit CLEAN.
+
+Audit su `lib/Statistics.js` (1064 LOC) — file mai touched precedentemente
+nella priority queue. Static-analysis su counters, rates, telemetry
+aggregation, percentiles, formatters, domain-stats helpers.
+
+Findings:
+
+  - **BUG-Stats-Percentile-Falsy-Zero** (P3-P4, FIXED):
+    `calculatePercentiles` a `lib/Statistics.js:497` usava
+    `sorted[Math.floor(len * p)] || sorted[len - 1]`.
+    L'operatore `||` (logical-OR) triggers fallback per ANY falsy value
+    incluso `0`. Per `requestDurations` legitimately containing zero
+    (cached responses, near-instant local fetches), `sorted[idx] === 0`
+    → falsy → fallback substitutes `sorted[len-1]` (the max).
+
+    Repro:
+    ```js
+    durations = [0, 0, 0, 0, 5000];
+    sorted = [0, 0, 0, 0, 5000];
+    p50: idx = Math.floor(5*0.5) = 2 → sorted[2] = 0
+    PRE-FIX: 0 || sorted[4] → 5000   (BUG: median reported as max)
+    POST-FIX: 0 ?? sorted[4] → 0      (correct: median is 0)
+    ```
+
+    Effect: reported percentiles in `getStats().percentiles` skewed
+    when zero-duration requests are present. UI shows artificially
+    high p50/p75/p90 — misleading "system slow" signal when actually
+    most requests are instant.
+
+    Severity P3-P4: real-world frequency low (most requests have
+    measurable duration), but silent corruption when it fires.
+    Single-char source diff: `||` → `??`.
+
+  - **Wider audit CLEAN**:
+    • `_calculateAverage`: ✅ correct, empty→0 guard, mixed-zero-handling OK
+    • `_formatDuration`: ✅ all boundary cases (0/1s/1m/1h/3661s) correct
+    • `_formatBytes`: ✅ for typical scenarios (0/1B/1KB/1MB/1GB).
+      LOW edge: TB+ (>1024^3) returns `'X undefined'` — defer (Maps
+      scraping wouldn't download TB).
+    • `getRetryDistribution`: ✅ singular/plural labels, empty-input,
+      percentage formatting
+    • `getDomainStats`: ✅ uses `success/total/totalDuration` fields
+      that ARE initialized in `_updateDomainStats` (line 884-907) —
+      backward-compat aliases per CRAWLEE FEATURE 2.4 comment.
+      No bug despite initial suspicion.
+    • `recordSelectorTelemetry deltaMode default vs caller convention`:
+      ✅ documented behavior. Default `deltaMode=true` (MAX), but
+      background/index.js:491 explicitly passes `{deltaMode: false}`
+      per the SW telemetry-flush contract. Both are correct for their
+      use case; only the unique caller knows which mode applies.
+
+Test runner: `tests/run-statistics-pure-logic-node.mjs` (+34 asserzioni):
+  • Test 1: BUG-Stats-Percentile-Falsy-Zero (8 asserts: PRE-FIX bug
+    repro for [0,0,0,0,5000] median + POST-FIX correctness +
+    realistic mix + edge of <5 durations + sanity)
+  • Test 2: _calculateAverage (5 asserts: empty/single/mixed/zero/all-zero)
+  • Test 3: _formatDuration (7 asserts: 0/<1s/1s/60s/90s/3600s/3661s)
+  • Test 4: _formatBytes (7 asserts: typical sizes from 0 to GB)
+  • Test 5: getRetryDistribution (6 asserts: empty, sum, labels
+    singular/plural, percentage)
+
+Pattern: dual-helper `calculatePercentiles_PRE_FIX` +
+`calculatePercentiles_POST_FIX`. Pure-function inline (no Date.now,
+no setInterval, no performance.memory). PRE-FIX repro asserted for
+the [0,0,0,0,5000] case → locks the bug class.
+
+No-regression: 170 baseline + 34 nuovi = **204 verdi**.
+
+Manifest: 9.12.2 → 9.12.9 (skipped 9.12.3-8 — A.4/A.1/D.1/B.2/D.3/D.2/H-01
+branch versions; ogni branch usa version distinta).
+
+Methodology lessons:
+  - **`||` vs `??` audit pattern**: per qualsiasi `value || fallback`
+    su numeric/array fields, asserire esplicitamente che il PATH dove
+    value === 0 NON triggera il fallback. JS truthy semantics +
+    legitimate-zero values = silent bug. Pattern frequente in
+    statistical/percentile code dove zero è un valore valido.
+  - **Schema verification before claiming bug**: il sospetto iniziale
+    su `getDomainStats` (uso di field `success/total` apparentemente
+    non inizializzati) si è risolto leggendo `_updateDomainStats` a
+    line 884-907 dove ENTRAMBI `success` e `finished` sono mantenuti
+    per backward compat. Schema verification > regex grep.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01, Statistics; gli entries dei round
 precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
 >>>>>>> b8c5057 (docs(bug-hunt): add v9.11 area-search + full-codebase bug-hunt handoffs)
-=======
 ### 2026-05-09 — D.1 — Message-router schema + payload safety audit
 
 Branch: `audit/D1-message-router-schema`
@@ -1051,6 +1140,7 @@ gli entries dei round precedenti vivono in
 
 ---
 
+=======
 ### 2026-05-08 — A.4 — EmailValidator regex audit (offline, fixture-based)
 
 Branch: `audit/A4-email-validator`
