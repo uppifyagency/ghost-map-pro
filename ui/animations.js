@@ -9,10 +9,15 @@
 class AnimatedCounter {
     constructor(element, options = {}) {
         this.element = element;
-        this.duration = options.duration || 800;
-        this.easing = options.easing || 'easeOutExpo';
-        this.suffix = options.suffix || '';
-        this.decimals = options.decimals || 0;
+        // BUG-Bulk-Falsy-Defaults (codemod, 2026-05-09): consolidate
+        // `||` → `??` for numeric/string/null defaults across the codebase
+        // (5th in series after Statistics/AutoScaler/jobQueue/SessionPool).
+        // For numeric `duration`, `||` would override caller intent of 0
+        // (instant animation) with the default 800ms.
+        this.duration = options.duration ?? 800;
+        this.easing = options.easing ?? 'easeOutExpo';
+        this.suffix = options.suffix ?? '';
+        this.decimals = options.decimals ?? 0;
         this.currentValue = 0;
     }
 
