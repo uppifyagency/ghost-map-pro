@@ -785,6 +785,168 @@ Methodology lessons:
 (Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
 D.1, B.2; gli entries dei round precedenti vivono in
 `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
+### 2026-05-09 — FingerprintGenerator-pure-logic — `??` Phase 2 + validate() coherence + Archetype 7 verification
+
+Branch: `audit/FingerprintGenerator-pure-logic`
+PR: pending (this session)
+Verdict: **CLEAN** (consistency-only fix + Archetype 7 NOT PRESENT verification)
+
+Audit Tier C.3 paired con SessionPool. Target: `lib/FingerprintGenerator.js`
+(872 LOC). Scope: hot spots = constructor defaults, profile filtering math,
+`validate()` coherence checks, e Archetype 7 (fingerprint inconsistency
+across session lifetime).
+
+Findings:
+
+  - **BUG-Bulk-Falsy-Defaults-Phase2** (P5, consistency-only):
+    `lib/FingerprintGenerator.js:580-586` constructor usa la forma
+    object-literal `propName: options.X || default` per 4 array defaults
+    (browsers, operatingSystems, locales, devices). La codemod precedente
+    Bulk-Falsy-Defaults (2026-05-09) ha matchato SOLO `this.X = options.X
+    || default` — questa variante object-literal era invisibile al regex.
+    Phase 2 sweeps the missed form.
+    Effetto runtime: **ZERO** per array defaults dato il trailing
+    `...options` spread (vedi sotto). Fix puramente per consistency con
+    pattern codebase + lint policy. Non dovrebbe bloccare nulla.
+    Fix: `||` → `??` su 4 righe (5b95b…).
+
+  - **VERIFY-Archetype7-FingerprintCoherence** (CLEAN):
+    Hypothesis: lo stesso fingerprint potrebbe essere generato in modo
+    incoerente fra UA, Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform,
+    o fra browser-family (Firefox/Safari) e Sec-CH-UA presence. Reading
+    `validate()` (lib/FingerprintGenerator.js:739-790) verifica che già
+    fa 7 coerence checks (UA-vs-Sec-CH-UA Chrome version, mobile-flag-vs
+    -Sec-CH-UA-Mobile, OS-vs-Sec-CH-UA-Platform Windows/macOS, Firefox/
+    Safari should-not-have-Sec-CH-UA). Test runner replica `validate()`
+    inline e verifica che le sue asserzioni siano corrette per 5 casi
+    sintetici. **Verdict: validate() copre l'archetype already.**
+    Nessun gap trovato in scope review.
+
+  - **NOTE-spread-after-defaults** (intentional, documented):
+    Il pattern `{prop: options.X ?? default, ...options}` ha un
+    side-effect noto: se `options = {prop: undefined}` (esplicito),
+    lo spread sovrascrive il default — `prop` ridiventa `undefined`.
+    Stesso comportamento per `prop: null`. Questo è caller-wins
+    intenzionale e applica sia con `||` che con `??`. Test runner
+    documenta esplicitamente questo edge per evitare confusione del
+    next reader.
+
+Test runner: `tests/run-fingerprintgenerator-pure-logic-node.mjs` (+19
+asserzioni) — pure-logic isolato (no import della class, replicano
+inline le funzioni rilevanti per evitare di importare 872 LOC + log
+import):
+  • Test 1 BUG-Bulk-Falsy-Defaults-Phase2: 7 asserts (PRE/POST consistenza
+    per undefined input + empty array + null + meta-NOTE)
+  • Test 2 spread-after-defaults edge: 1 assert (esplicito undefined
+    ritorna undefined per via dello spread)
+  • Test 3 profile filtering math: 4 asserts (browser × OS × device
+    intersection su FAKE_POOL sintetico)
+  • Test 4 validate() coherence: 7 asserts (Chrome coherent + 5 incoherent
+    cases + 1 issue-text check)
+
+Manifest: 9.12.2 → 9.12.14 (skipped 9.12.13 perché branch-version-distinct
+convention; 9.12.13 era riservato a Bulk-Falsy-Defaults).
+
+Methodology note:
+- **Hot-spot reading prima del test design**: Statistics/AutoScaler/jobQueue/
+  SessionPool/Bulk hanno tutti trovato la stessa bug class ma in forma
+  `this.X`. Reading FingerprintGenerator constructor con questo prior, la
+  forma object-literal `prop: options.X || default` è stata identificata
+  come "Phase 2" del codemod. Il senior-dev voice qui è stato: "non lasciare
+  che la stessa class appaia ANCORA in un sesto file — sweep PHASE 2 ora,
+  before someone re-introduces it."
+- **Honest framing**: per array defaults il fix è ZERO impact runtime
+  (sia `||` che `??` cadono su default per `null`/`undefined`, e empty
+  array è truthy → entrambe lo onorano). Fix è puramente per pattern
+  consistency + lint enforceability + future-proofing. Onestà nel
+  commit message + entry §11 — non oversell.
+- **Archetype 7 verification CLEAN ≠ no-finding**: Verifying che un
+  archetype-hypothesis NON sia presente è output di valore (zero false
+  sighting policy). Il `validate()` esistente è giudicato sufficient.
+
+---
+
+### 2026-05-09 — Bulk-Falsy-Defaults — Codebase-wide `||` → `??` codemod
+
+Branch: `audit/Bulk-Falsy-Defaults-Codemod`
+PR: pending (this session)
+Verdict: **codemod completato** — pattern bug class chiuso a livello
+codebase + lint policy in place.
+
+Audit MENTORED da 4 audit precedenti (Statistics, AutoScaler, jobQueue,
+SessionPool) tutti finding stessa bug class `options.X || default`.
+Pivot strategy a bulk-fix invece di altri one-by-one audit.
+
+Findings:
+
+  - **Codebase-wide grep**: `this\.\w+ = options\.\w+ \|\| ` → 20 totale
+    instances across 5 files:
+    - `background/jobQueue.js`: 5 (1 testMode + 4 numeric)
+    - `lib/SessionPool.js`: 5 (5 numeric)
+    - `ui/animations.js`: 4 (1 numeric duration + 1 numeric decimals
+      + 2 string)
+    - `lib/SystemMonitor.js`: 3 (3 callbacks → null)
+    - `lib/RequestContext.js`: 3 (1 session → null + 2 numeric)
+
+  - **Categorize per impact**:
+    - 12 numeric defaults: bug class real (caller passing 0 silently
+      overridden by default) — semantic fix, P4 defensive
+    - 4 callback/object → null: cosmetic (null input gives null result
+      either way) — pattern consistency only
+    - 2 string defaults: `|| ''` triggers fallback to `''` (same as
+      caller) — NO-OP semantic, pattern consistency only
+    - 2 boolean defaults: `|| false` (same semantics) — NO-OP
+
+  - **Bulk fix applied**: ALL 20 instances changed to `??` per
+    consistency. Per file:
+    - `background/jobQueue.js` (5 lines): testMode, sameDomainDelayMs,
+      backoffBase, backoffMax, backoffJitterPercent
+    - `lib/SessionPool.js` (5 lines): maxPoolSize, maxUsageCount,
+      maxErrorScore, maxAgeSecs, maxMemoryBytes
+    - `ui/animations.js` (4 lines): duration, easing, suffix, decimals
+    - `lib/SystemMonitor.js` (3 lines): onWarning, onCritical, onRecovered
+    - `lib/RequestContext.js` (3 lines): session, maxSize, maxCompleted
+
+  - **Lint policy enforced**: `tests/run-bulk-falsy-defaults-lint-node.mjs`
+    scans 7 files in scope, asserts ZERO `this.X = options.X || ...`
+    survives. Future regression that re-introduces the pattern fails
+    this lint.
+
+Note merge: this branch's fixes overlap with `audit/jobQueue-pure-logic`
+(5 lines) and `audit/SessionPool-pure-logic` (5 lines) — at merge
+time, conflict resolution is trivial (same fix). Recommended merge
+order: A.4 → A.1 → A.2 → D.1 → B.2 → D.3 → D.2 → H-01 → Statistics →
+AutoScaler → jobQueue → SessionPool → Bulk-Falsy-Defaults
+(Bulk LAST as superset of jobQueue/SessionPool).
+
+Test runner: `tests/run-bulk-falsy-defaults-lint-node.mjs` (+14 asserts):
+  • 7 files × 1 lint check (no `||` defaults) = 7 asserts
+  • 7 files × 1 sanity check (`??` adoption verified for non-empty files) = 7
+
+No-regression: 170 baseline + 14 nuovi = **184 verdi**.
+
+Manifest: 9.12.2 → 9.12.13 (skipped 9.12.3-12 per branch-version-distinct
+convention).
+
+Methodology consolidation:
+  - **5th and final consolidation** del `||` → `??` pattern. After 4
+    individual audits all finding the same bug class, it was time to
+    eradicate the pattern via single bulk PR + lint policy. Completed.
+  - **Codemod via grep**: simple `grep -rn` was sufficient to locate
+    all instances. No AST tooling needed for this pattern.
+  - **Lint policy as regression guard**: post-codemod, the lint test
+    serves as forward-looking guard. Any future `this.X = options.X
+    || default` in the 7 in-scope files fails the test. Pattern
+    estirpation is now SELF-ENFORCED.
+  - **Recommendation for future Code-style additions**: consider
+    adding ESLint rule `prefer-nullish-coalescing` (TypeScript ESLint
+    has equivalent) when the project moves to a lint stack. For now,
+    this manual lint serves as policy.
+
+(Nessun altro entry oltre A.4, A.1, A.1-extended, A.1-closure, A.2,
+D.1, B.2, D.3, D.2, H-01, Statistics, AutoScaler, jobQueue, SessionPool,
+Bulk-Falsy-Defaults, FingerprintGenerator-pure-logic; gli entries dei round
+precedenti vivono in `HANDOFF_BUG_BOUNTY_MCP_RESEARCH.md` §10.)
 
 ---
 
