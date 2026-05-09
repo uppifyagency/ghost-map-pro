@@ -256,10 +256,31 @@ const TURBO_CONFIG = {
 };
 
 // =====================================================
-// STATE
+// STATE — MV3 SW EVICTION-SAFE (B3-1 fix)
 // =====================================================
+//
+// TURBO_STATE was previously a module-scope `const` object. In Manifest V3
+// the service worker is event-driven and may be evicted after ~30s idle —
+// ALL top-level mutable state is then lost. A 25-min area-search run could
+// die silently mid-batch (HANDOFF_ULTRAREVIEW_BLOCKS.md B3-1 P0 CATASTROFICO).
+//
+// Fix: persist TURBO_STATE to chrome.storage.session (eviction-safe) via
+// debounced auto-persist, restore at module load (top-level await), and
+// re-attach the run loop if state.isRunning post-restore — rescuing the
+// in-progress scrape that was interrupted by eviction.
+//
+// Implementation:
+//   • `_turboInMemory` is the actual object accessed by all callers.
+//   • `TURBO_STATE` is a Proxy that intercepts top-level writes and triggers
+//     debounced persist (100ms). Reads pass through unchanged.
+//   • Nested mutations (TURBO_STATE.stats.foo = X, openTabs.add) DON'T
+//     trigger the Proxy set trap — call sites that need them now use the
+//     replacement pattern (TURBO_STATE.stats = {...TURBO_STATE.stats, foo: X})
+//     OR call `_schedulePersist()` explicitly.
+//   • Set is serialized as Array for storage (chrome.storage.session can't
+//     serialize Set directly).
 
-const TURBO_STATE = {
+const _TURBO_DEFAULTS = Object.freeze({
     isRunning: false,
     isPaused: false,
     currentBatch: 0,
@@ -268,26 +289,189 @@ const TURBO_STATE = {
     totalSearches: 0,
     searches: [],
     startTime: null,
-    consecutiveLowYield: 0,  // For early termination optimization
-    stats: {
-        businessesFound: 0,
-        withWebsite: 0,
-        withPhone: 0,
-        withEmail: 0
-    },
+    consecutiveLowYield: 0,
+    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
+    config: {}
+});
+
+// SW-EVICTION-SAFE: backed by chrome.storage.session via Proxy + auto-persist.
+// Nested mutations require explicit _schedulePersist() — see comment above.
+/** @type {Record<string, any>} */
+const _turboInMemory = {
+    isRunning: false,
+    isPaused: false,
+    currentBatch: 0,
+    totalBatches: 0,
+    completedSearches: 0,
+    totalSearches: 0,
+    searches: [],
+    startTime: null,
+    consecutiveLowYield: 0,
+    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
     config: {},
-    // BGW-H3 FIX: Track open tabs for race-safe cleanup
     openTabs: new Set()
 };
 
-// BGW-H3 FIX: Mutex for tab cleanup to prevent race conditions
+const _TURBO_STORAGE_KEY = 'area_search.turbo_state';
+const _TURBO_SCHEMA_VERSION = 1;
+/** @type {ReturnType<typeof setTimeout> | null} */
+let _persistDebounceTimer = null;
+
+function _schedulePersist() {
+    if (_persistDebounceTimer) clearTimeout(_persistDebounceTimer);
+    _persistDebounceTimer = setTimeout(async () => {
+        _persistDebounceTimer = null;
+        try {
+            await chrome.storage.session.set({
+                [_TURBO_STORAGE_KEY]: {
+                    version: _TURBO_SCHEMA_VERSION,
+                    ..._turboInMemory,
+                    openTabs: Array.from(_turboInMemory.openTabs)
+                }
+            });
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            console.warn('[TURBO_STATE] persist failed:', msg);
+        }
+    }, 100);
+}
+
+/**
+ * Type-validated field restore. Rejects writes whose runtime type doesn't
+ * match the default's type — prevents storage-corruption / schema-drift
+ * from injecting arbitrary properties that change run-loop control flow.
+ *
+ * Specific guards:
+ *   - boolean defaults: only accept boolean values
+ *   - number defaults: only accept finite numbers (NaN/Infinity rejected)
+ *   - string-or-null defaults: accept string or null
+ *   - array defaults: only accept Array
+ *   - object defaults: only accept plain object (rejects array/null)
+ *
+ * @param {any} defaultValue - The reference type (from _TURBO_DEFAULTS)
+ * @param {any} restoredValue - The candidate value from storage
+ * @returns {boolean} true if restoredValue is type-compatible with defaultValue
+ */
+function _isValidRestoreValue(defaultValue, restoredValue) {
+    if (restoredValue === undefined) return false;
+    if (defaultValue === null) {
+        // startTime: number | null
+        return restoredValue === null || typeof restoredValue === 'number';
+    }
+    if (typeof defaultValue === 'boolean') return typeof restoredValue === 'boolean';
+    if (typeof defaultValue === 'number') {
+        return typeof restoredValue === 'number' && Number.isFinite(restoredValue);
+    }
+    if (Array.isArray(defaultValue)) return Array.isArray(restoredValue);
+    if (typeof defaultValue === 'object') {
+        return restoredValue !== null
+            && typeof restoredValue === 'object'
+            && !Array.isArray(restoredValue);
+    }
+    return false;
+}
+
+async function _restoreTurboState() {
+    try {
+        const r = await chrome.storage.session.get(_TURBO_STORAGE_KEY);
+        const restored = r[_TURBO_STORAGE_KEY];
+        if (!restored || typeof restored !== 'object') return false;
+
+        // Schema version check — drop incompatible state rather than risk
+        // assigning fields whose semantics changed across versions.
+        if (restored.version !== _TURBO_SCHEMA_VERSION) {
+            console.warn(
+                `[TURBO_STATE] schema mismatch (got v${restored.version}, expected v${_TURBO_SCHEMA_VERSION}). ` +
+                `Discarding persisted state.`
+            );
+            await chrome.storage.session.remove(_TURBO_STORAGE_KEY);
+            return false;
+        }
+
+        // Restore each known field with strict type validation.
+        // Forward-compat: unknown keys in `restored` are ignored.
+        // Cast _TURBO_DEFAULTS to Record<string, any> for indexing (frozen object's
+        // inferred type is too strict for dynamic key iteration).
+        const defaults = /** @type {Record<string, any>} */ (_TURBO_DEFAULTS);
+        let restoredFieldCount = 0;
+        for (const key of Object.keys(defaults)) {
+            if (_isValidRestoreValue(defaults[key], restored[key])) {
+                _turboInMemory[key] = restored[key];
+                restoredFieldCount++;
+            } else if (restored[key] !== undefined) {
+                console.warn(
+                    `[TURBO_STATE] field "${key}" type mismatch — ` +
+                    `expected ${typeof defaults[key]}, got ${typeof restored[key]}. ` +
+                    `Using default.`
+                );
+            }
+        }
+        // Set is stored as Array — re-construct, defensively reject non-arrays.
+        _turboInMemory.openTabs = new Set(
+            Array.isArray(restored.openTabs) ? restored.openTabs : []
+        );
+
+        console.log(
+            `[TURBO_STATE] Restored ${restoredFieldCount} fields from storage: ` +
+            `isRunning=${_turboInMemory.isRunning}, ` +
+            `currentBatch=${_turboInMemory.currentBatch}/${_turboInMemory.totalBatches}, ` +
+            `searches=${_turboInMemory.searches.length}, ` +
+            `openTabs=${_turboInMemory.openTabs.size}`
+        );
+        return true;
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[TURBO_STATE] restore failed:', msg);
+        return false;
+    }
+}
+
+// SW-EVICTION-SAFE: Proxy auto-persists top-level writes. Reads are pass-through.
+const TURBO_STATE = new Proxy(_turboInMemory, {
+    set(target, key, value) {
+        /** @type {any} */ (target)[key] = value;
+        _schedulePersist();
+        return true;
+    }
+});
+
+// Top-level await: restore persisted state before any consumer reads TURBO_STATE.
+// MV3 modules support top-level await (Chrome ≥ 91). This blocks module init
+// for ~10-50ms (storage read latency) — acceptable trade-off for correctness.
+await _restoreTurboState();
+
+// Run loop re-attach: if state says a scrape was in progress at the time of
+// eviction (isRunning=true after restore), respawn the run loop. Without this,
+// the persisted state would just sit there forever; the user would see UI
+// "Running" but no actual progress (the function call died with the old SW).
+//
+// We track _runLoopActive separately to prevent double-spawn (e.g., if
+// startTurboV3 also fires from a queued message during the same wake).
+let _runLoopActive = false;
+if (_turboInMemory.isRunning && _turboInMemory.searches.length > 0) {
+    console.log('[TURBO_STATE] Eviction recovery: respawning run loop');
+    // Defer to next microtask so module init can finish; then runTurboV3
+    // takes over. Errors are isolated to the rescue path.
+    queueMicrotask(() => {
+        if (!_runLoopActive) {
+            _runLoopActive = true;
+            runTurboV3()
+                .catch(err => console.error('[TURBO_STATE] Re-attached run loop crashed:', err))
+                .finally(() => { _runLoopActive = false; });
+        }
+    });
+}
+
+// SW-EVICTION-SAFE: Mutex held only within a single SW lifetime. Any mutex
+// held at eviction time dies with the function call; fresh mutex on next
+// wake has no contention with old (dead) work. No persistence needed.
 const tabCleanupMutex = new Mutex();
 
-// F-03: lifecycle sentinel — runTurboV3 sets this on entry and signals it
-// on outermost-finally exit. stopTurbo awaits it before any state teardown
-// so the run-loop's in-progress batch finally can complete its writes
-// (drain stats, progress) before resetTurboState wipes them. Replaced on
-// each runTurboV3 call; null when no run is in flight.
+// SW-EVICTION-SAFE: Sentinel exists only during a runTurboV3() call. At
+// eviction the call dies, and the next wake re-creates it via runTurboV3()
+// (either user-triggered or our re-attach above). stopTurbo's await on
+// the sentinel handles the case where it's null (skip wait — nothing to drain).
+// F-03 lifecycle pattern; cross-eviction semantics: "no carry-over".
 let _runLoopSentinel = null;
 function _makeRunLoopSentinel() {
     let resolve;
@@ -296,28 +480,35 @@ function _makeRunLoopSentinel() {
 }
 
 /**
- * Reset TURBO_STATE to prevent memory leaks
- * CRITICAL: Clears accumulated searches array and resets all state
+ * Reset TURBO_STATE to prevent memory leaks AND clear persisted storage.
+ * CRITICAL: Clears accumulated searches array and resets all state.
+ *
+ * Operates on `_turboInMemory` directly (not via TURBO_STATE Proxy) to
+ * batch all field updates into a single _schedulePersist() call. Also
+ * resets openTabs to a fresh Set (Proxy doesn't intercept .clear()).
  */
 function resetTurboState() {
-    TURBO_STATE.searches = [];
-    TURBO_STATE.currentBatch = 0;
-    TURBO_STATE.totalBatches = 0;
-    TURBO_STATE.completedSearches = 0;
-    TURBO_STATE.totalSearches = 0;
-    TURBO_STATE.isRunning = false;
-    TURBO_STATE.isPaused = false;
-    TURBO_STATE.startTime = null;
-    TURBO_STATE.consecutiveLowYield = 0;  // Reset early termination counter
-    TURBO_STATE.stats = {
+    _turboInMemory.searches = [];
+    _turboInMemory.currentBatch = 0;
+    _turboInMemory.totalBatches = 0;
+    _turboInMemory.completedSearches = 0;
+    _turboInMemory.totalSearches = 0;
+    _turboInMemory.isRunning = false;
+    _turboInMemory.isPaused = false;
+    _turboInMemory.startTime = null;
+    _turboInMemory.consecutiveLowYield = 0;
+    _turboInMemory.stats = {
         businessesFound: 0,
         withWebsite: 0,
         withPhone: 0,
         withEmail: 0
     };
-    TURBO_STATE.config = {};
-    // BGW-H3 FIX: Clear tracked tabs
-    TURBO_STATE.openTabs.clear();
+    _turboInMemory.config = {};
+    _turboInMemory.openTabs = new Set();
+
+    // Single persist for all the above. _persistDebounceTimer ensures we
+    // don't spam storage writes during a batch reset.
+    _schedulePersist();
 
     console.log('[MEMORY] TURBO_STATE reset - memory leak prevented');
 }
@@ -677,6 +868,7 @@ async function createTabsWithRecovery(batch) {
 
             // BGW-H3 FIX: Register tab for race-safe cleanup
             TURBO_STATE.openTabs.add(tab.id);
+            _schedulePersist();  // B3-1: Set mutation doesn't trigger Proxy set; persist explicitly
             // HUMANIZATION: Occasional longer pause (15% chance)
             await HumanBehavior.occasionalPause(0.15, 2000);
 
@@ -1193,8 +1385,9 @@ async function runTurboV3() {
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
     // Initialize batch error tracking (SECURITY: abort after consecutive failures)
+    // B3-1: nested write requires top-level replacement to trigger Proxy persist.
     if (!TURBO_STATE.stats.batchErrors) {
-        TURBO_STATE.stats.batchErrors = 0;
+        TURBO_STATE.stats = { ...TURBO_STATE.stats, batchErrors: 0 };
     }
 
     while (TURBO_STATE.isRunning && TURBO_STATE.currentBatch < TURBO_STATE.totalBatches) {
@@ -1242,7 +1435,13 @@ async function runTurboV3() {
                 console.log(`  🔔 Observer wake: ${woken} ack / ${failed} fail (${Date.now() - wakeStart}ms)`);
                 // F-01b: surface tabs that failed to wake so the dashboard
                 //        can spot silent-degradation outbreaks (1–5% record loss).
-                _recordWakeOutcome(TURBO_STATE.stats, woken, failed, createdTabs.length);
+                // B3-1: _recordWakeOutcome mutates the stats object passed by
+                //       reference; the Proxy doesn't intercept nested writes,
+                //       so we clone-mutate-replace to trigger persistence.
+                const _statsClone = { ...TURBO_STATE.stats };
+                if (_statsClone.detailFetch) _statsClone.detailFetch = { ..._statsClone.detailFetch };
+                _recordWakeOutcome(_statsClone, woken, failed, createdTabs.length);
+                TURBO_STATE.stats = _statsClone;
             }
 
             // ===== 3. SCROLL ALL TABS =====
@@ -1358,12 +1557,14 @@ async function runTurboV3() {
             }
 
             // Update global stats — H-02: count unique-saved, not DOM-extracted
-            _applyBatchStatsToTurbo(TURBO_STATE.stats, batchStats);
+            // B3-1: clone-mutate-replace pattern so the Proxy set trap fires
+            // and persists to chrome.storage.session.
+            const _statsAfterBatch = { ...TURBO_STATE.stats };
+            _applyBatchStatsToTurbo(_statsAfterBatch, batchStats);
+            _statsAfterBatch.batchErrors = 0;  // Reset error counter on success
+            TURBO_STATE.stats = _statsAfterBatch;
 
             console.log(`  📊 Results: ${batchStats.found} businesses | ${batchStats.websites} websites | ${batchStats.phones} phones`);
-
-            // Reset error counter on success
-            TURBO_STATE.stats.batchErrors = 0;
 
             // =====================================================
             // EARLY TERMINATION OPTIMIZATION
@@ -1387,12 +1588,14 @@ async function runTurboV3() {
 
         } catch (error) {
             // SECURITY: Track and abort on consecutive failures
-            TURBO_STATE.stats.batchErrors = (TURBO_STATE.stats.batchErrors || 0) + 1;
+            // B3-1: replacement pattern triggers Proxy persist
+            const _newBatchErrors = (TURBO_STATE.stats.batchErrors || 0) + 1;
+            TURBO_STATE.stats = { ...TURBO_STATE.stats, batchErrors: _newBatchErrors };
             console.error(`[BATCH ERROR] Batch ${TURBO_STATE.currentBatch + 1} failed:`, error.message);
-            console.error(`[SECURITY] Consecutive batch errors: ${TURBO_STATE.stats.batchErrors}/${SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS}`);
+            console.error(`[SECURITY] Consecutive batch errors: ${_newBatchErrors}/${SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS}`);
 
             // Abort if too many consecutive failures
-            if (TURBO_STATE.stats.batchErrors >= SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS) {
+            if (_newBatchErrors >= SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS) {
                 console.error(`[SECURITY] ⛔ Aborting area search: ${SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS} consecutive batch failures`);
                 TURBO_STATE.isRunning = false;
                 // BUG-002 FIX: Reset state to prevent memory leak on abort
@@ -1442,21 +1645,29 @@ async function runTurboV3() {
                 // many of the cumulative phones came from detail-fetch.
                 // F-03: only mutate global stats if isRunning still true at
                 //       finally entry. resetTurboState may be racing this.
+                // B3-1: batch ALL detailFetch mutations into a single
+                //       replacement-style write so the Proxy set trap fires
+                //       once and persists the new state to chrome.storage.session.
                 if (isStillRunning) {
-                    if (!TURBO_STATE.stats.detailFetch) {
-                        TURBO_STATE.stats.detailFetch = { requested: 0, succeeded: 0, killSwitchTrips: 0, drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0 };
-                    }
-                    TURBO_STATE.stats.detailFetch.requested += totRequested;
-                    TURBO_STATE.stats.detailFetch.succeeded += totSucceeded;
-                    TURBO_STATE.stats.detailFetch.killSwitchTrips += trippedTabs;
+                    const _detailFetchPrev = TURBO_STATE.stats.detailFetch || {
+                        requested: 0, succeeded: 0, killSwitchTrips: 0,
+                        drainTimeouts: 0, tabsDiedDuringDrain: 0, tabsFailedWake: 0
+                    };
+                    const _detailFetchNext = {
+                        ..._detailFetchPrev,
+                        requested:        (_detailFetchPrev.requested || 0)        + totRequested,
+                        succeeded:        (_detailFetchPrev.succeeded || 0)        + totSucceeded,
+                        killSwitchTrips:  (_detailFetchPrev.killSwitchTrips || 0)  + trippedTabs
+                    };
                     // F-02: separate counters for the two failure modes so the
                     //       dashboard can tell "tabs are dying" from "drain too
                     //       short" — they call for different fixes.
                     if (deadTabs > 0) {
-                        TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain = (TURBO_STATE.stats.detailFetch.tabsDiedDuringDrain || 0) + deadTabs;
+                        _detailFetchNext.tabsDiedDuringDrain = (_detailFetchPrev.tabsDiedDuringDrain || 0) + deadTabs;
                     } else if (!drainResult.drainedFully) {
-                        TURBO_STATE.stats.detailFetch.drainTimeouts++;
+                        _detailFetchNext.drainTimeouts = (_detailFetchPrev.drainTimeouts || 0) + 1;
                     }
+                    TURBO_STATE.stats = { ...TURBO_STATE.stats, detailFetch: _detailFetchNext };
                 }
             }
 
@@ -2690,6 +2901,7 @@ async function stopTurbo() {
                 }
             }
             TURBO_STATE.openTabs.clear();
+            _schedulePersist();  // B3-1: Set mutation doesn't trigger Proxy set; persist explicitly
         }
 
         // STEP 2: Emergency fallback - close any orphaned Maps tabs not tracked
