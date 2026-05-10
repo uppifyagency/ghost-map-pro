@@ -1145,8 +1145,19 @@ async function handleUrlImport(urls) {
 
     logger.info(`[IO7] Importing ${urls.length} URLs...`);
 
-    // Convert URLs to business objects (same structure as observer.js output)
-    const businesses = urls.map((url, index) => {
+    // BG-15 FIX (2026-05-10): pre-fix the synthetic googleMapsUrl was built
+    // from `Date.now() + Math.random().toString(36).substr(2, 6) + index`,
+    // which had three problems:
+    //   1) NON-DETERMINISTIC: re-importing the same URL list produced
+    //      different keys each time, defeating the dedup logic in
+    //      handleBatch() and creating duplicate DB rows on every retry.
+    //   2) deprecated `substr()` API.
+    //   3) variable random length (e.g. trailing zeros stripped) — keys not
+    //      uniformly sized.
+    // Now: synchronously hash the source URL (FNV-1a 32-bit) and use the
+    // hex digest as a stable key. Same URL → same key always; the dedup
+    // path in handleBatch() correctly drops repeats.
+    const businesses = urls.map((url) => {
         let hostname;
         try {
             hostname = new URL(url).hostname.replace(/^www\./, '');
@@ -1154,10 +1165,19 @@ async function handleUrlImport(urls) {
             hostname = url;
         }
 
+        // FNV-1a 32-bit (deterministic, no deps, ~6 chars hex)
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < url.length; i++) {
+            hash ^= url.charCodeAt(i);
+            // Mul by FNV prime modulo 2^32
+            hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        const key = hash.toString(16).padStart(8, '0');
+
         return {
-            // Synthetic Google Maps URL (unique ID per import)
-            // Format: import://hostname/timestamp-randomId
-            googleMapsUrl: `import://${hostname}/${Date.now()}-${Math.random().toString(36).substr(2, 6)}-${index}`,
+            // Synthetic Google Maps URL — deterministic per (url) so re-imports
+            // dedup correctly. Format: import://<hostname>/<hash>
+            googleMapsUrl: `import://${hostname}/${key}`,
             title: hostname,
             category: 'Imported',
             website: url,
