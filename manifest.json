@@ -62,12 +62,27 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "assets/*",
+        "assets/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    },
+    {
+      "_comment_co_8": "CO-8 FIX (2026-05-10): content/gmb/*.js and lib/*.js are the watcher scripts injected by observer.js's R-STATE FALLBACK path. Pre-fix they were exposed to <all_urls>, which meant ANY website could <script src='chrome-extension://[EXTENSION_ID]/content/gmb/maps-state-watcher.js'> and (a) execute the watcher in its own page context, (b) use script.onload as a binary oracle to fingerprint extension users + leak the EXTENSION_ID. Now restricted to Google Maps origins, the only legitimate consumer. The fallback path in observer.js:295 still works because it injects only into Maps pages.",
+      "resources": [
         "content/gmb/*.js",
         "lib/*.js"
       ],
       "matches": [
-        "<all_urls>"
+        "https://www.google.com/*",
+        "https://maps.google.com/*",
+        "https://www.google.it/*",
+        "https://maps.google.it/*",
+        "https://www.google.de/*",
+        "https://www.google.fr/*",
+        "https://www.google.es/*",
+        "https://www.google.co.uk/*"
       ]
     }
   ]
