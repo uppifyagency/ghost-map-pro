@@ -205,14 +205,24 @@ async function refreshStorageDetails() {
     try {
         // Get storage estimate
         const estimate = await navigator.storage.estimate();
-        const usedMB = (estimate.usage / (1024 * 1024)).toFixed(2);
-        const quotaMB = (estimate.quota / (1024 * 1024)).toFixed(2);
-        const percent = Math.round((estimate.usage / estimate.quota) * 100);
+
+        // UI-8 FIX (2026-05-10): pre-fix `estimate.usage / estimate.quota` produced
+        // NaN (when both undefined) or Infinity (when usage > 0 and quota === 0)
+        // and rendered literally as "NaN%" / "Infinity%" in the modal. Edge cases:
+        // private browsing on some platforms, ChromeOS profiles with quota
+        // disabled, mocked navigator.storage in tests. Now we guard quota > 0
+        // and surface "—" (em dash) when the percent cannot be computed —
+        // honest "info unavailable" rather than a misleading "0%".
+        const usage = typeof estimate.usage === 'number' ? estimate.usage : 0;
+        const quota = typeof estimate.quota === 'number' ? estimate.quota : 0;
+        const usedMB = (usage / (1024 * 1024)).toFixed(2);
+        const quotaMB = quota > 0 ? (quota / (1024 * 1024)).toFixed(2) : null;
+        const percent = quota > 0 ? Math.round((usage / quota) * 100) : null;
 
         // Update overview
         document.getElementById('detailTotalUsed').textContent = `${usedMB} MB`;
-        document.getElementById('detailQuota').textContent = `${quotaMB} MB`;
-        document.getElementById('detailPercent').textContent = `${percent}%`;
+        document.getElementById('detailQuota').textContent = quotaMB !== null ? `${quotaMB} MB` : '—';
+        document.getElementById('detailPercent').textContent = percent !== null ? `${percent}%` : '—';
 
         // Get database stats
         const statsResponse = await chrome.runtime.sendMessage({ action: 'get_stats' });
