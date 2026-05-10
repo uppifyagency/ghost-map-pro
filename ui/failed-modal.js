@@ -367,7 +367,7 @@ function renderBusinessItem(b, errorType) {
                 <strong>${escapeHtml(b.title || 'Unknown Business')}</strong>
                 <div class="header-actions">
                     ${mapsLinkHtml}
-                    <span class="failed-badge badge-${errorType.toLowerCase().replace(' ', '-')}">${errorType}</span>
+                    <span class="failed-badge badge-${escapeHtml(errorType.toLowerCase().replace(' ', '-'))}">${escapeHtml(errorType)}</span>
                 </div>
             </div>
             <div class="failed-business-details">
