@@ -74,6 +74,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         hasPayload: !!message.payload
     }));
 
+    // B7-4 fix: validate sender extension ID. The offscreen document only
+    // accepts messages from its own extension (any other origin would not
+    // be able to reach this listener under MV3 anyway, but the explicit
+    // check is defense-in-depth — protects against unexpected cross-context
+    // calls if the manifest is later widened).
+    const ourId = chrome.runtime.id;
+    if (sender?.id && sender.id !== ourId) {
+        console.warn('[OFFSCREEN] Rejected message from foreign sender:', sender.id);
+        return false;
+    }
+
     // CRITICAL: Only respond to messages explicitly targeted to offscreen
     if (message.action === 'parse_html' && message.target === 'offscreen') {
         logger.debug(`[OFFSCREEN] Received parse_html request for: ${message.payload?.url}`);

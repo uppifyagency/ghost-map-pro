@@ -267,10 +267,43 @@ async function initialize() {
 
     } catch (error) {
         logger.error('Initialization failed:', error);
-        // Retry initialization
-        setTimeout(initialize, 5000);
+        // B1-3 fix: was setTimeout(initialize, 5000), but the timer ID lives
+        // on the SW event loop and dies if the SW is evicted before it fires
+        // (~30s idle). The retry then never happens — recovery defers to
+        // whatever event next wakes the SW (could be hours).
+        // chrome.alarms persist across eviction and fire deterministically.
+        try {
+            chrome.alarms.create('gmp-init-retry', { delayInMinutes: 0.5 });
+        } catch (alarmErr) {
+            // If chrome.alarms is unavailable (test harness, etc.), fall back
+            // to setTimeout — the retry-on-eviction case is then unprotected
+            // but the synchronous retry path still works.
+            setTimeout(initialize, 5000);
+        }
     }
 }
+
+// B1-3: alarm-driven init retry handler. Registered top-level alongside the
+// existing keepalive alarm handler so it survives eviction.
+chrome.alarms?.onAlarm?.addListener?.((alarm) => {
+    if (alarm.name === 'gmp-init-retry') {
+        chrome.alarms.clear('gmp-init-retry').catch(() => {});
+        try { logger.info('[INIT] Retry alarm fired, re-attempting initialize()'); } catch {}
+        initialize();
+    }
+});
+
+// B1-4: onStartup listener — fires once when Chrome itself starts up.
+// In MV3 the SW boots automatically on browser launch only if there's an
+// outstanding event; otherwise the extension stays cold until the user
+// interacts. This listener gives us a deterministic hook for pre-warm
+// work (cache fill, healthchecks). Body is intentionally minimal — extend
+// when pre-warm work surfaces.
+chrome.runtime?.onStartup?.addListener?.(() => {
+    try {
+        logger.info('[STARTUP] Browser launched — SW pre-warm hook fired');
+    } catch (_) { /* logger may not be ready in extreme cold-start */ }
+});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // B1-2 P0 FIX: top-level await + init-gate for handleMessage
@@ -289,6 +322,10 @@ async function initialize() {
 //   2. `_initialized` flag + gate in handleMessage — even if a message
 //      arrives before top-level await completes (theoretical race), the
 //      handler waits for init. Belt-and-suspenders.
+//
+// Note: the bare `initialize();` from the wave-8 cleanup batch is intentionally
+// dropped here — B1-2 calls initialize() via the tracked _initializePromise
+// + top-level-await path below. A second fire-and-forget call would race.
 //
 // Reference: docs/HANDOFF_ULTRAREVIEW_BLOCKS.md Block 1 §B1-2
 // ═══════════════════════════════════════════════════════════════════════════
@@ -703,14 +740,15 @@ async function handleMessage(message, sender) {
                         jobQueue.start();
                     }
 
-                    // AUDIT 2026-05-07: this broadcast has no UI listener (verified via grep on ui/*.js).
-                    // Decision pending product owner: either wire a toast in ui/sidepanel.js
-                    // ('Retrying N failed businesses…') or remove this broadcast.
-                    // For now retained — emits to extension log only (no UX impact).
-                    broadcastMessage({
-                        action: 'email_scraping_started',
-                        totalBusinesses: failedBusinesses.length
-                    });
+                    // B12-3 fix: removed orphan `email_scraping_started`
+                    // broadcast (zero UI listeners — verified again via grep
+                    // 2026-05-10). Per the message-protocol audit policy,
+                    // dead broadcasts are removed rather than retained as
+                    // log-only side-effects: every broadcast walks through
+                    // BROADCAST_LIMITER and IPC, which is wasted work when
+                    // no consumer exists. If a UI toast is later wanted,
+                    // re-add together with the listener wiring in the same
+                    // PR so the protocol stays self-consistent.
 
                     return { success: true, count: failedBusinesses.length };
                 } catch (retryError) {

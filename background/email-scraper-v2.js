@@ -1227,6 +1227,18 @@ export async function parseHTMLInOffscreen(html, url, parseHTMLDirect) {
         return parseHTMLDirect(html, url);
     }
 
+    // B4-5 fix: clear the race-timer on the success path so we don't leak
+    // a 10 s closure for every successful parse. On 200+ concurrent parses
+    // this previously added ~2 MB peak memory + a wasted CPU tick when the
+    // already-resolved race timer fired uselessly.
+    let parseTimeoutId;
+    const timeoutPromise = new Promise((_, reject) => {
+        parseTimeoutId = setTimeout(
+            () => reject(new Error('Offscreen timeout after 10s')),
+            10000
+        );
+    });
+
     try {
         // HIGH FIX #5: Add timeout to prevent hanging
         const response = await Promise.race([
@@ -1235,10 +1247,7 @@ export async function parseHTMLInOffscreen(html, url, parseHTMLDirect) {
                 target: 'offscreen',
                 payload: { html, url }
             }),
-            // Timeout after 10 seconds
-            new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Offscreen timeout after 10s')), 10000)
-            )
+            timeoutPromise
         ]);
 
         if (response && response.success && response.source === 'offscreen') {
@@ -1250,6 +1259,9 @@ export async function parseHTMLInOffscreen(html, url, parseHTMLDirect) {
     } catch (error) {
         logger.warn('[OFFSCREEN] Error, using direct parsing fallback:', error.message);
         return parseHTMLDirect(html, url);
+    } finally {
+        // Always clear — success and error paths both pass through.
+        if (parseTimeoutId) clearTimeout(parseTimeoutId);
     }
 }
 
