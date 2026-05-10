@@ -168,7 +168,7 @@ async function _getActiveTabs() {
 }
 
 // B5-3 P0 FIX (2026-05-10): map tabId → windowId for popup-based cleanup.
-// Each entry mirrors an `activeTabs.add(tabId)` from createTab so cleanupTab
+// Each entry mirrors a `_trackActiveTab(tabId)` from createTab so cleanupTab
 // can close the *whole* popup window via chrome.windows.remove (which also
 // closes the inner tab atomically). Without this map we'd have to call
 // chrome.tabs.get(tabId) at cleanup time to recover the windowId — extra
@@ -535,7 +535,7 @@ export async function scrapeWithTab(business, options = {}) {
         // - Any exception during scraping
         // - Promise.race() cancellation
         // 
-        // Combined with activeTabs.add() in createTab() and forceCleanupAllTabs()
+        // Combined with _trackActiveTab() in createTab() and forceCleanupAllTabs()
         // export, this provides comprehensive tab leak prevention.
         // ═══════════════════════════════════════════════════════════════════════════
         if (tab) {
@@ -589,10 +589,12 @@ async function createTab(url, config) {
         // Track for cleanup (B5-4: persisted ledger, eviction-safe)
         await _trackActiveTab(innerTab.id);
 
-        // Track for cleanup. We track the TAB id (existing API surface) but
-        // also stash the WINDOW id both on the tab object (for callers that
-        // want it) and in the activeTabWindows map (consumed by cleanupTab).
-        activeTabs.add(innerTab.id);
+        // BG-1 FIX (2026-05-10): removed dead `activeTabs.add(innerTab.id)` —
+        // `activeTabs` was an in-memory Set superseded by the B5-4 persisted
+        // ledger above; the declaration was already dropped but the writer
+        // remained, throwing ReferenceError swallowed by the outer try/catch.
+        // The window id is still tracked separately in activeTabWindows
+        // (B5-3) so cleanupTab can close the whole popup atomically.
         activeTabWindows.set(innerTab.id, popupWindow.id);
         innerTab._windowId = popupWindow.id;
 
@@ -911,10 +913,10 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
  */
 async function cleanupTab(tabId) {
     try {
-        // Remove from persisted ledger (B5-4: eviction-safe) + in-memory Set/Map (B5-3).
+        // Remove from persisted ledger (B5-4: eviction-safe) + activeTabWindows map (B5-3).
         // Extract windowId BEFORE deleting so popup-close path has it.
+        // BG-1 FIX: removed dead `activeTabs.delete(tabId)` (undefined identifier).
         await _untrackActiveTab(tabId);
-        activeTabs.delete(tabId);
         const windowId = activeTabWindows.get(tabId);
         activeTabWindows.delete(tabId);
 
@@ -1057,10 +1059,10 @@ export async function forceCleanupAllTabs() {
     const promises = tabIds.map(tabId => cleanupTab(tabId));
     await Promise.allSettled(promises);
 
-    // Defensive clear: persisted ledger (B5-4) + in-memory Set/Map (B5-3).
+    // Defensive clear: persisted ledger (B5-4) + activeTabWindows map (B5-3).
     // cleanupTab already untracks each id; this is belt-and-suspenders.
+    // BG-1 FIX: removed dead `activeTabs.clear()` (undefined identifier).
     await _activeTabsState.set([]);
-    activeTabs.clear();
     activeTabWindows.clear();
 
     logger.info(`[TAB FALLBACK] ✓ Force cleanup complete`);
