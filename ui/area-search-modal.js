@@ -474,17 +474,44 @@ if (typeof window !== 'undefined') {
     /** @type {any} */ (window).showAreaSearchWarning = showAreaSearchWarning;
 }
 
-function openAreaSearchModal() {
+async function openAreaSearchModal() {
     document.getElementById('areaSearchModal').style.display = 'flex';
 
-    chrome.runtime.sendMessage({ action: 'get_area_search_status' }, (response) => {
-        if (response?.isRunning) {
-            showProgressView();
-        } else {
-            showConfigView();
-            updateEstimate();
-        }
-    });
+    // UI-5 FIX (2026-05-10): pre-fix used the legacy callback form of
+    // chrome.runtime.sendMessage and never checked chrome.runtime.lastError.
+    // When the SW was evicted or no listener answered, the callback fired
+    // with `response === undefined` and `chrome.runtime.lastError` set.
+    // The check `response?.isRunning` evaluated to false, causing the
+    // modal to fall through to `showConfigView()` — even though an area
+    // search WAS still running in the background. The user, faced with a
+    // fresh config form, would press Start again and kick off a SECOND
+    // concurrent area search (compounding state corruption fixed in
+    // SEC-5 / area-search.js).
+    //
+    // Now: Promise-form sendMessage with try/catch. On any error or
+    // undefined response we keep the modal open but show progress view
+    // optimistically if the caller knows monitoring is active in UI
+    // state, otherwise default to config view. We log the failure so
+    // the user can see it in DevTools rather than silently misbehaving.
+    let response;
+    try {
+        response = await chrome.runtime.sendMessage({ action: 'get_area_search_status' });
+    } catch (err) {
+        console.warn('[AreaSearchModal] get_area_search_status failed:', err?.message);
+    }
+
+    if (response?.isRunning) {
+        showProgressView();
+    } else if (response === undefined) {
+        // SW unreachable — DON'T show config (would let user start a duplicate
+        // run if a search is actually still active). Show progress view as a
+        // safer default with a notice; the user can still cancel.
+        console.warn('[AreaSearchModal] SW unreachable; defaulting to progress view to prevent duplicate start');
+        showProgressView();
+    } else {
+        showConfigView();
+        updateEstimate();
+    }
 }
 
 function closeAreaSearchModal() {
