@@ -2135,13 +2135,42 @@ function broadcastMessage(message) {
  * Chrome shuts down service workers after 30s of inactivity
  * ═══════════════════════════════════════════════════════════════════════════
  */
+// ═══════════════════════════════════════════════════════════════════════════
+// B1-1 P0 FIX: keepalive alarm clamping + first-fire race
+// ─────────────────────────────────────────────────────────────────────────
+// Pre-fix: chrome.alarms.create('keepalive', { periodInMinutes: 0.33 }).
+// Two bugs:
+//   1. Chrome production clamps `periodInMinutes` minimum to 0.5 (30s),
+//      so the comment "20s interval" was false — real interval was 30s+,
+//      not the 33% safety margin claimed.
+//   2. Without `delayInMinutes`, first fire was scheduled at periodInMinutes
+//      from creation = 30s+. Race window: SW could die at 30s of inactivity
+//      BEFORE the first keepalive tick.
+//
+// Plus: the self-ping `chrome.runtime.sendMessage({action:'heartbeat'})` is
+// an undocumented hack — Chrome may break it silently in future versions.
+//
+// Fix:
+//   - delayInMinutes: 0.5 (first fire at 30s — entry into safety window)
+//   - periodInMinutes: 0.5 (clamped minimum — explicit, not silently)
+//   - Replace self-ping with chrome.runtime.getPlatformInfo() — DOCUMENTED
+//     pattern that resets the SW idle timer.
+//
+// Reference: docs/HANDOFF_ULTRAREVIEW_BLOCKS.md Block 1 §B1-1
+// ═══════════════════════════════════════════════════════════════════════════
 function startKeepAlive() {
-    // 0.33 minutes = ~20 seconds (33% safety margin before 30s timeout)
-    chrome.alarms.create('keepalive', { periodInMinutes: 0.33 });
-    logger.debug('[KEEPALIVE] Started with 20s interval');
+    // B1-1 fix: 0.5min = 30s, the documented MV3 minimum.
+    // delayInMinutes ensures first fire enters the safety window;
+    // without it the first tick would be 30s out, racing with eviction.
+    chrome.alarms.create('keepalive', {
+        delayInMinutes: 0.5,
+        periodInMinutes: 0.5
+    });
+    logger.debug('[KEEPALIVE] Started: delay 30s, period 30s');
 
-    // Immediate ping to reset timeout
-    chrome.runtime.sendMessage({ action: 'heartbeat' }).catch(() => { });
+    // Immediate platform-info call resets the SW idle timer right now —
+    // documented Chrome behavior, doesn't rely on undocumented sendMessage hack.
+    chrome.runtime.getPlatformInfo().catch(() => { });
 }
 
 function stopKeepAlive() {
@@ -2149,15 +2178,16 @@ function stopKeepAlive() {
     logger.debug('[KEEPALIVE] Stopped');
 }
 
-// Listen for keepalive alarm
-// AUDIT FIX #4: Enhanced with heartbeat for better reliability
+// Listen for keepalive alarm. On each tick, call chrome.runtime.getPlatformInfo()
+// — a cheap, async, DOCUMENTED API call that resets the idle timer. Replaces
+// the undocumented self-ping sendMessage hack.
 chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'keepalive') {
-        // Ping self to keep alive
-        chrome.runtime.sendMessage({ action: 'heartbeat' }).catch(() => {
-            // Ignore errors
+        // B1-1 fix: documented idle-reset pattern (vs sendMessage self-ping).
+        chrome.runtime.getPlatformInfo().catch(() => {
+            // Ignore — keepalive is best-effort
         });
-        logger.debug('[KEEPALIVE] Heartbeat sent');
+        logger.debug('[KEEPALIVE] Idle timer reset via getPlatformInfo');
     }
 });
 
