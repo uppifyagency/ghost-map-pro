@@ -6,8 +6,12 @@
  * SOLUTION: Encapsulated state with atomic operations and event emission
  */
 
-import { logger } from './utils.js';
-import { Mutex } from './mutex.js';
+// SEC-1 FIX (2026-05-10): paths point to project-root /lib (where utils.js
+// and mutex.js actually live); pre-fix `./utils.js` and `./mutex.js`
+// resolved to proposta/lib/* which does not contain those files, so the
+// module failed to load on first import.
+import { logger } from '../../lib/utils.js';
+import { Mutex } from '../../lib/mutex.js';
 
 /**
  * @typedef {Object} TurboStats

@@ -13,7 +13,8 @@
  *   - Partial result preservation
  */
 
-import { logger } from './utils.js';
+// SEC-1 FIX (2026-05-10): path corrected to project-root /lib.
+import { logger } from '../../lib/utils.js';
 
 // ============================================================
 // ERROR CLASSIFICATION
