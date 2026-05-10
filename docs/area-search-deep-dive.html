@@ -242,7 +242,7 @@ footer.site {
 
 <header class="site">
   <h1>Area Search — Atomic Deep-Dive</h1>
-  <span class="meta">Companion to <a class="cite" href="architecture.html">architecture.html</a> · v9.11.0 · 2026-05-08</span>
+  <span class="meta">Companion to <a class="cite" href="architecture.html">architecture.html</a> · v9.12.13 + ultrareview-sync · 2026-05-10</span>
   <span class="spacer"></span>
   <input type="search" id="searchBox" placeholder="Filtra sezioni / findings…" />
   <button id="themeToggle" title="Toggle theme">Theme</button>
@@ -264,6 +264,7 @@ footer.site {
     <li><a href="#sH">§H · Bug candidati</a></li>
     <li><a href="#open">§I · 6 domande HANDOFF risolte</a></li>
     <li><a href="#validation">§J · Self-validation</a></li>
+    <li><a href="#ultrareview">§K · Ultrareview B3+B12 sync</a></li>
   </ul>
   <h2>Cross-link</h2>
   <ul>
@@ -1531,6 +1532,157 @@ export function getCanonicalDbKey(url) {            ✓
     Tutti i blocchi <code>sequenceDiagram</code> qui usano sintassi standard (<code>participant</code>, <code>-&gt;&gt;</code>, <code>--&gt;&gt;</code>, <code>Note over</code>, <code>loop ... end</code>, <code>alt ... else ... end</code>). Nessuna freccia con caption pipe non chiuso. Validato visivamente; il rendering effettivo verificabile aprendo il file in Chrome con la CDN script.
   </p>
 
+</section>
+
+<!-- ======================================================================= -->
+<!-- §K — ULTRAREVIEW B3 + B12 SYNC (2026-05-09 audit)                        -->
+<!-- ======================================================================= -->
+<section class="chapter" id="ultrareview">
+  <h2>§K · Ultrareview Block 3 + Block 12 (sync 2026-05-10)</h2>
+  <p>
+    Il 2026-05-09 è stata eseguita una <strong>ultrareview block-by-block</strong> dell'intera estensione
+    (4150 righe di handoff in <code>docs/HANDOFF_ULTRAREVIEW_BLOCKS.md</code>). I Block direttamente
+    rilevanti per Area Search sono <strong>Block 3</strong> (engine TURBO_STATE, 7 finding) e <strong>Block 12</strong>
+    (message-protocol wiring UI ↔ SW per <code>area_search_*</code>, 2 finding rilevanti). Questa sezione
+    cross-linka ogni finding di Block 3 + Block 12 con (a) la sezione §F/§H corrispondente in questo deep-dive
+    se già documentata, (b) il branch audit di fix se esistente, (c) il commit hash. Per il quadro completo
+    block-by-block vedi <a class="cite" href="architecture.html#s11">architecture.html §11</a>.
+  </p>
+
+  <h3>K.1 Block 3 — Area Search engine (TURBO_STATE)</h3>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Sev</th><th>File:line</th><th>Bug class</th><th>§F/§H link</th><th>Audit branch / commit</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>B3-1</code></td>
+        <td><strong>P0 catastro</strong></td>
+        <td class="cell-mono">background/area-search.js:262-281</td>
+        <td>Top-level <code>TURBO_STATE</code> object lost on SW eviction → silent corruption: stats reset, openTabs reset, isRunning reset, run-loop dead but UI still shows progress</td>
+        <td>Estende §F-04 (SW termination) — non era catalogato come catastrofico nel pass del 2026-05-08</td>
+        <td>FIXED-PENDING-MERGE: <code>audit/B3-1-turbo-state-persistence</code> @ <code>efb7605</code> (PR #19, draft)</td>
+      </tr>
+      <tr>
+        <td><code>B3-2</code></td>
+        <td>P2 (downgraded)</td>
+        <td class="cell-mono">background/area-search.js:291,1191,1505-1508,2675-2678</td>
+        <td><code>_runLoopSentinel</code> module-level reference lost on eviction → F-03 lifecycle bypass; <code>stopTurbo()</code> reads <code>null</code> sentinel → skips await → <code>resetTurboState()</code> can race with batch-finally</td>
+        <td>Estende <a href="#sF">§F-03 (stopTurbo race)</a></td>
+        <td><strong>SUBSUMED in PR #19</strong> (re-verified 2026-05-10): il diff <code>efb7605</code> include re-attach del run-loop al wake (<code>queueMicrotask(() =&gt; runTurboV3())</code> quando <code>isRunning &amp;&amp; searches.length &gt; 0</code>) + commento esplicito "Sentinel exists only during a runTurboV3() call ... cross-eviction semantics: no carry-over". Residuo separato: <strong>100 ms persist debounce window</strong> — eviction nella finestra può perdere gli ultimi write (es. final batch stats). P2 raro.</td>
+      </tr>
+      <tr>
+        <td><code>B3-3</code></td>
+        <td><strong>P0</strong></td>
+        <td class="cell-mono">background/area-search.js:2696-2719</td>
+        <td>Fallback in <code>stopTurbo()</code> chiude TUTTE le tab Maps non-active (non solo quelle create da area-search) → distrugge il lavoro utente in tab di ricerca parallele</td>
+        <td>Nuovo finding — non documentato in §F/§H del pass 2026-05-08</td>
+        <td>FIXED-PENDING-MERGE: <code>audit/B3-3-stopturbo-tab-marker</code> @ <code>98feeb3</code> (PR #20). Pattern: tagga ogni tab creata con marker UUID in <code>chrome.storage.session</code>, fallback chiude solo tab marked.</td>
+      </tr>
+      <tr>
+        <td><code>B3-4</code></td>
+        <td>P1</td>
+        <td class="cell-mono">background/area-search.js:2665-2666</td>
+        <td><code>pauseTurbo()</code> + SW eviction = silent stop. UI mostra "Paused" ma il run-loop è morto. Resume non resuscita nulla.</td>
+        <td>Estende §F-04 — sintomo specifico del cluster B3-1</td>
+        <td>OPEN — fix architetturale via B3-1 (TURBO_STATE persistente + run-loop re-attach al wake)</td>
+      </tr>
+      <tr>
+        <td><code>B3-5</code></td>
+        <td>P1</td>
+        <td class="cell-mono">background/area-search.js:271,1376-1386</td>
+        <td><code>consecutiveLowYield</code> counter reset al wake → l'euristica "early-termination su area saturated" non scatta mai dopo eviction → spreco risorse</td>
+        <td>Estende <a href="#sG">§G-3</a> (consecutiveLowYield falso-positivo) — adesso ha un secondo failure mode (eviction)</td>
+        <td>OPEN — fix architetturale via B3-1</td>
+      </tr>
+      <tr>
+        <td><code>B3-6</code></td>
+        <td>P2</td>
+        <td class="cell-mono">background/area-search.js:111 (CaptchaDetector module-level)</td>
+        <td><code>CaptchaDetector</code> module-level state lost al wake → circuit può restare chiuso artificialmente dopo eviction durante cooldown</td>
+        <td>Nuovo — affine a §F-06 (anti-detection blast radius) ma mid-flight piuttosto che cross-batch</td>
+        <td>OPEN — persist <code>{consecutiveFailures, lastFailureAt}</code> in <code>chrome.storage.session</code></td>
+      </tr>
+      <tr>
+        <td><code>B3-7</code></td>
+        <td>P3</td>
+        <td class="cell-mono">background/area-search.js:284</td>
+        <td><code>tabCleanupMutex</code> module-level lost al wake. Mutex orphan release non necessario (mutex muore col modulo). <strong>Verificato safe per costruzione.</strong></td>
+        <td>—</td>
+        <td>DOC ONLY — nessun fix richiesto, semantica "no carry-over" da documentare nel codice</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>K.2 Block 12 — Message protocol wiring (area_search_*)</h3>
+  <p>Il Block 12 ha cross-correlato i 44 <code>action: '...'</code> sender nel codebase contro i 50 case-handler.
+  Per Area Search sono emersi due orphan broadcasts (sender presente, listener UI mai wired):</p>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Sev</th><th>Sender</th><th>Listener atteso</th><th>Sintomo</th><th>Audit branch / commit</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>B12-1</code></td>
+        <td>P1</td>
+        <td class="cell-mono">background/area-search.js:601-611,1176</td>
+        <td class="cell-mono">ui/area-search-modal.js + ui/sidepanel.js (entrambi assenti)</td>
+        <td><code>area_search_warning</code> emesso quando CAPTCHA detected → <strong>mai ricevuto da UI</strong>. Utente vede scrape rallentare/fermarsi senza feedback. Diagnose richiede DevTools console SW.</td>
+        <td>FIXED-PENDING-MERGE: <code>audit/B12-1-2-orphan-warning-handlers</code> @ <code>e12cbdc</code> (PR #35). Wires banner + handler in modal + sidepanel.</td>
+      </tr>
+      <tr>
+        <td><code>B12-2</code></td>
+        <td>P1</td>
+        <td class="cell-mono">background/area-search.js (broadcaster del CAPTCHA)</td>
+        <td class="cell-mono">ui/area-search-modal.js (assente)</td>
+        <td><code>area_search_captcha_detected</code> stesso pattern di B12-1 — orphan broadcast specifico per CAPTCHA</td>
+        <td>FIXED-PENDING-MERGE: stesso PR #35 (single fix bundle per i due broadcast affini)</td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="margin-top:8px;color:var(--fg-muted)">Nota: l'orphan broadcast <code>email_scraping_started</code>
+  (B12-3, P2) è fuori dallo scope Area Search ma segue lo stesso pattern; documentato in
+  <a class="cite" href="architecture.html#s11">architecture.html §11.2</a>. <code>B12-4</code> (P3, action
+  rename <code>update_config</code> vs <code>update_settings</code>) e <code>B12-5</code> (P3, deprecated
+  content-script actions) sono cosmetici — B12-5 risolto in PR #36.</p>
+
+  <h3>K.3 Block 2 (collateral) — finding rilevanti per Area Search</h3>
+  <p>Block 2 audita la pipeline JSPB capture (MAIN-world watcher + detail-fetcher) — Area Search la consuma
+  via <code>_waitForDetailFetcherIdle</code>. Quattro finding hanno impact diretto sulla qualità dei dati di
+  Area Search:</p>
+  <ul class="bullets">
+    <li><strong>B2-1 P1</strong> — <code>maps-state-watcher.js:115,542</code>: il watcher MAIN-world si auto-spegne dopo 5 minuti.
+      Su area-search batch lunghi (&gt;5 min/batch su parallelTabs=8) → cards che Maps carica via SPA navigation
+      <strong>non finiscono nel <code>_stateBusinessMap</code></strong> → enrichment miss silenzioso.
+      <strong>FIXED-PENDING-MERGE</strong>: <code>audit/B2-1-watcher-poll-rearm</code> @ <code>98d3958</code> (PR #27) — re-arm periodico ogni 4 min.</li>
+    <li><strong>B2-4 P1</strong> — <code>detail-fetcher.js:363-366</code>: kill-switch del detail-fetcher (3 fail consecutivi → stop) era silente
+      verso UI. Su 200 businesses, il batch può completare con 5 enriched/195 failed senza signal.
+      <strong>FIXED-PENDING-MERGE</strong>: <code>audit/B2-4-detail-fetcher-killswitch-signal</code> @ <code>910872e</code> (PR #28) — postMessage al observer → SW → UI toast.</li>
+    <li><strong>B2-7 P1</strong> — <code>content/gmb/index.js:111-138</code>: <code>handleNewBusiness</code> fire-and-forget.
+      Dopo 3 retry falliti (extension-context-invalidated durante eviction-burst), business perso silenziosamente.
+      <strong>FIXED-PENDING-MERGE</strong>: <code>audit/B2-7-content-script-pending-queue</code> @ <code>746f227</code> (PR #29) — localStorage queue + flush al prossimo handleNewBusiness success.</li>
+    <li><strong>B2-2 P1</strong> — <code>maps-state-watcher.js:622-633</code>: <code>location.reload()</code> mid-scrape se accumulator &lt; 5 entries.
+      Per query a basso yield (<em>"ferramenta in via Roma 1"</em>) può perdere 4 entries. <strong>OPEN</strong>
+      — fix template usa <code>_scrapeActiveLock</code> via postMessage da SW.</li>
+  </ul>
+
+  <h3>K.4 Senior reviewer voice — invarianti che NON devono regredire</h3>
+  <p>Nel 3-pass review questi pattern Area Search sono stati <strong>verificati safe</strong> e devono restare invarianti
+  durante l'applicazione dei fix B3-*:</p>
+  <ol>
+    <li><strong>F-03 sentinel pattern</strong> — semantics "stopTurbo aspetta il batch finally" deve rimanere; il fix B3-2 sposta il sentinel da module-scope a <code>chrome.storage.session</code> ma la <em>contract</em> (stop awaits drain) è invariante.</li>
+    <li><strong>tabCleanupMutex</strong> — protezione di cleanup paths via <code>tabCleanupMutex.runExclusive(...)</code> resta invariante. Il fix B3-1/B3-3 non tocca il mutex.</li>
+    <li><strong>HumanBehavior + occasionalPause</strong> — il rate limiting anti-detection NON deve essere bypassato da nessun recovery path (es. wake → "skippa il delay perché siamo in catch-up"). Il fix B3-1 deve preservare lo stesso schedule di delay.</li>
+    <li><strong>Coordinate jitter + splitIntoSafeBatches + estimateMessageSize</strong> — guardrail anti-fingerprinting + IPC-size; nessun fix tocca questi punti.</li>
+    <li><strong>Multi-window pattern (popup type)</strong> — i fix B5-3/B5-4 estendono lo stesso pattern al website-extractor; Area Search lo ha già da v9.11.</li>
+    <li><strong>Tab cleanup on &gt;50% failure rate</strong> (<code>area-search.js:693</code>) — guardrail invariato.</li>
+  </ol>
+
+  <p style="margin-top:18px;color:var(--fg-muted)">
+    <strong>Source-of-truth ultrareview</strong>: <code>docs/HANDOFF_ULTRAREVIEW_BLOCKS.md</code> Block 3 (linee 923-1342) e Block 12 (linee 3639-3835).
+    <strong>Cross-link architectural</strong>: <a class="cite" href="architecture.html#s11">architecture.html §11.1</a> per la merge-train order completa,
+    <a class="cite" href="architecture.html#s11">§11.4</a> per la priorità di chiusura dei finding OPEN.
+  </p>
 </section>
 
 </main>
