@@ -97,6 +97,7 @@ import { safeMerge } from '../lib/sanitize.js';
 // Step 03-04: Coordinated infrastructure shutdown
 import { shutdownInfrastructure } from '../lib/infrastructure.js';
 import { stopCleanupTimer as stopCircuitBreakerTimer } from '../lib/CircuitBreaker.js';
+import { createSessionState } from '../lib/swState.js';
 
 
 // ... (rest of file)
@@ -166,8 +167,60 @@ const performanceMonitor = new PerformanceMonitor();
 let offscreenCreating = null;
 
 // PHASE 3 FIX #24: Progress tracking
+//
+// BG-4 FIX (2026-05-10): persist these counters across SW eviction so
+// the sidepanel doesn't reset to 0/0 mid-batch when Chrome reclaims the
+// SW after its idle window. In-memory remains source of truth during
+// normal operation (sync reads in tight loops); a debounced write-
+// through ships changes to chrome.storage.session, and a one-shot
+// restore on boot rehydrates the in-memory copy.
+const _emailProgressState = createSessionState('email_progress.v1', { total: 0, completed: 0 });
+let _emailProgressPersistTimer = null;
+let _emailProgressRestored = false;
+
+function _schedulePersistEmailProgress() {
+    if (_emailProgressPersistTimer) clearTimeout(_emailProgressPersistTimer);
+    _emailProgressPersistTimer = setTimeout(async () => {
+        _emailProgressPersistTimer = null;
+        try {
+            await _emailProgressState.set({
+                total: totalEmailJobs,
+                completed: completedEmailJobs,
+            });
+        } catch (e) {
+            // SW eviction during the debounce window can drop the latest
+            // mutation (single counter-write loss) — that is acceptable
+            // for a display field.
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.debug(`[BG-4] persist email progress failed: ${msg}`);
+        }
+    }, 200);
+}
+
+async function _restoreEmailProgressOnce() {
+    if (_emailProgressRestored) return;
+    _emailProgressRestored = true;
+    try {
+        const snap = await _emailProgressState.get();
+        if (snap && typeof snap === 'object') {
+            if (typeof snap.total === 'number' && Number.isFinite(snap.total)) {
+                totalEmailJobs = snap.total;
+            }
+            if (typeof snap.completed === 'number' && Number.isFinite(snap.completed)) {
+                completedEmailJobs = snap.completed;
+            }
+        }
+    } catch {
+        // First boot or storage error — keep defaults of 0/0.
+    }
+}
 let totalEmailJobs = 0;
 let completedEmailJobs = 0;
+// Fire the restore at module load AFTER the let bindings exist (TDZ-safe).
+// The async function returns a Promise that we don't await here because
+// background.js boot is sync-style. Any reader before restore finishes
+// sees 0/0 (acceptable; restore is ~ms).
+_restoreEmailProgressOnce();
 
 // BG-5 FIX (2026-05-10): pre-fix `currentBusinessName` was a single
 // module-scope string overwritten by every concurrent worker in
@@ -465,6 +518,7 @@ function setupQueueCallbacks() {
 
         // PHASE 3 FIX #24: Update progress tracking
         completedEmailJobs++;
+        _schedulePersistEmailProgress();  // BG-4: persist for SW-eviction restore
 
         // Broadcast progress update
         // BG-5: use the multi-name display function so concurrent workers
@@ -1507,6 +1561,7 @@ async function startEmailScraping() {
         totalEmailJobs = validTargets.length;
         completedEmailJobs = 0;
         currentBusinessName = '';
+        _schedulePersistEmailProgress();  // BG-4: persist start-of-batch state
 
         // Broadcast initial progress
         broadcastMessage({
@@ -2176,6 +2231,7 @@ async function factoryReset() {
         totalEmailJobs = 0;
         completedEmailJobs = 0;
         currentBusinessName = '';
+        _schedulePersistEmailProgress();  // BG-4: persist the cleared state
 
         // BUG-016 FIX: Reset Statistics and SessionPool singletons
         logger.info('[RESET] Step 7b: Resetting Statistics singleton...');
