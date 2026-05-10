@@ -94,8 +94,14 @@ const storageModalHTML = `
                     Clear data to free up storage space:
                 </p>
                 <div class="cleanup-options">
-                    <button class="btn secondary" onclick="clearExportedBusinesses()">
-                        🗑️ Clear Exported Businesses
+                    <!-- B10-1 FIX (truthful labeling): the underlying logic
+                         filters by age + has-email, NOT by export status.
+                         The legacy "Clear Exported" label was misleading and
+                         could destroy un-exported user data. Renamed to match
+                         the actual filter. Future PR may add proper exportedAt
+                         tracking via DB migration v3. -->
+                    <button class="btn secondary" onclick="clearOldEmailedBusinesses()">
+                        🗑️ Clear Old Emailed Data (> 7 days)
                     </button>
                     <button class="btn secondary" onclick="clearOldBusinesses()">
                         ⏱️ Clear Old Data (> 30 days)
@@ -200,20 +206,35 @@ async function refreshStorageDetails() {
 }
 
 /**
- * Clear businesses that have been exported
+ * B10-1 P0 FIX (truthful labeling): clear businesses that are >7 days old
+ * AND have an email. This is what the legacy `clearExportedBusinesses`
+ * actually did — but its label and dialog said "exported", which was
+ * misleading and could destroy un-exported user data.
+ *
+ * This function is renamed `clearOldEmailedBusinesses` to match its real
+ * behavior. The UI button label and confirm dialog are updated to match.
+ *
+ * The legacy `clearExportedBusinesses` is preserved as a thin alias for
+ * backward compatibility (in case anything was bound to `window.X`),
+ * but routes to the same logic with the new dialog.
+ *
+ * Future PR: introduce DB migration v3 with `exportedAt` index for proper
+ * export tracking. See HANDOFF_ULTRAREVIEW_BLOCKS.md Block 10 §B10-1.
  */
-async function clearExportedBusinesses() {
-    // BROKEN CODE FIX: Implemented export tracking
-    const confirmed = confirm('Delete businesses that have been exported?\n\nNote: This will delete businesses that were previously exported to CSV or Markdown.\n\nThis cannot be undone.');
+async function clearOldEmailedBusinesses() {
+    const confirmed = confirm(
+        'Delete businesses scraped MORE THAN 7 DAYS AGO that have an email?\n\n' +
+        '⚠️ NOTE: This filter is age + email. It does NOT track export status.\n' +
+        'Recently scraped businesses with emails will NOT be deleted.\n' +
+        'Old businesses without emails will NOT be deleted.\n\n' +
+        'This action cannot be undone.'
+    );
     if (!confirmed) return;
 
     try {
-        // Get all businesses
         const response = await chrome.runtime.sendMessage({ action: 'get_all_businesses' });
         const businesses = response?.businesses || [];
 
-        // Filter businesses that have the 'exported' flag or scrapedAt is old
-        // Since we don't track exports explicitly, we delete businesses older than 7 days that have emails
         const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
         const toDelete = businesses.filter(b => {
             const timestamp = b.scrapedAt || b.timestamp || 0;
@@ -221,7 +242,7 @@ async function clearExportedBusinesses() {
         });
 
         if (toDelete.length === 0) {
-            alert('No old exported businesses found to clear.');
+            alert('No old businesses with emails found to clear (filter: >7 days old AND has email).');
             return;
         }
 
@@ -236,8 +257,15 @@ async function clearExportedBusinesses() {
         await refreshStorageDetails();
 
     } catch (error) {
-        alert('Failed to clear exported businesses: ' + error.message);
+        alert('Failed to clear old emailed businesses: ' + error.message);
     }
+}
+
+// Backward-compat alias: legacy callers (e.g. older HTML or external code
+// bound to window.clearExportedBusinesses) get the renamed function.
+// Forwards to clearOldEmailedBusinesses with the corrected dialog.
+async function clearExportedBusinesses() {
+    return clearOldEmailedBusinesses();
 }
 
 /**
@@ -305,6 +333,7 @@ function confirmClearAll() {
 window.openStorageModal = openStorageModal;
 window.closeStorageModal = closeStorageModal;
 window.refreshStorageDetails = refreshStorageDetails;
-window.clearExportedBusinesses = clearExportedBusinesses;
+window.clearExportedBusinesses = clearExportedBusinesses;  // legacy alias (B10-1)
+window.clearOldEmailedBusinesses = clearOldEmailedBusinesses;  // B10-1: truthful name
 window.clearOldBusinesses = clearOldBusinesses;
 window.confirmClearAll = confirmClearAll;
