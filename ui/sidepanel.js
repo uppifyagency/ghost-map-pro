@@ -1818,8 +1818,29 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         }
     }
 
-    sendResponse({ received: true });
-    return true;
+    // UI-6 FIX (2026-05-10): pre-fix this unconditionally called
+    // sendResponse({received: true}) and returned true even for messages
+    // that did NOT match any case in the switch. Two consequences:
+    //
+    //   1. Returning true tells Chrome "I will respond ASYNCHRONOUSLY,
+    //      keep the message channel open." Other listeners (e.g.
+    //      area-search-modal.js's own onMessage at ~line 397) that share
+    //      the same broadcast (`area_search_progress`, `stats_update`,
+    //      etc.) had their responses suppressed because the sidepanel
+    //      had already "claimed" the response slot first.
+    //   2. The SW broadcasting the message saw `{received: true}` come
+    //      back even when sidepanel did nothing useful with the payload —
+    //      a false ACK that broke the SW's "response received" semantics
+    //      (which some SW handlers used to track delivery confirmation).
+    //
+    // Now: only acknowledge handled messages. For unhandled ones return
+    // false explicitly so other listeners can take the slot. Tracker
+    // `handled` was already in place — pre-fix just ignored it.
+    if (handled) {
+        sendResponse({ received: true });
+        return true;
+    }
+    return false;
 }
 
 // ============================================
