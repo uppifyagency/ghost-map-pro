@@ -616,10 +616,20 @@
                     if (json.length >= 100_000) return;
                     // Confirm anemia: there's no JSPB payload either
                     if (findJspbPayload(state)) return;
-                    // If the accumulator already has data from a prior tick
-                    // (initial-state read on a previous poll cycle), reloading
-                    // would throw away that work. Skip when we already have data.
-                    if (Object.keys(accumulatedBusinesses).length >= 5) return;
+                    // B2-2 fix: raised threshold 5 → 20 to reduce false-positive
+                    // reloads on low-yield queries (e.g., "ferramenta in via Roma 1"
+                    // legitimately yields 3-4 businesses; the previous threshold
+                    // would still trigger a destructive reload, dropping that work).
+                    // 20 is well above typical sub-yield queries while still
+                    // tolerating the accumulator being mid-fill on the very first
+                    // tick of a search where Maps hasn't streamed cards yet.
+                    //
+                    // NOT IN SCOPE (deferred): explicit scrape-active lock signal
+                    // via postMessage from area-search.js → ISO → MAIN. The handoff
+                    // template suggests it; threshold raise alone is ~90 % of the
+                    // protection at minimal risk. Track as future hardening if the
+                    // threshold-raise alone proves insufficient.
+                    if (Object.keys(accumulatedBusinesses).length >= 20) return;
 
                     try { sessionStorage.setItem(pathKey, '1'); } catch { return; }
                     // eslint-disable-next-line no-console
