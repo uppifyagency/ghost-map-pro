@@ -467,6 +467,140 @@ if (_turboInMemory.isRunning && _turboInMemory.searches.length > 0) {
 // wake has no contention with old (dead) work. No persistence needed.
 const tabCleanupMutex = new Mutex();
 
+// ═══════════════════════════════════════════════════════════════════════════
+// B3-3 P0 FIX: Window-marker ledger for safe stopTurbo fallback
+// ─────────────────────────────────────────────────────────────────────────
+// Pre-fix: stopTurbo's emergency fallback queried `chrome.tabs.query({})` and
+// closed ALL Google-Maps tabs except the active one. This destroyed the user's
+// own Maps tabs (research workflows, multi-tab navigation) when the in-memory
+// `TURBO_STATE.openTabs` Set was empty after SW eviction or premature cleanup.
+//
+// Fix: tag each popup window we create with a session-scoped marker stored in
+// chrome.storage.session. The fallback closes ONLY tracked windows — never
+// the user's own tabs. If the ledger is empty, fallback is a no-op (safer).
+//
+// Session marker is generated once per browser session (stable across SW
+// eviction within the same session — chrome.storage.session retains across
+// SW restarts but resets on Chrome restart, which is the right scope).
+// ═══════════════════════════════════════════════════════════════════════════
+
+const _SESSION_MARKER_KEY = 'area_search.session_marker';
+const _TRACKED_WINDOWS_KEY = 'area_search.tracked_windows';
+
+/**
+ * Get-or-create the per-session marker. Lazy + cached in module scope. The
+ * cached value is fine to lose on eviction — next call regenerates from
+ * storage if storage still has it, or creates a new one if not.
+ *
+ * @returns {Promise<string>}
+ * @private
+ */
+/** @type {string | null} */
+let _sessionMarkerCache = null;
+async function _getSessionMarker() {
+    if (_sessionMarkerCache) return _sessionMarkerCache;
+    try {
+        const r = await chrome.storage.session.get(_SESSION_MARKER_KEY);
+        if (typeof r[_SESSION_MARKER_KEY] === 'string' && r[_SESSION_MARKER_KEY].length > 0) {
+            _sessionMarkerCache = r[_SESSION_MARKER_KEY];
+            return _sessionMarkerCache;
+        }
+        // Generate a fresh marker — non-cryptographic randomness is fine here
+        // (this is a label, not a secret).
+        _sessionMarkerCache = 'gmp-' + Math.random().toString(36).slice(2, 14) + '-' + Date.now().toString(36);
+        await chrome.storage.session.set({ [_SESSION_MARKER_KEY]: _sessionMarkerCache });
+        return _sessionMarkerCache;
+    } catch (e) {
+        // Storage failure should not break the scrape. Generate an in-memory
+        // marker (won't survive eviction but better than nothing).
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[area-search] session marker storage failed, using in-memory:', msg);
+        const fallback = _sessionMarkerCache !== null
+            ? _sessionMarkerCache
+            : ('gmp-mem-' + Math.random().toString(36).slice(2, 14));
+        _sessionMarkerCache = fallback;
+        return fallback;
+    }
+}
+
+/**
+ * Add a window to the tracked-windows ledger. Called immediately after
+ * chrome.windows.create succeeds.
+ *
+ * @param {number} windowId
+ * @returns {Promise<void>}
+ * @private
+ */
+async function _trackWindow(windowId) {
+    if (typeof windowId !== 'number') return;
+    try {
+        const marker = await _getSessionMarker();
+        const r = await chrome.storage.session.get(_TRACKED_WINDOWS_KEY);
+        /** @type {Record<string, string>} */
+        const tracked = (r[_TRACKED_WINDOWS_KEY] && typeof r[_TRACKED_WINDOWS_KEY] === 'object')
+            ? r[_TRACKED_WINDOWS_KEY] : {};
+        tracked[String(windowId)] = marker;
+        await chrome.storage.session.set({ [_TRACKED_WINDOWS_KEY]: tracked });
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[area-search] _trackWindow failed:', msg);
+    }
+}
+
+/**
+ * Remove a window from the tracked-windows ledger. Called after successful
+ * chrome.windows.remove (or any path where we no longer want to track the
+ * window — e.g., user closed it manually).
+ *
+ * @param {number} windowId
+ * @returns {Promise<void>}
+ * @private
+ */
+async function _untrackWindow(windowId) {
+    if (typeof windowId !== 'number') return;
+    try {
+        const r = await chrome.storage.session.get(_TRACKED_WINDOWS_KEY);
+        const tracked = r[_TRACKED_WINDOWS_KEY];
+        if (!tracked || typeof tracked !== 'object') return;
+        if (!(String(windowId) in tracked)) return;
+        delete tracked[String(windowId)];
+        await chrome.storage.session.set({ [_TRACKED_WINDOWS_KEY]: tracked });
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[area-search] _untrackWindow failed:', msg);
+    }
+}
+
+/**
+ * Read the tracked windows ledger. Filters out entries whose marker doesn't
+ * match the current session — guards against ledger from a previous Chrome
+ * session (defensive; chrome.storage.session normally clears on browser restart
+ * but treat this as belt-and-suspenders).
+ *
+ * @returns {Promise<number[]>} Array of windowIds owned by THIS session
+ * @private
+ */
+async function _getTrackedWindowIds() {
+    try {
+        const marker = await _getSessionMarker();
+        const r = await chrome.storage.session.get(_TRACKED_WINDOWS_KEY);
+        const tracked = r[_TRACKED_WINDOWS_KEY];
+        if (!tracked || typeof tracked !== 'object') return [];
+        const out = [];
+        for (const [wIdStr, mark] of Object.entries(tracked)) {
+            if (mark === marker) {
+                const wId = parseInt(wIdStr, 10);
+                if (Number.isFinite(wId)) out.push(wId);
+            }
+        }
+        return out;
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[area-search] _getTrackedWindowIds failed:', msg);
+        return [];
+    }
+}
+
 // SW-EVICTION-SAFE: Sentinel exists only during a runTurboV3() call. At
 // eviction the call dies, and the next wake re-creates it via runTurboV3()
 // (either user-triggered or our re-attach above). stopTurbo's await on
@@ -869,6 +1003,10 @@ async function createTabsWithRecovery(batch) {
             // BGW-H3 FIX: Register tab for race-safe cleanup
             TURBO_STATE.openTabs.add(tab.id);
             _schedulePersist();  // B3-1: Set mutation doesn't trigger Proxy set; persist explicitly
+            // B3-3: Tag this window in chrome.storage.session so stopTurbo
+            // fallback can identify it as ours and never close user's own
+            // Maps tabs. Fire-and-forget; failure is non-blocking.
+            _trackWindow(createdWindow.id).catch(() => { /* logged inside */ });
             // HUMANIZATION: Occasional longer pause (15% chance)
             await HumanBehavior.occasionalPause(0.15, 2000);
 
@@ -931,12 +1069,18 @@ async function cleanupTabs(tabs, timeoutMs = SECURITY_LIMITS.BATCH_CLEANUP_TIMEO
     const startTime = Date.now();
 
     // MULTI-WINDOW FIX: Close windows if we have windowId, otherwise fallback to tabs
+    // B3-3: After successful close, untrack from session-storage ledger so the
+    //       stopTurbo emergency fallback doesn't try to re-close it.
     const cleanupPromises = tabs.map(({ tab, windowId }) => {
         if (windowId) {
             // Close the entire popup window
-            return chrome.windows.remove(windowId).catch(err => {
-                console.warn(`[SECURITY] Failed to close window ${windowId}:`, err.message);
-            });
+            return chrome.windows.remove(windowId)
+                .then(() => _untrackWindow(windowId))
+                .catch((/** @type {any} */ err) => {
+                    console.warn(`[SECURITY] Failed to close window ${windowId}:`, err?.message || err);
+                    // Best-effort untrack even on close failure (window may already be gone)
+                    return _untrackWindow(windowId).catch(() => {});
+                });
         } else {
             // Fallback: close tab if no window (backwards compatibility)
             return chrome.tabs.remove(tab.id).catch(err => {
@@ -2922,30 +3066,38 @@ async function stopTurbo() {
             _schedulePersist();  // B3-1: Set mutation doesn't trigger Proxy set; persist explicitly
         }
 
-        // STEP 2: Emergency fallback - close any orphaned Maps tabs not tracked
+        // STEP 2: Marker-based emergency fallback (B3-3 P0 fix)
+        // ─────────────────────────────────────────────────────────────────────
+        // Pre-fix: this fallback queried `chrome.tabs.query({})` and closed
+        // ALL Google-Maps tabs except the active one. Destructive UX: the
+        // user's own Maps tabs (research, multi-tab nav) were silently killed
+        // when `TURBO_STATE.openTabs` was empty (e.g. after SW eviction).
+        //
+        // Fix: read the session-storage ledger of windows WE created and tagged
+        // with our session marker. Close ONLY those. If the ledger is empty,
+        // do nothing (safer than overreaching).
         try {
-            const allTabs = await chrome.tabs.query({});
-            const gmapsTabs = allTabs.filter(tab =>
-                tab.url && (
-                    tab.url.includes('google.com/maps') ||
-                    tab.url.includes('maps.google.com')
-                ) &&
-                !tab.active  // Don't close if user is actively viewing it
-            );
-
-            if (gmapsTabs.length > 0) {
-                console.log(`[BGW-H3] 🧹 FALLBACK: Closing ${gmapsTabs.length} orphaned Google Maps tabs`);
-                for (const tab of gmapsTabs) {
+            const trackedIds = await _getTrackedWindowIds();
+            if (trackedIds.length > 0) {
+                console.log(`[BGW-H3] 🧹 FALLBACK: Closing ${trackedIds.length} marker-tracked windows (NOT user tabs)`);
+                for (const wId of trackedIds) {
                     try {
-                        await chrome.tabs.remove(tab.id);
+                        await chrome.windows.remove(wId);
                     } catch (e) {
-                        console.warn(`[CLEANUP] Failed to close tab ${tab.id}:`, e?.message || e);
+                        // Window may already be closed; logging only
+                        const msg = e instanceof Error ? e.message : String(e);
+                        console.warn(`[CLEANUP] Failed to close window ${wId}:`, msg);
                     }
                 }
+                // Wipe the ledger — all our tracked windows are now closed (or gone)
+                try { await chrome.storage.session.remove(_TRACKED_WINDOWS_KEY); } catch (_) { /* ignore */ }
                 console.log(`[BGW-H3] ✓ Emergency cleanup complete`);
+            } else {
+                console.log(`[BGW-H3] No tracked windows in ledger — fallback no-op (user tabs preserved)`);
             }
         } catch (err) {
-            console.error('[BGW-H3] Failed to enumerate tabs for cleanup:', err?.message || err);
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error('[BGW-H3] Marker-based cleanup failed:', msg);
         }
     });
 
