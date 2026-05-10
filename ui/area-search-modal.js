@@ -121,6 +121,12 @@ const areaSearchModalHTML = `
             
             <!-- Progress View -->
             <div id="areaSearchProgress" style="display: none;">
+                <!-- B12-1/B12-2 FIX: warning banner (CAPTCHA cooldown, high-fail-rate, etc.) -->
+                <div id="areaSearchWarningBanner" class="warning-banner" style="display: none;" role="alert" aria-live="polite">
+                    <span id="areaSearchWarningIcon" class="warning-banner-icon">⚠️</span>
+                    <span id="areaSearchWarningText" class="warning-banner-text">—</span>
+                </div>
+
                 <div style="text-align: center; margin-bottom: 16px;">
                     <div style="font-size: 48px; font-weight: 700;" id="progressPercent">0%</div>
                     <div id="turboIndicator" style="display: inline-flex; align-items: center; gap: 6px; background: rgba(16,185,129,0.2); padding: 4px 12px; border-radius: 20px; font-size: 12px; color: #10b981;">
@@ -300,6 +306,28 @@ input:checked + .slider:before { transform: translateX(24px); }
     color: rgba(255,255,255,0.4);
     margin-top: 4px;
 }
+
+/* B12-1/B12-2 warning banner */
+.warning-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #fde68a;
+}
+.warning-banner.captcha {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #fecaca;
+}
+.warning-banner-icon { flex-shrink: 0; font-size: 16px; }
+.warning-banner-text { flex: 1; }
 </style>
 `;
 
@@ -364,14 +392,86 @@ function initAreaSearchModal() {
     keywordsInput?.addEventListener('input', updateEstimate);
     spacingSelect?.addEventListener('change', updateEstimate);
 
-    // Listen for progress
+    // Listen for progress + warnings
+    // B12-1/B12-2 FIX: case-style dispatch with warning banner handling.
     chrome.runtime.onMessage.addListener((message) => {
-        if (message.action === 'area_search_progress') {
-            updateProgressUI(message.payload);
-        } else if (message.action === 'area_search_complete') {
-            handleComplete(message.payload);
+        switch (message.action) {
+            case 'area_search_progress':
+                updateProgressUI(message.payload);
+                break;
+            case 'area_search_complete':
+                handleComplete(message.payload);
+                break;
+            case 'area_search_warning':
+                showAreaSearchWarning(message.payload, 'warning');
+                break;
+            case 'area_search_captcha_detected':
+                showAreaSearchWarning(message.payload, 'captcha');
+                break;
         }
     });
+}
+
+// ─── B12-1/B12-2 FIX: warning banner ──────────────────────────────────────
+// Pre-fix: SW emitted `area_search_warning` and `area_search_captcha_detected`
+// runtime messages but no UI listener was wired. Audit comment at
+// background/area-search.js:601-604 explicitly flagged "no UI listener wired
+// for area_search_warning (verified)". Fix: dispatch to in-modal banner
+// AND mirror to sidepanel (sidepanel.js handles persistent activity feed,
+// guaranteeing the signal survives modal close).
+//
+// Display rules:
+//   • min 8s display time even if cooldown is shorter (multiple SW retries
+//     within one cooldown shouldn't blink the banner)
+//   • clear previous timer if a new warning arrives — avoids race where
+//     stale timer hides a fresh warning
+//   • payload shapes:
+//     warning:  {message, cooldownMs}  OR  {type:'high_wake_fail_rate', rate, failed, total}
+//     captcha:  {cooldownMs, resumeAt}
+
+let _areaSearchWarningTimer = null;
+const AREA_SEARCH_WARNING_MIN_MS = 8000;
+
+function showAreaSearchWarning(payload, kind) {
+    const banner = document.getElementById('areaSearchWarningBanner');
+    const textEl = document.getElementById('areaSearchWarningText');
+    const iconEl = document.getElementById('areaSearchWarningIcon');
+    if (!banner || !textEl || !iconEl) return; // modal not yet rendered
+
+    const isCaptcha = kind === 'captcha';
+    banner.classList.toggle('captcha', isCaptcha);
+    iconEl.textContent = isCaptcha ? '🛑' : '⚠️';
+
+    // Compose human-readable message based on payload shape
+    let msg;
+    if (isCaptcha) {
+        const cd = (payload && typeof payload.cooldownMs === 'number') ? payload.cooldownMs : 0;
+        msg = `CAPTCHA detected — extension will retry after cooldown (${Math.round(cd / 1000)}s)`;
+    } else if (payload && payload.type === 'high_wake_fail_rate') {
+        const pct = Math.round((payload.rate || 0) * 100);
+        msg = `High tab wake-fail rate (${pct}% — ${payload.failed}/${payload.total}). Some records will fall back to legacy DOM extraction.`;
+    } else if (payload && typeof payload.message === 'string') {
+        const cd = (typeof payload.cooldownMs === 'number') ? Math.round(payload.cooldownMs / 1000) : null;
+        msg = cd !== null ? `${payload.message} (cooldown: ${cd}s)` : payload.message;
+    } else {
+        msg = 'Area search warning (no details).';
+    }
+    textEl.textContent = msg;
+    banner.style.display = 'flex';
+
+    // Auto-hide after max(cooldownMs, MIN_MS) + 2s grace
+    const cdMs = (payload && typeof payload.cooldownMs === 'number') ? payload.cooldownMs : 0;
+    const displayMs = Math.max(cdMs, AREA_SEARCH_WARNING_MIN_MS) + 2000;
+    if (_areaSearchWarningTimer !== null) clearTimeout(_areaSearchWarningTimer);
+    _areaSearchWarningTimer = setTimeout(() => {
+        banner.style.display = 'none';
+        _areaSearchWarningTimer = null;
+    }, displayMs);
+}
+
+// Exported for testability (window scope is the project's existing pattern)
+if (typeof window !== 'undefined') {
+    /** @type {any} */ (window).showAreaSearchWarning = showAreaSearchWarning;
 }
 
 function openAreaSearchModal() {
