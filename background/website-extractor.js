@@ -331,13 +331,16 @@ function extractWebsiteFromPage() {
     }
 
     // Helper: Check if string looks like a domain
+    // B5-6 fix: TLD upper bound raised 6 → 24 to cover ICANN modern TLDs
+    // (.museum, .versicherung, .construction, …). 24 chars covers all
+    // currently-registered TLDs as of 2026.
     function looksLikeDomain(str) {
         if (!str || str.length < 4 || !str.includes('.')) return false;
         str = str.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
         const parts = str.split('.');
         if (parts.length < 2) return false;
         const tld = parts[parts.length - 1];
-        return tld.length >= 2 && tld.length <= 6 && /^[a-z]+$/.test(tld);
+        return tld.length >= 2 && tld.length <= 24 && /^[a-z]+$/.test(tld);
     }
 
     // Strategy 1: Look for website button/link with data-item-id="authority"
