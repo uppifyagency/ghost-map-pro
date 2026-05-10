@@ -22,7 +22,11 @@ import {
     updateBusiness,
     getStats,
     clearAllBusinesses,
-    deleteBusiness  // BROKEN CODE FIX: Added for storage-modal delete functionality
+    deleteBusiness,  // BROKEN CODE FIX: Added for storage-modal delete functionality
+    // B10-3 FIX (2026-05-10): server-side filter helpers for storage-modal
+    // cleanup. Avoids fetching full business records over IPC.
+    getOldEmailedBusinessIds,
+    getOldBusinessIds
 } from '../lib/db.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
@@ -934,6 +938,40 @@ async function handleMessage(message, sender) {
                         businesses: [] // Fallback to empty array
                     };
                 }
+
+            // B10-3 FIX (2026-05-10): server-side filter for "old businesses
+            // with email" cleanup. Pre-fix storage-modal fetched ALL
+            // businesses (potentially 8MB+ IPC payload, risk of silent
+            // truncation at ~10MB Chrome internal limit) then filtered
+            // client-side. Now SW does cursor-based filter and returns
+            // only URL identifiers. UI dispatches delete_business_batch.
+            case 'get_old_emailed_business_ids': {
+                const daysAgo = (typeof payload?.daysAgo === 'number' && payload.daysAgo > 0)
+                    ? payload.daysAgo
+                    : 7;
+                const cutoffMs = Date.now() - (daysAgo * 24 * 60 * 60 * 1000);
+                try {
+                    const ids = await getOldEmailedBusinessIds(cutoffMs);
+                    return { status: 'success', urls: ids, count: ids.length };
+                } catch (error) {
+                    logger.error('[Background] get_old_emailed_business_ids failed:', error);
+                    return { status: 'error', error: error.message, urls: [] };
+                }
+            }
+
+            case 'get_old_business_ids': {
+                const daysAgo = (typeof payload?.daysAgo === 'number' && payload.daysAgo > 0)
+                    ? payload.daysAgo
+                    : 30;
+                const cutoffMs = Date.now() - (daysAgo * 24 * 60 * 60 * 1000);
+                try {
+                    const ids = await getOldBusinessIds(cutoffMs);
+                    return { status: 'success', urls: ids, count: ids.length };
+                } catch (error) {
+                    logger.error('[Background] get_old_business_ids failed:', error);
+                    return { status: 'error', error: error.message, urls: [] };
+                }
+            }
 
             case 'log_message':
                 // Ignore logs broadcasted by utils.js (they are for the UI)

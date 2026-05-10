@@ -232,22 +232,28 @@ async function clearOldEmailedBusinesses() {
     if (!confirmed) return;
 
     try {
-        const response = await chrome.runtime.sendMessage({ action: 'get_all_businesses' });
-        const businesses = response?.businesses || [];
-
-        const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
-        const toDelete = businesses.filter(b => {
-            const timestamp = b.scrapedAt || b.timestamp || 0;
-            return timestamp < sevenDaysAgo && b.email;
+        // B10-3 FIX (2026-05-10): server-side filter via cursor scan in SW.
+        // Pre-fix this fetched ALL businesses (potentially 8MB+ IPC payload
+        // on 10K+ DBs, risk of silent truncation at ~10MB Chrome limit) and
+        // filtered client-side. Now SW returns only the URL identifiers —
+        // bounded payload + bounded memory in the UI process.
+        const response = await chrome.runtime.sendMessage({
+            action: 'get_old_emailed_business_ids',
+            payload: { daysAgo: 7 }
         });
 
-        if (toDelete.length === 0) {
-            alert('No old businesses with emails found to clear (filter: >7 days old AND has email).');
+        if (response?.status !== 'success') {
+            alert('Failed to fetch candidates: ' + (response?.error || 'unknown error'));
+            return;
+        }
+
+        const urls = response.urls || [];
+        if (urls.length === 0) {
+            alert('No old exported businesses found to clear.');
             return;
         }
 
         // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        const urls = toDelete.map(b => b.googleMapsUrl).filter(Boolean);
         const result = await chrome.runtime.sendMessage({
             action: 'delete_business_batch',
             urls: urls
@@ -277,23 +283,25 @@ async function clearOldBusinesses() {
     if (!confirmed) return;
 
     try {
-        // Get all businesses
-        const response = await chrome.runtime.sendMessage({ action: 'get_all_businesses' });
-        const businesses = response?.businesses || [];
-
-        const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
-        const toDelete = businesses.filter(b => {
-            const timestamp = b.timestamp || b.createdAt || 0;
-            return timestamp < thirtyDaysAgo;
+        // B10-3 FIX (2026-05-10): server-side filter via cursor scan in SW.
+        // Same rationale as clearExportedBusinesses — bounded IPC payload.
+        const response = await chrome.runtime.sendMessage({
+            action: 'get_old_business_ids',
+            payload: { daysAgo: 30 }
         });
 
-        if (toDelete.length === 0) {
+        if (response?.status !== 'success') {
+            alert('Failed to fetch candidates: ' + (response?.error || 'unknown error'));
+            return;
+        }
+
+        const urls = response.urls || [];
+        if (urls.length === 0) {
             alert('No businesses older than 30 days found.');
             return;
         }
 
         // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        const urls = toDelete.map(b => b.googleMapsUrl).filter(Boolean);
         const result = await chrome.runtime.sendMessage({
             action: 'delete_business_batch',
             urls: urls
