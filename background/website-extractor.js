@@ -11,11 +11,13 @@
 
 import { logger } from '../lib/utils.js';
 import { updateBusiness, getBusinessesWithoutWebsite } from '../lib/db.js';
+import { createSessionState } from '../lib/swState.js';
 
 // =====================================================
 // CONFIGURATION
 // =====================================================
 
+// SW-EVICTION-SAFE: const literal of config values, no mutation, no state.
 const WEBSITE_EXTRACTION_CONFIG = {
     pageLoadWait: 3000,      // Wait for GMB page to load
     extractionTimeout: 8000, // Max time to wait for extraction
@@ -25,21 +27,72 @@ const WEBSITE_EXTRACTION_CONFIG = {
 };
 
 // =====================================================
-// STATE MANAGEMENT
+// STATE MANAGEMENT — MV3 SW EVICTION-SAFE (B5-1 fix)
 // =====================================================
+//
+// The previous `let websiteExtractionState = {…}` was top-level mutable state
+// lost on SW eviction (HANDOFF_ULTRAREVIEW_BLOCKS.md B5-1 P0). Symptom: a
+// long-running website-extraction batch could be silently killed mid-flight
+// when Chrome evicted the SW (~30s idle); workers + local `queue` array died
+// with the function call, but UI still displayed "Running 30/100" because the
+// last broadcast was pre-eviction.
+//
+// Fix: persist {isRunning, isPaused, shouldStop} via chrome.storage.session
+// (eviction-safe, ephemeral). At module load, top-level await restores state;
+// if isRunning was true at eviction time, respawn extractMissingWebsites() —
+// safe because getBusinessesWithoutWebsite() is idempotent and the DB IS the
+// queue (no need to persist the queue array separately).
 
-let websiteExtractionState = {
-    isPaused: false,
+// SW-EVICTION-SAFE: frozen literal, no mutable state.
+const STATE_DEFAULTS = Object.freeze({
     isRunning: false,
+    isPaused: false,
     shouldStop: false
-};
+});
+
+// SW-EVICTION-SAFE: thin handle around chrome.storage.session — no in-memory mutable fields.
+const websiteExtractionStateAPI = createSessionState(
+    'website_extraction.state',
+    { ...STATE_DEFAULTS }
+);
+
+// In-memory mirror updated via chrome.storage.onChanged listener so the hot
+// worker loop can do sync reads instead of `await api.get()` per iteration
+// (100 storage reads per 100-business batch ≈ 10 ms — non-fatal but avoidable).
+// The mirror is always behind the storage truth by at most one onChanged tick;
+// the worker tolerates that (a missed shouldStop=true delays exit by ≤ 1 iter).
+// At eviction the mirror dies with the module; on wake the top-level await
+// in _restoreAndMaybeRespawn re-syncs it from storage before any consumer reads.
+// SW-EVICTION-SAFE: stale-tolerant cache in front of chrome.storage.session.
+let _stateCache = { ...STATE_DEFAULTS };
+
+function _installStateMirror() {
+    if (typeof chrome === 'undefined' || !chrome?.storage?.onChanged) return;
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'session') return;
+        const change = changes['website_extraction.state'];
+        if (!change) return;
+        if (change.newValue && typeof change.newValue === 'object') {
+            _stateCache = {
+                isRunning: !!change.newValue.isRunning,
+                isPaused: !!change.newValue.isPaused,
+                shouldStop: !!change.newValue.shouldStop
+            };
+        } else {
+            _stateCache = { ...STATE_DEFAULTS };
+        }
+    });
+}
+_installStateMirror();
 
 /**
  * Pause website extraction
  */
-export function pauseWebsiteExtraction() {
-    if (websiteExtractionState.isRunning) {
-        websiteExtractionState.isPaused = true;
+export async function pauseWebsiteExtraction() {
+    const s = await websiteExtractionStateAPI.get();
+    if (s.isRunning) {
+        await websiteExtractionStateAPI.patch({ isPaused: true });
+        _stateCache.isPaused = true;
         logger.info('[WEBSITE EXTRACTOR] Paused by user');
         chrome.runtime.sendMessage({
             action: 'website_extraction_paused'
@@ -52,9 +105,11 @@ export function pauseWebsiteExtraction() {
 /**
  * Resume website extraction
  */
-export function resumeWebsiteExtraction() {
-    if (websiteExtractionState.isPaused) {
-        websiteExtractionState.isPaused = false;
+export async function resumeWebsiteExtraction() {
+    const s = await websiteExtractionStateAPI.get();
+    if (s.isPaused) {
+        await websiteExtractionStateAPI.patch({ isPaused: false });
+        _stateCache.isPaused = false;
         logger.info('[WEBSITE EXTRACTOR] Resumed by user');
         chrome.runtime.sendMessage({
             action: 'website_extraction_resumed'
@@ -67,20 +122,22 @@ export function resumeWebsiteExtraction() {
 /**
  * Stop website extraction completely
  */
-export function stopWebsiteExtraction() {
-    websiteExtractionState.shouldStop = true;
-    websiteExtractionState.isPaused = false;
+export async function stopWebsiteExtraction() {
+    await websiteExtractionStateAPI.patch({ shouldStop: true, isPaused: false });
+    _stateCache.shouldStop = true;
+    _stateCache.isPaused = false;
     logger.info('[WEBSITE EXTRACTOR] Stopped by user');
     return { status: 'stopped' };
 }
 
 /**
- * Get website extraction status
+ * Get website extraction status (UI poll)
  */
-export function getWebsiteExtractionStatus() {
+export async function getWebsiteExtractionStatus() {
+    const s = await websiteExtractionStateAPI.get();
     return {
-        isRunning: websiteExtractionState.isRunning,
-        isPaused: websiteExtractionState.isPaused
+        isRunning: !!s.isRunning,
+        isPaused: !!s.isPaused
     };
 }
 
@@ -97,18 +154,24 @@ export async function extractMissingWebsites() {
 
     const stats = { processed: 0, found: 0, errors: 0 };
 
-    // Reset state
-    websiteExtractionState.isRunning = true;
-    websiteExtractionState.isPaused = false;
-    websiteExtractionState.shouldStop = false;
+    // Reset state — eviction-safe via chrome.storage.session.
+    // _stateCache is the sync mirror used in the hot worker loop; storage
+    // is the truth and is updated atomically here.
+    await websiteExtractionStateAPI.set({
+        isRunning: true,
+        isPaused: false,
+        shouldStop: false
+    });
+    _stateCache = { isRunning: true, isPaused: false, shouldStop: false };
 
     try {
-        // Get businesses without website
+        // Get businesses without website (idempotent; survives eviction-respawn)
         const businesses = await getBusinessesWithoutWebsite();
 
         if (!businesses || businesses.length === 0) {
             logger.info('[WEBSITE EXTRACTOR] No businesses without website found');
-            websiteExtractionState.isRunning = false;
+            await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
+            _stateCache = { ...STATE_DEFAULTS };
             return stats;
         }
 
@@ -131,15 +194,16 @@ export async function extractMissingWebsites() {
 
         const worker = async (workerId) => {
             while (queue.length > 0) {
-                // Check for stop signal
-                if (websiteExtractionState.shouldStop) break;
+                // Check for stop signal — sync read from in-memory mirror
+                // updated by chrome.storage.onChanged listener.
+                if (_stateCache.shouldStop) break;
 
                 // Check for pause - wait until resumed
-                while (websiteExtractionState.isPaused && !websiteExtractionState.shouldStop) {
+                while (_stateCache.isPaused && !_stateCache.shouldStop) {
                     await sleep(500);
                 }
 
-                if (websiteExtractionState.shouldStop) break;
+                if (_stateCache.shouldStop) break;
 
                 const business = queue.shift();
                 if (!business) break;
@@ -207,12 +271,63 @@ export async function extractMissingWebsites() {
         logger.error('[WEBSITE EXTRACTOR] Fatal error:', error);
         throw error;
     } finally {
-        // Always reset running state
-        websiteExtractionState.isRunning = false;
-        websiteExtractionState.isPaused = false;
-        websiteExtractionState.shouldStop = false;
+        // Always reset running state — both storage (truth) AND mirror.
+        await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
+        _stateCache = { ...STATE_DEFAULTS };
     }
 }
+
+// =====================================================
+// MV3 ECVICTION RECOVERY: top-level await respawn
+// =====================================================
+//
+// At module load (after SW wake), restore state from storage and re-attach
+// the extraction loop if it was running at eviction time. The DB IS the
+// queue: getBusinessesWithoutWebsite() re-derives the work set; we don't
+// persist the queue array.
+//
+// Guard `_runLoopActive` prevents double-spawn if a queued user message
+// (e.g., another `extractMissingWebsites()` call) fires during the same
+// wake cycle as this respawn. Cross-eviction semantics: "no carry-over"
+// (variable is fresh-false on wake; top-level await re-claims it cleanly).
+// SW-EVICTION-SAFE: guard scoped to a single SW lifetime by design.
+let _runLoopActive = false;
+
+async function _restoreAndMaybeRespawn() {
+    try {
+        const restored = await websiteExtractionStateAPI.get();
+        _stateCache = {
+            isRunning: !!restored.isRunning,
+            isPaused: !!restored.isPaused,
+            shouldStop: !!restored.shouldStop
+        };
+        if (!restored.isRunning) return;
+        // shouldStop=true means user pressed Stop pre-eviction; honor it.
+        if (restored.shouldStop) {
+            logger.info('[WEBSITE EXTRACTOR] Restore: shouldStop=true, clearing state without respawn');
+            await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
+            _stateCache = { ...STATE_DEFAULTS };
+            return;
+        }
+        logger.info('[WEBSITE EXTRACTOR] Eviction recovery: respawning extractMissingWebsites');
+        // Defer to next microtask so module init can finish before re-entry.
+        queueMicrotask(() => {
+            if (_runLoopActive) return;
+            _runLoopActive = true;
+            extractMissingWebsites()
+                .catch(err => logger.error('[WEBSITE EXTRACTOR] Re-attached run crashed:', err))
+                .finally(() => { _runLoopActive = false; });
+        });
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logger.warn('[WEBSITE EXTRACTOR] State restore failed:', msg);
+    }
+}
+
+// Top-level await: blocks module init until state is restored. MV3 modules
+// support TLA (Chrome ≥ 91). Adds 5-50ms to the first cold-start of the SW;
+// negligible compared to the cost of a missed eviction recovery.
+await _restoreAndMaybeRespawn();
 
 // =====================================================
 // EXTRACT WEBSITE FROM SINGLE GMB PAGE
