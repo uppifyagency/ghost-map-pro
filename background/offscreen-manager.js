@@ -169,31 +169,7 @@ export async function ensureOffscreenReady() {
     throw new Error('Offscreen document not responsive after creation');
 }
 
-/**
- * Close offscreen document gracefully (cleanup function)
- * Checks if document exists before attempting to close it
- * @returns {Promise<void>} Always resolves, errors are logged but not thrown
- * @example
- * await closeOffscreenDocument();
- * // Offscreen document is now closed and resources freed
- */
-export async function closeOffscreenDocument() {
-    try {
-        const existingContext = await chrome.runtime.getContexts({
-            contextTypes: ['OFFSCREEN_DOCUMENT']
-        });
-
-        if (existingContext.length > 0) {
-            await chrome.offscreen.closeDocument();
-            logger.info('Offscreen document closed');
-        }
-    } catch (error) {
-        logger.warn('Failed to close offscreen document:', error);
-    }
-}
-
 export default {
     setupOffscreenDocument,
-    ensureOffscreenReady,
-    closeOffscreenDocument
+    ensureOffscreenReady
 };
