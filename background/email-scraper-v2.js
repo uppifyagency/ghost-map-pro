@@ -131,6 +131,7 @@ const MAX_DISCOVERED_LINKS = CONFIG.limits.MAX_DISCOVERED_LINKS;
 // =============================================================================
 
 import { createSessionState } from '../lib/swState.js';
+import { Mutex } from '../lib/mutex.js';
 
 const CIRCUIT_OPEN_THRESHOLD = 5;      // 5 consecutive failures opens circuit
 const CIRCUIT_HALF_OPEN_ATTEMPTS = 2;  // Allow 2 test attempts in half-open state
@@ -139,6 +140,21 @@ const CIRCUIT_BREAKER_MAX_AGE_MS = 3600000; // 1 hour max age for entries
 // SW-EVICTION-SAFE: backed by chrome.storage.session. Schema v1.
 // Shape: { [domain: string]: { failures, openedAt, halfOpen, halfOpenAttempts, lastError, updatedAt } }
 const _circuitBreakerState = createSessionState('email_circuit_breaker.v1', {});
+
+// BG-2 FIX (2026-05-10): serialize get-modify-set on _circuitBreakerState.
+// Pre-fix recordCircuitFailure / recordCircuitSuccess each performed an
+// `await get()` → mutate → `await set()` without locking. With AutoScaler
+// maxConcurrency 5+, multiple workers hitting the same protected domain
+// simultaneously each read state.failures=0, increment to 1 locally, then
+// write back — last-writer-wins collapsed N concurrent failures into 1.
+// Result: CIRCUIT_OPEN_THRESHOLD (5) was never reached even when ALL 5
+// workers blew up on Cloudflare/CAPTCHA, and the breaker never opened.
+//
+// This single module-scope mutex serializes all circuit-breaker mutations.
+// Trade-off: 5 workers on different domains are also serialized — but
+// recordCircuit{Success,Failure} runs only on completion / error paths,
+// not the hot scrape loop, so throughput impact is negligible.
+const _circuitMutex = new Mutex();
 
 // P2 OPTIMIZATION: Adaptive cooldowns by error type
 const ADAPTIVE_COOLDOWNS = {
@@ -265,25 +281,28 @@ export async function isCircuitOpen(domain) {
  * @param {string} domain - Domain that succeeded
  */
 async function recordCircuitSuccess(domain) {
-    const all = await _circuitBreakerState.get();
-    const state = all[domain];
-    if (!state) return;  // No state to update
+    // BG-2 FIX: serialize entire read-modify-write under _circuitMutex.
+    return _circuitMutex.runExclusive(async () => {
+        const all = await _circuitBreakerState.get();
+        const state = all[domain];
+        if (!state) return;  // No state to update
 
-    // Success in half-open state closes the circuit
-    if (state.halfOpen) {
-        logger.info(`[CIRCUIT] ✅ Domain ${domain} recovered - circuit closed`);
-        delete all[domain];
-    } else {
-        // Reduce failure count on success
-        state.failures = Math.max(0, (state.failures || 0) - 1);
-        state.updatedAt = Date.now();
-        if (state.failures === 0) {
+        // Success in half-open state closes the circuit
+        if (state.halfOpen) {
+            logger.info(`[CIRCUIT] ✅ Domain ${domain} recovered - circuit closed`);
             delete all[domain];
         } else {
-            all[domain] = state;
+            // Reduce failure count on success
+            state.failures = Math.max(0, (state.failures || 0) - 1);
+            state.updatedAt = Date.now();
+            if (state.failures === 0) {
+                delete all[domain];
+            } else {
+                all[domain] = state;
+            }
         }
-    }
-    await _circuitBreakerState.set(all);
+        await _circuitBreakerState.set(all);
+    });
 }
 
 /**
@@ -297,46 +316,49 @@ async function recordCircuitSuccess(domain) {
  * @param {string} [errorType] - Type of error for adaptive cooldown
  */
 async function recordCircuitFailure(domain, errorType = 'DEFAULT') {
-    let all = await _circuitBreakerState.get();
+    // BG-2 FIX: serialize entire read-modify-write under _circuitMutex.
+    return _circuitMutex.runExclusive(async () => {
+        let all = await _circuitBreakerState.get();
 
-    // Evict-on-write: opportunistically clean stale entries (B4-2 + B4-3)
-    const { cleaned, evicted } = _evictStaleCircuitEntries(all);
-    if (evicted > 0) {
-        all = cleaned;
-        logger.debug(`[CIRCUIT] 🧹 Evicted ${evicted} stale entries during write`);
-    }
+        // Evict-on-write: opportunistically clean stale entries (B4-2 + B4-3)
+        const { cleaned, evicted } = _evictStaleCircuitEntries(all);
+        if (evicted > 0) {
+            all = cleaned;
+            logger.debug(`[CIRCUIT] 🧹 Evicted ${evicted} stale entries during write`);
+        }
 
-    let state = all[domain];
-    if (!state) {
-        state = { failures: 0, openedAt: 0, halfOpen: false, halfOpenAttempts: 0, lastError: null, updatedAt: Date.now() };
-    }
+        let state = all[domain];
+        if (!state) {
+            state = { failures: 0, openedAt: 0, halfOpen: false, halfOpenAttempts: 0, lastError: null, updatedAt: Date.now() };
+        }
 
-    // Store error type for adaptive cooldown
-    state.lastError = errorType;
-    state.updatedAt = Date.now();
+        // Store error type for adaptive cooldown
+        state.lastError = errorType;
+        state.updatedAt = Date.now();
 
-    // If in half-open and failed, re-open the circuit
-    if (state.halfOpen) {
-        state.halfOpen = false;
-        state.failures = CIRCUIT_OPEN_THRESHOLD;
-        state.openedAt = Date.now();
-        logger.warn(`[CIRCUIT] 🔴 Domain ${domain} failed half-open test - circuit re-opened`);
+        // If in half-open and failed, re-open the circuit
+        if (state.halfOpen) {
+            state.halfOpen = false;
+            state.failures = CIRCUIT_OPEN_THRESHOLD;
+            state.openedAt = Date.now();
+            logger.warn(`[CIRCUIT] 🔴 Domain ${domain} failed half-open test - circuit re-opened`);
+            all[domain] = state;
+            await _circuitBreakerState.set(all);
+            return;
+        }
+
+        state.failures = (state.failures || 0) + 1;
+
+        if (state.failures === CIRCUIT_OPEN_THRESHOLD) {
+            state.openedAt = Date.now();
+            const cooldownMs = getCooldownForError(errorType);
+            logger.warn(`[CIRCUIT] ⛔ Domain ${domain} circuit OPENED (${CIRCUIT_OPEN_THRESHOLD} ${errorType} failures)`);
+            logger.warn(`[CIRCUIT] ⏳ Domain ${domain} blocked for ${(cooldownMs / 60000).toFixed(1)} minutes (adaptive: ${errorType})`);
+        }
+
         all[domain] = state;
         await _circuitBreakerState.set(all);
-        return;
-    }
-
-    state.failures = (state.failures || 0) + 1;
-
-    if (state.failures === CIRCUIT_OPEN_THRESHOLD) {
-        state.openedAt = Date.now();
-        const cooldownMs = getCooldownForError(errorType);
-        logger.warn(`[CIRCUIT] ⛔ Domain ${domain} circuit OPENED (${CIRCUIT_OPEN_THRESHOLD} ${errorType} failures)`);
-        logger.warn(`[CIRCUIT] ⏳ Domain ${domain} blocked for ${(cooldownMs / 60000).toFixed(1)} minutes (adaptive: ${errorType})`);
-    }
-
-    all[domain] = state;
-    await _circuitBreakerState.set(all);
+    });
 }
 
 // =============================================================================
