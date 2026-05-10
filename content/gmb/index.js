@@ -105,6 +105,89 @@ function reset() {
     return { status: 'no_observer' };
 }
 
+// ─── B2-7 FIX: localStorage queue for failed business sends ──────────────
+// Pre-fix: if all 3 sendMessage retries failed (200+400+800ms = 1.4s),
+// the business was lost silently. Most common cause: SW eviction during
+// scrape burst (race window between SW dying and SW being woken up).
+// Fix: persist failed sends to localStorage queue, drain on next success
+// + periodic interval + visibilitychange + module load.
+//
+// Cap: 100 entries (~100KB JSON, well below 5MB localStorage quota).
+// Single-flight via _flushing flag to avoid concurrent flush RMW races.
+const PENDING_BUSINESSES_KEY = 'gmp:pending_businesses';
+const PENDING_BUSINESSES_CAP = 100;
+let _flushingPendingBusinesses = false;
+
+function _readPendingBusinesses() {
+    try {
+        const raw = localStorage.getItem(PENDING_BUSINESSES_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+        // localStorage unavailable (private browsing) or corrupt JSON.
+        // Degrade silently — queue is best-effort.
+        return [];
+    }
+}
+
+function _writePendingBusinesses(arr) {
+    try {
+        // Cap to prevent quota exceeded. FIFO drop: keep last N entries
+        // (newer entries more likely to still be relevant).
+        const capped = arr.length > PENDING_BUSINESSES_CAP
+            ? arr.slice(arr.length - PENDING_BUSINESSES_CAP)
+            : arr;
+        localStorage.setItem(PENDING_BUSINESSES_KEY, JSON.stringify(capped));
+    } catch (err) {
+        // Quota exceeded or localStorage disabled — degrade silently.
+        // (We could clear the entire queue here, but that would cause more
+        // data loss than just letting subsequent writes fail.)
+    }
+}
+
+function _appendPendingBusiness(business) {
+    const pending = _readPendingBusinesses();
+    pending.push({ business, ts: Date.now() });
+    _writePendingBusinesses(pending);
+    if (pending.length >= PENDING_BUSINESSES_CAP) {
+        logger.warn(`[B2-7] Pending businesses queue at cap (${PENDING_BUSINESSES_CAP}); oldest entries will be dropped`);
+    }
+}
+
+async function flushPendingBusinesses() {
+    // Single-flight: avoid concurrent RMW races on localStorage.
+    if (_flushingPendingBusinesses) return;
+    _flushingPendingBusinesses = true;
+    try {
+        const pending = _readPendingBusinesses();
+        if (pending.length === 0) return;
+
+        logger.info(`[B2-7] Draining pending businesses queue: ${pending.length} entries`);
+        const remaining = [];
+        for (const item of pending) {
+            try {
+                await chrome.runtime.sendMessage({
+                    action: 'business_found',
+                    payload: item.business
+                });
+                // success — don't re-queue
+            } catch (err) {
+                // SW still dead — re-queue for next flush attempt.
+                remaining.push(item);
+            }
+        }
+        _writePendingBusinesses(remaining);
+        if (remaining.length === 0) {
+            logger.info('[B2-7] Pending queue drained successfully');
+        } else {
+            logger.warn(`[B2-7] Partial drain: ${remaining.length} entries still pending`);
+        }
+    } finally {
+        _flushingPendingBusinesses = false;
+    }
+}
+
 /**
  * Handle new business found
  */
@@ -120,6 +203,11 @@ function handleNewBusiness(business) {
                 payload: business
             });
             logger.debug('Business saved:', response);
+
+            // B2-7 FIX: opportunistic flush on success — if SW just came
+            // back online, drain whatever was queued during the outage.
+            // Fire-and-forget; flushPendingBusinesses is single-flight.
+            flushPendingBusinesses().catch(() => { /* logged inside */ });
         } catch (error) {
             // Check if extension context became invalid
             if (chrome.runtime.lastError || error.message?.includes('Extension context invalidated')) {
@@ -131,11 +219,32 @@ function handleNewBusiness(business) {
                 }
             }
             logger.error('Failed to save business after retries:', error);
+
+            // B2-7 FIX: persist to localStorage queue. Pre-fix this was
+            // silent data loss; now it's recoverable on next SW availability.
+            _appendPendingBusiness(business);
         }
     };
 
     sendWithRetry();
 }
+
+// ─── B2-7 FIX: kick flush on multiple triggers ───────────────────────────
+// (1) Module load — recover any queue from a previous tab session.
+// (2) Periodic 60s interval — drains opportunistically without waiting
+//     for the next handleNewBusiness call.
+// (3) visibilitychange to 'visible' — covers tab close/reopen scenarios
+//     where the user closed the tab mid-scrape.
+// All triggers go through the single-flight flushPendingBusinesses().
+flushPendingBusinesses().catch(() => { });
+const _pendingBusinessesFlushInterval = setInterval(() => {
+    flushPendingBusinesses().catch(() => { });
+}, 60000);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        flushPendingBusinesses().catch(() => { });
+    }
+});
 
 /**
  * Message listener
