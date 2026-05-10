@@ -69,6 +69,11 @@
         killSwitchAfterFails: 3,     // consecutive failures
     };
 
+    // B2-4 FIX (2026-05-10): channel for kill-switch state broadcast.
+    // Posted to ISOLATED world (observer.js) which forwards to SW/UI via
+    // chrome.runtime.sendMessage as `detail_fetcher_kill_switch`.
+    const KILL_SWITCH_CHANNEL = 'gmp:detail:kill-switch';
+
     /** Active in-flight count + queue (concurrency limiter). */
     const queue = [];
     let inflight = 0;
@@ -363,6 +368,19 @@
         if (consecutiveFails >= CONFIG.killSwitchAfterFails) {
             killSwitchTripped = true;
             try { console.warn('[GhostMap detail-fetcher] kill switch tripped after', consecutiveFails, 'consecutive failures'); } catch { /* ignore */ }
+
+            // B2-4 FIX (2026-05-10): broadcast kill-switch state to ISOLATED
+            // world (observer.js) which forwards to SW + sidepanel UI. Pre-fix
+            // the kill switch was a silent state — sidepanel showed
+            // "scraping in progress" while ALL subsequent enrichment failed.
+            try {
+                window.postMessage({
+                    type: KILL_SWITCH_CHANNEL,
+                    tripped: true,
+                    consecutiveFails,
+                    timestamp: Date.now()
+                }, location.origin);
+            } catch { /* ignore */ }
         }
         return lastResult || { ok: false, error: 'unknown' };
     }
@@ -482,6 +500,18 @@
         killSwitchTripped = false;
         consecutiveFails = 0;
         try { console.info('[GhostMap detail-fetcher] kill switch reset'); } catch { /* ignore */ }
+
+        // B2-4 FIX (2026-05-10): broadcast reset event so UI can clear the
+        // warning banner. Without this, banner stays stuck after a manual
+        // DevTools reset, creating "why is the warning still there" confusion.
+        try {
+            window.postMessage({
+                type: KILL_SWITCH_CHANNEL,
+                tripped: false,
+                consecutiveFails: 0,
+                timestamp: Date.now()
+            }, location.origin);
+        } catch { /* ignore */ }
     };
 
     if (DEBUG) {

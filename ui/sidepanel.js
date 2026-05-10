@@ -1762,6 +1762,27 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             handled = true;
             break;
         }
+
+        // ─── B2-4 FIX: detail-fetcher kill-switch UI signal ──────────────
+        // Pre-fix: kill-switch was silent; sidepanel showed "scraping in
+        // progress" while ALL subsequent enrichment failed. Now: visible
+        // toast + Activity Feed entry. Reset event clears with success
+        // toast so users know the cooldown ended.
+        case 'detail_fetcher_kill_switch': {
+            const tripped = !!message.payload?.tripped;
+            const fails = message.payload?.consecutiveFails ?? 0;
+            if (tripped) {
+                const msg = `Detail-fetcher kill switch tripped (${fails} consecutive failures). Maps may be rate-limiting — pausing detail enrichment.`;
+                showToast(`🛑 ${msg}`, 'error');
+                addActivity({ name: msg, status: 'error', detail: 'detail-fetcher' });
+            } else {
+                const msg = 'Detail-fetcher kill switch reset — enrichment resumed.';
+                showToast(`✓ ${msg}`, 'success');
+                addActivity({ name: msg, status: 'success', detail: 'detail-fetcher' });
+            }
+            handled = true;
+            break;
+        }
     }
 
     sendResponse({ received: true });
