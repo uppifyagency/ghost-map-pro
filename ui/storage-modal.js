@@ -303,7 +303,20 @@ async function clearOldEmailedBusinesses() {
             urls: urls
         });
 
-        alert(`Deleted ${result.deleted || 0} old businesses with emails.`);
+        // UI-2 FIX (2026-05-10): pre-fix accessed `result.deleted` without
+        // checking that `result` is defined. When the SW is mid-eviction or
+        // no listener responds, chrome.runtime.sendMessage resolves to
+        // undefined; reading `.deleted` on it threw TypeError, swallowed by
+        // the outer catch as "Failed to clear: Cannot read properties of
+        // undefined" — a confusing message while the SW may have already
+        // completed (or partially completed) the deletion. Explicit guard
+        // surfaces a clean SW-unreachable message instead.
+        if (!result) {
+            alert('Failed to clear: service worker unreachable. Please retry in a moment.');
+            return;
+        }
+
+        alert(`Deleted ${result.deleted ?? 0} old businesses with emails.`);
         await refreshStorageDetails();
 
     } catch (error) {
@@ -351,7 +364,14 @@ async function clearOldBusinesses() {
             urls: urls
         });
 
-        alert(`Deleted ${result.deleted || 0} old businesses`);
+        // UI-2 FIX (2026-05-10): same SW-unreachable guard as
+        // clearOldEmailedBusinesses above.
+        if (!result) {
+            alert('Failed to clear: service worker unreachable. Please retry in a moment.');
+            return;
+        }
+
+        alert(`Deleted ${result.deleted ?? 0} old businesses`);
         await refreshStorageDetails();
 
     } catch (error) {
