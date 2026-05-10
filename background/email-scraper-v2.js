@@ -91,10 +91,28 @@ const MAX_DISCOVERED_LINKS = CONFIG.limits.MAX_DISCOVERED_LINKS;
 // =============================================================================
 // FIX-003 + P2 OPTIMIZATION: ADAPTIVE CIRCUIT BREAKER
 // Different cooldown times based on error type for smarter recovery
+//
+// B4-2 P0 FIX (2026-05-10): the per-domain circuit-breaker state was held in
+// a module-scope `Map`, which is lost on MV3 service-worker eviction. After
+// every wake, every domain was a clean slate — re-scrape attacked already-
+// banned URLs, sprecando session pool + triggering CAPTCHA on fresh sessions.
+// Fix: persist via lib/swState.js (chrome.storage.session, eviction-safe).
+//
+// Side-effect: the periodic setInterval cleanup is removed — it operated on
+// the in-memory Map and didn't survive eviction anyway. Stale entries are
+// now evicted opportunistically inside `recordCircuitFailure` (evict-on-write),
+// which scales with usage and avoids orphan timers (B4-3 also addressed).
 // =============================================================================
-const circuitBreaker = new Map();
+
+import { createSessionState } from '../lib/swState.js';
+
 const CIRCUIT_OPEN_THRESHOLD = 5;      // 5 consecutive failures opens circuit
 const CIRCUIT_HALF_OPEN_ATTEMPTS = 2;  // Allow 2 test attempts in half-open state
+const CIRCUIT_BREAKER_MAX_AGE_MS = 3600000; // 1 hour max age for entries
+
+// SW-EVICTION-SAFE: backed by chrome.storage.session. Schema v1.
+// Shape: { [domain: string]: { failures, openedAt, halfOpen, halfOpenAttempts, lastError, updatedAt } }
+const _circuitBreakerState = createSessionState('email_circuit_breaker.v1', {});
 
 // P2 OPTIMIZATION: Adaptive cooldowns by error type
 const ADAPTIVE_COOLDOWNS = {
@@ -109,41 +127,31 @@ const ADAPTIVE_COOLDOWNS = {
     'DEFAULT': 180000      // 3 min - unknown error type
 };
 
-// =============================================================================
-// BGW-H1 FIX: CIRCUIT BREAKER MEMORY CLEANUP
-// Prevents memory growth by evicting stale entries
-// =============================================================================
-const CIRCUIT_BREAKER_MAX_AGE_MS = 3600000; // 1 hour max age for entries
-const CIRCUIT_BREAKER_CLEANUP_INTERVAL_MS = 300000; // Cleanup every 5 minutes
-
 /**
- * BGW-H1 FIX: Clean up stale circuit breaker entries
- * Evicts entries older than 1 hour to prevent memory accumulation
+ * Evict stale circuit breaker entries (>1h) inside the provided map.
+ * Pure helper — caller is responsible for persisting the result.
+ *
+ * @param {Record<string, any>} map
+ * @returns {{cleaned: Record<string, any>, evicted: number}}
+ * @private
  */
-function cleanupCircuitBreaker() {
+function _evictStaleCircuitEntries(map) {
     const now = Date.now();
-    let cleanedCount = 0;
-
-    for (const [domain, state] of circuitBreaker.entries()) {
-        // Calculate age from either openedAt or lastUpdated
-        const entryAge = state.openedAt ? (now - state.openedAt) : CIRCUIT_BREAKER_MAX_AGE_MS;
-
-        if (entryAge > CIRCUIT_BREAKER_MAX_AGE_MS) {
-            circuitBreaker.delete(domain);
-            cleanedCount++;
+    /** @type {Record<string, any>} */
+    const cleaned = {};
+    let evicted = 0;
+    for (const [domain, state] of Object.entries(map)) {
+        const s = /** @type {any} */ (state);
+        // Use openedAt or updatedAt; stale if older than MAX_AGE.
+        const ts = (s && (s.openedAt || s.updatedAt)) || 0;
+        if (ts && (now - ts) > CIRCUIT_BREAKER_MAX_AGE_MS) {
+            evicted++;
+            continue;
         }
+        cleaned[domain] = state;
     }
-
-    if (cleanedCount > 0) {
-        logger.info(`[CIRCUIT] 🧹 Cleaned ${cleanedCount} stale circuit breaker entries (>${CIRCUIT_BREAKER_MAX_AGE_MS / 60000}min old)`);
-    }
-
-    logger.debug(`[CIRCUIT] Map size after cleanup: ${circuitBreaker.size} entries`);
+    return { cleaned, evicted };
 }
-
-// Start periodic cleanup (every 5 minutes)
-setInterval(cleanupCircuitBreaker, CIRCUIT_BREAKER_CLEANUP_INTERVAL_MS);
-logger.info(`[CIRCUIT] 🧹 Circuit breaker cleanup scheduled (every ${CIRCUIT_BREAKER_CLEANUP_INTERVAL_MS / 60000}min)`);
 
 /**
  * P2: Get cooldown duration based on last error type
@@ -171,76 +179,115 @@ function getCooldownForError(errorType) {
 }
 
 /**
- * FIX-003 + P2: Check if circuit is open for a domain
- * Uses adaptive cooldown based on stored error type
+ * FIX-003 + P2 + B4-2: Check if circuit is open for a domain.
+ * Uses adaptive cooldown based on stored error type. State persisted via
+ * chrome.storage.session to survive SW eviction.
+ *
+ * NOTE: read-modify-write race window. Two concurrent calls may both read
+ * the half-open state and both increment halfOpenAttempts independently —
+ * the first to write wins, the other's attempt is lost (state-wise) but
+ * still proceeds. Acceptable: worst case is 1 extra attempt past the
+ * half-open budget.
+ *
  * @param {string} domain - Domain to check
- * @returns {boolean} True if circuit is open (should skip)
+ * @returns {Promise<boolean>} True if circuit is open (should skip)
  */
-export function isCircuitOpen(domain) {
-    const state = circuitBreaker.get(domain);
+export async function isCircuitOpen(domain) {
+    const all = await _circuitBreakerState.get();
+    const state = all[domain];
     if (!state) return false;
 
     const now = Date.now();
-    const elapsed = now - state.openedAt;
-
-    // P2: Use adaptive cooldown based on last error type
+    const elapsed = now - (state.openedAt || 0);
     const cooldownMs = getCooldownForError(state.lastError);
 
     // Cooldown expired - transition to half-open state
     if (elapsed >= cooldownMs) {
+        let mutated = false;
         if (!state.halfOpen) {
             state.halfOpen = true;
             state.halfOpenAttempts = 0;
+            state.updatedAt = now;
+            mutated = true;
             logger.info(`[CIRCUIT] 🔄 Domain ${domain} entering half-open state after ${(cooldownMs / 1000).toFixed(0)}s`);
         }
 
         // In half-open, allow limited attempts
         if (state.halfOpenAttempts < CIRCUIT_HALF_OPEN_ATTEMPTS) {
             state.halfOpenAttempts++;
+            state.updatedAt = now;
+            mutated = true;
+            if (mutated) {
+                all[domain] = state;
+                await _circuitBreakerState.set(all);
+            }
             return false; // Allow attempt
+        }
+        if (mutated) {
+            all[domain] = state;
+            await _circuitBreakerState.set(all);
         }
         return true; // Exceeded half-open attempts, still blocked
     }
 
-    return state.failures >= CIRCUIT_OPEN_THRESHOLD;
+    return (state.failures || 0) >= CIRCUIT_OPEN_THRESHOLD;
 }
 
 /**
- * FIX-003: Record success for circuit breaker
+ * FIX-003 + B4-2: Record success for circuit breaker.
+ * State persisted via chrome.storage.session.
  * @param {string} domain - Domain that succeeded
  */
-function recordCircuitSuccess(domain) {
-    const state = circuitBreaker.get(domain);
-    if (state) {
-        // Success in half-open state closes the circuit
-        if (state.halfOpen) {
-            logger.info(`[CIRCUIT] ✅ Domain ${domain} recovered - circuit closed`);
-            circuitBreaker.delete(domain);
+async function recordCircuitSuccess(domain) {
+    const all = await _circuitBreakerState.get();
+    const state = all[domain];
+    if (!state) return;  // No state to update
+
+    // Success in half-open state closes the circuit
+    if (state.halfOpen) {
+        logger.info(`[CIRCUIT] ✅ Domain ${domain} recovered - circuit closed`);
+        delete all[domain];
+    } else {
+        // Reduce failure count on success
+        state.failures = Math.max(0, (state.failures || 0) - 1);
+        state.updatedAt = Date.now();
+        if (state.failures === 0) {
+            delete all[domain];
         } else {
-            // Reduce failure count on success
-            state.failures = Math.max(0, state.failures - 1);
-            if (state.failures === 0) {
-                circuitBreaker.delete(domain);
-            }
+            all[domain] = state;
         }
     }
+    await _circuitBreakerState.set(all);
 }
 
 /**
- * FIX-003 + P2: Record failure for circuit breaker with error type
+ * FIX-003 + P2 + B4-2: Record failure for circuit breaker with error type.
+ * State persisted via chrome.storage.session.
+ *
+ * Inline cleanup: opportunistically evicts stale entries (>1h) to bound
+ * storage footprint without an orphan setInterval (B4-3 also addressed).
+ *
  * @param {string} domain - Domain that failed
  * @param {string} [errorType] - Type of error for adaptive cooldown
  */
-function recordCircuitFailure(domain, errorType = 'DEFAULT') {
-    let state = circuitBreaker.get(domain);
+async function recordCircuitFailure(domain, errorType = 'DEFAULT') {
+    let all = await _circuitBreakerState.get();
 
+    // Evict-on-write: opportunistically clean stale entries (B4-2 + B4-3)
+    const { cleaned, evicted } = _evictStaleCircuitEntries(all);
+    if (evicted > 0) {
+        all = cleaned;
+        logger.debug(`[CIRCUIT] 🧹 Evicted ${evicted} stale entries during write`);
+    }
+
+    let state = all[domain];
     if (!state) {
-        state = { failures: 0, openedAt: 0, halfOpen: false, halfOpenAttempts: 0, lastError: null };
-        circuitBreaker.set(domain, state);
+        state = { failures: 0, openedAt: 0, halfOpen: false, halfOpenAttempts: 0, lastError: null, updatedAt: Date.now() };
     }
 
     // Store error type for adaptive cooldown
     state.lastError = errorType;
+    state.updatedAt = Date.now();
 
     // If in half-open and failed, re-open the circuit
     if (state.halfOpen) {
@@ -248,10 +295,12 @@ function recordCircuitFailure(domain, errorType = 'DEFAULT') {
         state.failures = CIRCUIT_OPEN_THRESHOLD;
         state.openedAt = Date.now();
         logger.warn(`[CIRCUIT] 🔴 Domain ${domain} failed half-open test - circuit re-opened`);
+        all[domain] = state;
+        await _circuitBreakerState.set(all);
         return;
     }
 
-    state.failures++;
+    state.failures = (state.failures || 0) + 1;
 
     if (state.failures === CIRCUIT_OPEN_THRESHOLD) {
         state.openedAt = Date.now();
@@ -259,6 +308,9 @@ function recordCircuitFailure(domain, errorType = 'DEFAULT') {
         logger.warn(`[CIRCUIT] ⛔ Domain ${domain} circuit OPENED (${CIRCUIT_OPEN_THRESHOLD} ${errorType} failures)`);
         logger.warn(`[CIRCUIT] ⏳ Domain ${domain} blocked for ${(cooldownMs / 60000).toFixed(1)} minutes (adaptive: ${errorType})`);
     }
+
+    all[domain] = state;
+    await _circuitBreakerState.set(all);
 }
 
 // =============================================================================
@@ -1004,7 +1056,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             sessionPool.markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for hook-detected blocks
-            recordCircuitFailure(domain);
+            await recordCircuitFailure(domain);
 
             statistics.recordRequest({
                 duration,
@@ -1028,7 +1080,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             sessionPool.markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for Cloudflare blocks
-            recordCircuitFailure(domain);
+            await recordCircuitFailure(domain);
 
             statistics.recordRequest({
                 duration,
@@ -1100,7 +1152,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
 
         // P1-002 FIX: Record circuit breaker failures for blocking errors
         if (isBlockingError) {
-            recordCircuitFailure(domain);
+            await recordCircuitFailure(domain);
         }
 
         statistics.recordRequest({
@@ -1211,7 +1263,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     }
 
     // FIX-003: Check circuit breaker BEFORE any network operations
-    if (isCircuitOpen(domain)) {
+    if (await isCircuitOpen(domain)) {
         const duration = Date.now() - startTime;
         logger.warn(`[CIRCUIT] ⏭️ Skipping ${business.title} - domain ${domain} is circuit-open`);
         statistics.recordRequest({
@@ -1343,7 +1395,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     logger.info(`[NEXT] Ready for next business...\n`);
 
                     // Record success and return immediately
-                    recordCircuitSuccess(domain);
+                    await recordCircuitSuccess(domain);
                     statistics.recordBusinessProcessed(true);
                     return {
                         emails: emailList,
@@ -1372,7 +1424,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // If homepage already found emails AND stopOnFirstSuccess, we're done
         if (homepageEmailsFound && CONFIG.emailScraping.stopOnFirstSuccess) {
             logger.info(`[SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages`);
-            recordCircuitSuccess(domain);
+            await recordCircuitSuccess(domain);
             statistics.recordBusinessProcessed(true);
             return {
                 emails: Array.from(allEmails),
@@ -1784,16 +1836,16 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
     // FIX-003: Record circuit breaker result
     if (foundEmail) {
-        recordCircuitSuccess(domain);
+        await recordCircuitSuccess(domain);
         logger.info(`✓✓✓ [SAVE] Saved ${allEmails.size} email(s) to database`);
         logger.info(`[NEXT] Ready for next business...\n`);
     } else {
         // CRIT-002 FIX: Record circuit result even for empty sites
         if (lastError) {
-            recordCircuitFailure(domain);
+            await recordCircuitFailure(domain);
         } else {
             // Clean scrape with no emails = site is healthy, reset failure count
-            recordCircuitSuccess(domain);
+            await recordCircuitSuccess(domain);
             logger.debug(`[CIRCUIT] ✓ Domain ${domain} healthy (no errors, no emails)`);
         }
         logger.warn(`⚠ [SAVE] No emails found for: ${business.title}`);

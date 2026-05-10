@@ -218,7 +218,7 @@ export async function scrapeWithTab(business, options = {}) {
     try {
         const url = new URL(business.website.startsWith('http') ? business.website : 'https://' + business.website);
         const domain = url.hostname;
-        if (emailScraper.isCircuitOpen(domain)) {
+        if (await emailScraper.isCircuitOpen(domain)) {
             logger.warn(`[TAB FALLBACK] ⏭️ Skipping - domain ${domain} is circuit-open`);
             return {
                 emails: [],
@@ -297,7 +297,8 @@ export async function scrapeWithTab(business, options = {}) {
                 logger.warn(`[TAB] Recording circuit breaker failure for domain: ${domain}`);
 
                 // Record failure in circuit breaker via imported module
-                emailScraper.recordCircuitFailure?.(domain, 'CONNECTION_ERROR');
+                // B4-2: now async (chrome.storage.session-backed)
+                await emailScraper.recordCircuitFailure?.(domain, 'CONNECTION_ERROR');
 
                 return {
                     emails: [],
