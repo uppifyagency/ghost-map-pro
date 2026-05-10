@@ -319,9 +319,26 @@ export class JobQueue {
      * Clear all pending jobs
      */
     clear() {
+        // BG-12 FIX (2026-05-10): pre-fix `clear()` only emptied `this.queue`
+        // and reset the dirty flag. The retry path at line ~600 schedules a
+        // `setTimeout(...)` whose callback does:
+        //     if (this.queue.some(j => j.id === retryJobId)) return;
+        //     this.queue.unshift(job);
+        // The `some()` early-return check was meant to skip re-add when the
+        // job was already re-queued, but it does NOT detect "queue was just
+        // cleared". On a clear() during a pending retry: queue becomes [],
+        // the timer stays alive (clear didn't touch the tracked-timers set),
+        // the timer fires, `some()` returns false (empty queue), and the
+        // job is unshift-revived — a phantom job appears AFTER clear()
+        // completed, contradicting the visible "queue cleared" UI signal.
+        // Same applies to the circuit-restart timer scheduled at line ~404
+        // (its callback would call `this.start()` on an already-cleared
+        // queue, but that one is harmless since the queue is empty).
+        // Now: cancel all tracked pending timers as part of clear().
+        this._clearPendingTimers();
         this.queue = [];
         this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on clear
-        logger.info('Job queue cleared');
+        logger.info('Job queue cleared (queue + pending timers)');
     }
 
     /**
