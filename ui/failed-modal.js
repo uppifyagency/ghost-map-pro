@@ -233,15 +233,26 @@ async function loadFailedBusinesses() {
 
     } catch (error) {
         console.error('[FailedModal] Failed to load businesses:', error);
+        // UI-4 FIX (2026-05-10): pre-fix the Retry button used inline
+        // `onclick="loadFailedBusinesses()"`, blocked by MV3 default CSP
+        // (`script-src 'self'`) on extension pages — see UI-1 fix for the
+        // identical pattern in storage-modal.js. Result: when SW was
+        // unavailable the user saw a Retry button that did nothing on
+        // click; the only recovery was closing and re-opening the modal.
+        // Now: render with id, then bind the click handler explicitly.
         listContainer.innerHTML = `
             <div class="error-state">
                 <p>❌ Failed to load data</p>
                 <p class="error-detail">${escapeHtml(error.message)}</p>
-                <button onclick="loadFailedBusinesses()" class="btn secondary" style="margin-top: 10px;">
+                <button id="failedModalRetryBtn" class="btn secondary" style="margin-top: 10px;">
                     🔄 Retry
                 </button>
             </div>
         `;
+        const retryBtn = listContainer.querySelector('#failedModalRetryBtn');
+        if (retryBtn) {
+            retryBtn.addEventListener('click', loadFailedBusinesses);
+        }
         updateCounts({ noEmail: [], cloudflare: [], error: [], noWebsite: [] });
     }
 }
