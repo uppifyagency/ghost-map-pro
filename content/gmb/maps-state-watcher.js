@@ -148,8 +148,32 @@
     const ACCUMULATOR_CAP = 5000; // safety bound per session
 
     function findJspbPayload(state) {
+        // CO-9 FIX (2026-05-10): bound the worst-case work. Pre-fix the
+        // depth-20 cap was on the recursive call only; the for-loop at each
+        // level iterated every child unconditionally. An attacker-controlled
+        // APP_INITIALIZATION_STATE (e.g. via same-origin iframe injecting
+        // values into a shared global, or a Maps build that surfaces large
+        // user-named keys) shaped like a 1000-key object whose every value
+        // points to another 1000-key object yields ~1000^20 = 10^60 search
+        // invocations before depth saturates. The recursion terminates
+        // correctly via depth, but the *work* at depth 19 alone is N^19.
+        // For attacker-realistic N≈1000 this hangs the content script.
+        //
+        // Now: total-work cap (NODE_BUDGET) breaks the loop early if we
+        // touch more than the cap; cycle detection (visited WeakSet) skips
+        // already-seen objects so revisiting via cyclic refs is O(1).
+        const NODE_BUDGET = 200_000;
+        let visitedCount = 0;
+        const seen = new WeakSet();
         let candidate = null;
+        let budgetExhausted = false;
+
         function search(node, depth) {
+            if (budgetExhausted) return;
+            if (++visitedCount > NODE_BUDGET) {
+                budgetExhausted = true;
+                return;
+            }
             if (depth > 20) return;
             if (typeof node === 'string') {
                 if (node.length > 1000 && node.startsWith(")]}'")) {
@@ -158,14 +182,29 @@
                 return;
             }
             if (Array.isArray(node)) {
-                for (let i = 0; i < node.length; i++) search(node[i], depth + 1);
+                if (seen.has(node)) return;
+                seen.add(node);
+                for (let i = 0; i < node.length; i++) {
+                    if (budgetExhausted) return;
+                    search(node[i], depth + 1);
+                }
                 return;
             }
             if (node && typeof node === 'object') {
-                for (const k of Object.keys(node)) search(node[k], depth + 1);
+                if (seen.has(node)) return;
+                seen.add(node);
+                for (const k of Object.keys(node)) {
+                    if (budgetExhausted) return;
+                    search(node[k], depth + 1);
+                }
             }
         }
         try { search(state, 0); } catch { /* ignore */ }
+        if (budgetExhausted) {
+            // Don't silently misreport — log so the operator sees an attack
+            // or genuinely huge legitimate state object.
+            try { console.warn('[R-STATE] findJspbPayload aborted: node budget exceeded'); } catch {}
+        }
         return candidate;
     }
 
