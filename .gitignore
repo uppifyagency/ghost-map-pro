@@ -1,6 +1,10 @@
 
-# Sibling PoC project — has its own git
+# Sibling PoC projects — have their own git
 opportuni-poc/
+autoresearch-poc/
+
+# Operational logs (track manually, do not commit)
+.merge-train-log
 
 # OS artifacts
 .DS_Store
