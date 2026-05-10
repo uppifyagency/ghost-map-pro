@@ -263,6 +263,13 @@ function handleNewBusiness(business) {
 //     for the next handleNewBusiness call.
 // (3) visibilitychange to 'visible' — covers tab close/reopen scenarios
 //     where the user closed the tab mid-scrape.
+// (4) CO-5 FIX (2026-05-10): pagehide / beforeunload — clear the interval
+//     when the tab is about to be discarded so we don't leave a 60-s tick
+//     queued in the tab's task queue right before Chrome reclaims it.
+//     Pre-fix the interval was started at module load and never cleared
+//     anywhere; on long Maps sessions (multi-hour open tab) it fired
+//     ~60 times/hour even after the user clicked Stop, each tick reading
+//     the localStorage queue and attempting sendMessage to the SW.
 // All triggers go through the single-flight flushPendingBusinesses().
 flushPendingBusinesses().catch(() => { });
 const _pendingBusinessesFlushInterval = setInterval(() => {
@@ -273,6 +280,20 @@ document.addEventListener('visibilitychange', () => {
         flushPendingBusinesses().catch(() => { });
     }
 });
+
+// CO-5: tear down the interval on tab unload so we don't have a dangling
+// task fired while Chrome is discarding the content-script context.
+// `pagehide` is preferred over `beforeunload` (Safari/Chrome both fire
+// it on bfcache + close); we still register beforeunload as a fallback.
+function _teardownFlushInterval() {
+    try {
+        clearInterval(_pendingBusinessesFlushInterval);
+        // One last opportunistic flush before the tab disappears.
+        flushPendingBusinesses().catch(() => {});
+    } catch { /* the page is being torn down — nothing to do */ }
+}
+window.addEventListener('pagehide', _teardownFlushInterval, { once: true });
+window.addEventListener('beforeunload', _teardownFlushInterval, { once: true });
 
 /**
  * Message listener
