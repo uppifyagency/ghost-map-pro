@@ -238,11 +238,36 @@ async function extractWebsiteFromGMB(googleMapsUrl) {
         // Wait for page load
         await waitForTabLoad(tabId, WEBSITE_EXTRACTION_CONFIG.pageLoadWait);
 
-        // Extract website using script injection
-        const results = await chrome.scripting.executeScript({
-            target: { tabId },
-            func: extractWebsiteFromPage
+        // B5-2 FIX (2026-05-10): wrap chrome.scripting.executeScript in
+        // Promise.race so a hung page (CAPTCHA / infinite redirect /
+        // blocked JS) cannot block this worker indefinitely. Pre-fix
+        // `extractionTimeout` was declared in WEBSITE_EXTRACTION_CONFIG
+        // but never enforced — chrome.scripting.executeScript has no
+        // built-in timeout and no AbortSignal support in MV3.
+        //
+        // On timeout: throw EXTRACTION_TIMEOUT, fall through to existing
+        // catch block which closes the tab and re-throws. clearTimeout
+        // in finally so the success path doesn't keep the SW alive
+        // unnecessarily.
+        let extractionTimer;
+        const extractionTimeoutP = new Promise((_, reject) => {
+            extractionTimer = setTimeout(
+                () => reject(new Error('EXTRACTION_TIMEOUT')),
+                WEBSITE_EXTRACTION_CONFIG.extractionTimeout
+            );
         });
+        let results;
+        try {
+            results = await Promise.race([
+                chrome.scripting.executeScript({
+                    target: { tabId },
+                    func: extractWebsiteFromPage
+                }),
+                extractionTimeoutP
+            ]);
+        } finally {
+            clearTimeout(extractionTimer);
+        }
 
         // Close tab
         await chrome.tabs.remove(tabId).catch(() => { });
