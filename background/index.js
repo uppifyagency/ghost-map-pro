@@ -168,6 +168,38 @@ let offscreenCreating = null;
 // PHASE 3 FIX #24: Progress tracking
 let totalEmailJobs = 0;
 let completedEmailJobs = 0;
+
+// BG-5 FIX (2026-05-10): pre-fix `currentBusinessName` was a single
+// module-scope string overwritten by every concurrent worker in
+// scrapeEmailForBusiness. With AutoScaler running 5 workers, the broadcast
+// progress event always showed the name of the worker that wrote LAST,
+// not the one that just completed — the UI displayed a name unrelated to
+// the actual work that triggered the broadcast.
+//
+// Now: keyed Map<googleMapsUrl, name> of in-flight scrape targets.
+// scrapeEmailForBusiness sets on entry and clears in `finally`.
+// Broadcast uses `_currentBusinessNamesDisplay()` which joins up to 2
+// names + "+N more" for the visible UI string.
+const _activeBusinessNames = new Map();   // url → human-readable title
+function _setCurrentBusinessName(url, name) {
+    if (!url) return;
+    _activeBusinessNames.set(url, name || 'Unknown');
+}
+function _clearCurrentBusinessName(url) {
+    if (!url) return;
+    _activeBusinessNames.delete(url);
+}
+function _currentBusinessNamesDisplay() {
+    const names = Array.from(_activeBusinessNames.values());
+    if (names.length === 0) return '';
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} + 1 more`;
+    return `${names[0]} + ${names.length - 1} more`;
+}
+// Legacy alias kept for code paths that read the string directly (e.g.
+// pre-fix passed `currentBusinessName` into scrapeEmailForBusinessModule
+// as a label). We use the display function value so the legacy reader
+// still gets a sensible string.
 let currentBusinessName = '';
 
 /**
@@ -435,12 +467,14 @@ function setupQueueCallbacks() {
         completedEmailJobs++;
 
         // Broadcast progress update
+        // BG-5: use the multi-name display function so concurrent workers
+        // are aggregated into one truthful UI string.
         broadcastMessage({
             action: 'scraping_progress',
             payload: {
                 current: completedEmailJobs,
                 total: totalEmailJobs,
-                currentItem: currentBusinessName
+                currentItem: _currentBusinessNamesDisplay()
             }
         });
     };
@@ -1644,8 +1678,14 @@ function addEmailJob(business) {
  * Adapts the module function to work with local context
  */
 async function scrapeEmailForBusiness(business) {
-    // H-1 FIX: Update currentBusinessName for progress tracking display
-    currentBusinessName = business.title || 'Unknown';
+    // BG-5: register THIS worker's target so the concurrent broadcast
+    // can show all active items rather than overwriting a shared global.
+    // The url is unique per business → safe map key under concurrency.
+    const url = business.googleMapsUrl;
+    const name = business.title || 'Unknown';
+    _setCurrentBusinessName(url, name);
+    // Legacy alias kept for downstream readers that depend on the string.
+    currentBusinessName = name;
 
     // Wrapper for parseHTMLInOffscreen that uses local context
     const parseWrapper = async (html, url) => {
@@ -1654,7 +1694,18 @@ async function scrapeEmailForBusiness(business) {
 
     // Call module function with wrapper
     logger.info('[DEBUG_UI] Calling scrapeEmailForBusinessModule from index.js');
-    const result = await scrapeEmailForBusinessModule(business, currentBusinessName, parseWrapper);
+    try {
+        const result = await scrapeEmailForBusinessModule(business, name, parseWrapper);
+        return await _scrapeEmailForBusinessHandleResult(result, business, url);
+    } finally {
+        // BG-5: always clear this worker's slot on completion / error.
+        _clearCurrentBusinessName(url);
+    }
+}
+
+// Helper to keep the original function body identical post-fix while still
+// running inside the try/finally. The original return path is unchanged.
+async function _scrapeEmailForBusinessHandleResult(result, business, url) {
 
     // Broadcast email found message
     if (result.emails && result.emails.length > 0) {
