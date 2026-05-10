@@ -89,11 +89,83 @@ const sessionPool = getSessionPool();
 const statistics = getStatistics();
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// STATE MANAGEMENT
+// STATE MANAGEMENT — B5-4 P0 FIX (eviction-safe)
+// ─────────────────────────────────────────────────────────────────────────────
+// Pre-fix: `activeTabs` was a module-scope `Set<number>` populated when the
+// fallback opened a Chrome tab and read by `forceCleanupAllTabs()`. On SW
+// eviction the Set was lost — `forceCleanupAllTabs` then ran with size 0
+// and silently no-op'd, leaving open tabs as orphans. Each eviction during
+// a batch added 1-N orphan tabs to the user's Chrome window.
+//
+// Fix: persist the set as an array in chrome.storage.session via
+// lib/swState.js. Reads cross-eviction; writes are debounced through the
+// helper. Cleanup queries the persisted ledger, not the in-memory Set.
+//
+// Type guard: only finite numbers accepted as tabIds.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// Track active tab operations to prevent leaks
-const activeTabs = new Set();
+import { createSessionState } from '../lib/swState.js';
+
+// SW-EVICTION-SAFE: backed by chrome.storage.session via createSessionState.
+// Stored as Array (storage-friendly); we treat it as a Set in API surface.
+const _activeTabsState = createSessionState('tab_fallback.active_tabs', []);
+
+/**
+ * Add a tab id to the persisted active-tabs ledger. Called immediately after
+ * chrome.tabs.create succeeds.
+ * @private
+ * @param {number} tabId
+ */
+async function _trackActiveTab(tabId) {
+    if (typeof tabId !== 'number' || !Number.isFinite(tabId)) return;
+    try {
+        const current = await _activeTabsState.get();
+        const arr = Array.isArray(current) ? current : [];
+        if (!arr.includes(tabId)) {
+            await _activeTabsState.set([...arr, tabId]);
+        }
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logger.debug('[TAB FALLBACK] _trackActiveTab failed:', msg);
+    }
+}
+
+/**
+ * Remove a tab id from the persisted active-tabs ledger. Called from
+ * cleanupTab regardless of whether the close succeeded.
+ * @private
+ * @param {number} tabId
+ */
+async function _untrackActiveTab(tabId) {
+    if (typeof tabId !== 'number') return;
+    try {
+        const current = await _activeTabsState.get();
+        const arr = Array.isArray(current) ? current : [];
+        if (!arr.includes(tabId)) return;
+        await _activeTabsState.set(arr.filter(id => id !== tabId));
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logger.debug('[TAB FALLBACK] _untrackActiveTab failed:', msg);
+    }
+}
+
+/**
+ * Read the active-tabs ledger. Filters to finite numbers only (defensive
+ * against malformed payloads).
+ * @private
+ * @returns {Promise<number[]>}
+ */
+async function _getActiveTabs() {
+    try {
+        const arr = await _activeTabsState.get();
+        if (!Array.isArray(arr)) return [];
+        return arr.filter(t => typeof t === 'number' && Number.isFinite(t));
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logger.debug('[TAB FALLBACK] _getActiveTabs failed:', msg);
+        return [];
+    }
+}
 
 /**
  * Check if a tab still exists
@@ -479,8 +551,8 @@ async function createTab(url, config) {
             active: false // Don't steal focus from user
         });
 
-        // Track for cleanup
-        activeTabs.add(tab.id);
+        // Track for cleanup (B5-4: persisted ledger, eviction-safe)
+        await _trackActiveTab(tab.id);
 
         return tab;
     } catch (error) {
@@ -781,8 +853,8 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
  */
 async function cleanupTab(tabId) {
     try {
-        // Remove from tracking
-        activeTabs.delete(tabId);
+        // Remove from persisted ledger (B5-4: eviction-safe)
+        await _untrackActiveTab(tabId);
 
         // Check if tab still exists
         const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -874,15 +946,19 @@ function getOrderedPages(baseUrl, maxPages) {
  * @returns {Promise<void>}
  */
 export async function forceCleanupAllTabs() {
-    logger.info(`[TAB FALLBACK] Force cleanup: ${activeTabs.size} active tab(s)`);
+    // B5-4 P0 FIX: read from persisted ledger so tabs left orphaned by SW
+    // eviction (during a previous SW lifetime) are also closed. Pre-fix the
+    // in-memory Set was empty after eviction → forceCleanup was a no-op
+    // → orphan tabs accumulated.
+    const tabIds = await _getActiveTabs();
+    logger.info(`[TAB FALLBACK] Force cleanup: ${tabIds.length} active tab(s) from ledger`);
 
-    const promises = [];
-    for (const tabId of activeTabs) {
-        promises.push(cleanupTab(tabId));
-    }
-
+    const promises = tabIds.map(tabId => cleanupTab(tabId));
     await Promise.allSettled(promises);
-    activeTabs.clear();
+
+    // Wipe ledger. cleanupTab already untracks each id; this is belt-and-
+    // suspenders against partial failures.
+    await _activeTabsState.set([]);
 
     logger.info(`[TAB FALLBACK] ✓ Force cleanup complete`);
 }
