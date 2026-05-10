@@ -1335,6 +1335,13 @@ sequenceDiagram
       <tr><td><strong>5 (P1/P2)</strong></td><td>—</td><td class="cell-mono">audit/wave5-p1-p2-one-liners-batch</td><td class="cell-mono">0c070de</td><td>P1+P2×2</td><td>fix(audit): wave 5 P1/P2 one-liner cleanup batch (B5-6, B8-5, B6-3)</td></tr>
       <tr><td><strong>6 (B11-6 cluster)</strong></td><td>—</td><td class="cell-mono">audit/B11-6-CircuitBreaker-eviction-safe</td><td class="cell-mono">30ee709</td><td>P0 + marker</td><td>fix(circuit-breaker): persist domain state across SW eviction (B11-6 #1) + docs(enrich-retry-queue): re-classify HOT → SAFE-BY-SEMANTICS</td></tr>
       <tr><td><strong>7 (P1)</strong></td><td>—</td><td class="cell-mono">audit/B2-2-watcher-anemic-reload-threshold</td><td class="cell-mono">5c375ee</td><td>P1</td><td>fix(state-watcher): raise anemic-reload threshold 5 → 20 (B2-2 P1)</td></tr>
+      <tr><td>iter 8 (P1)</td><td>#42</td><td class="cell-mono">audit/B5-5-extract-website-circuit-breaker</td><td class="cell-mono">84ee35c</td><td>P1</td><td>fix(website-extractor): circuit-breaker on consecutive failures (B5-5)</td></tr>
+      <tr><td>iter 9-10 (cluster B11-6)</td><td>#43</td><td class="cell-mono">audit/B11-6-SessionPool-eviction-safe</td><td class="cell-mono">3a2c1fd</td><td>marker</td><td>docs(b11-6): re-classify SessionPool + Statistics HOT → SAFE-BY-SEMANTICS</td></tr>
+      <tr><td>iter 11 (P1)</td><td>#44</td><td class="cell-mono">audit/B6-2-jobqueue-add-closure-fix</td><td class="cell-mono">75ba103</td><td>P1</td><td>fix(retry-failed): replace OBJECT-as-jobFunction with closure (B6-2 audit + critical silent bug)</td></tr>
+      <tr><td>iter 12 (P1)</td><td>#45</td><td class="cell-mono">audit/B8-2-migration-failure-surface</td><td class="cell-mono">385178f</td><td>P1</td><td>fix(db): surface schema-migration failures to UI (B8-2)</td></tr>
+      <tr><td>iter 13 (P1)</td><td>#46</td><td class="cell-mono">audit/B8-3-haswebsite-index-migration</td><td class="cell-mono">b5f9822</td><td>P1</td><td>fix(db): add hasWebsite computed index + backfill (B8-3)</td></tr>
+      <tr><td>iter 14 (cluster B11-6 markers)</td><td>#47</td><td class="cell-mono">audit/B11-6-cluster-markers-chore</td><td class="cell-mono">6cd3846</td><td>marker×6</td><td>docs(b11-6): SW-EVICTION-SAFE markers for AutoScaler/SystemMonitor/NavigationHooks/RobotsCompliance/ServiceContainer/TimerRegistry</td></tr>
+      <tr><td>iter 15 (P1+P2)</td><td>#48</td><td class="cell-mono">audit/wave8-p2-cleanup-batch</td><td class="cell-mono">f7e9b02</td><td>P1+P2×5</td><td>fix(audit): wave 8 P2 cleanup batch (B1-3, B1-4, B4-5, B7-4, B10-6, B12-3)</td></tr>
     </tbody>
   </table>
   <p style="margin-top:8px;color:var(--fg-muted)">
@@ -1361,8 +1368,8 @@ sequenceDiagram
   <table>
     <thead><tr><th>ID</th><th>Sev</th><th>File:line</th><th>Bug class (one line)</th><th>Status</th></tr></thead>
     <tbody>
-      <tr><td><code>B1-3</code></td><td>P1</td><td class="cell-mono">background/index.js:246-250</td><td><code>setTimeout(initialize, 5000)</code> retry lost on SW eviction; recovery defers to next event</td><td>OPEN</td></tr>
-      <tr><td><code>B1-4</code></td><td>P2</td><td class="cell-mono">background/index.js (assente)</td><td>Missing <code>chrome.runtime.onStartup</code> listener — no pre-warm at browser launch</td><td>OPEN</td></tr>
+      <tr><td><code>B1-3</code></td><td>P1</td><td class="cell-mono">background/index.js:246-250</td><td><code>setTimeout(initialize, 5000)</code> retry lost on SW eviction; recovery defers to next event</td><td>FIXED-PENDING-MERGE: PR #48 (chrome.alarms-driven retry)</td></tr>
+      <tr><td><code>B1-4</code></td><td>P2</td><td class="cell-mono">background/index.js (assente)</td><td>Missing <code>chrome.runtime.onStartup</code> listener — no pre-warm at browser launch</td><td>FIXED-PENDING-MERGE: PR #48 (listener added)</td></tr>
       <tr><td><code>B1-5</code></td><td>P2</td><td class="cell-mono">background/index.js:2007-2049</td><td><code>BROADCAST_LIMITER</code> top-level state lost on eviction — circuit-open cooldown bypassed at wake</td><td>OPEN</td></tr>
       <tr><td><code>B1-6</code></td><td>P2</td><td class="cell-mono">background/index.js:254</td><td><code>initialize()</code> not awaited at top-level (cascade smell — coupled to B1-2 fix)</td><td>OPEN</td></tr>
       <tr><td><code>B2-2</code></td><td>P1</td><td class="cell-mono">content/gmb/maps-state-watcher.js:622</td><td><code>location.reload()</code> mid-scrape race when accumulator &lt; 5 entries → silent data drop</td><td>FIXED-PENDING-MERGE: <code>audit/B2-2-watcher-anemic-reload-threshold</code> @ <code>5c375ee</code> (threshold raised 5 → 20; deferred lock-pattern documented inline as future hardening)</td></tr>
@@ -1374,29 +1381,29 @@ sequenceDiagram
       <tr><td><code>B3-6</code></td><td>P2</td><td class="cell-mono">background/area-search.js:111 (<code>CaptchaDetector</code>)</td><td>CAPTCHA detector module-level state lost — circuit may stay closed artificially after wake</td><td>OPEN</td></tr>
       <tr><td><code>B4-3</code></td><td>P1</td><td class="cell-mono">background/email-scraper-v2.js:145</td><td><code>setInterval(cleanupCircuitBreaker, …)</code> orphan ID — coupled to B4-2; collapse to inline check</td><td>OPEN (cleanup pass after B4-2 lands)</td></tr>
       <tr><td><code>B4-4</code></td><td>P1</td><td class="cell-mono">background/email-scraper-v2.js:483,800</td><td><code>currentUserAgentIndex</code> reset on wake (MV3-3 confirm) — anti-detection compromised on rotating-headers path</td><td>OPEN</td></tr>
-      <tr><td><code>B4-5</code></td><td>P2</td><td class="cell-mono">background/email-scraper-v2.js:1153-1164</td><td><code>parseHTMLInOffscreen</code> Promise.race timeout — <code>setTimeout</code> not cleared on success path → 10 s closure leak</td><td>OPEN</td></tr>
+      <tr><td><code>B4-5</code></td><td>P2</td><td class="cell-mono">background/email-scraper-v2.js:1153-1164</td><td><code>parseHTMLInOffscreen</code> Promise.race timeout — <code>setTimeout</code> not cleared on success path → 10 s closure leak</td><td>FIXED-PENDING-MERGE: PR #48 (clearTimeout in finally)</td></tr>
       <tr><td><code>B5-1</code></td><td><strong>P0</strong></td><td class="cell-mono">background/website-extractor.js:31-35,128</td><td><code>websiteExtractionState</code> + local <code>queue</code> array lost on eviction → silent stop, UI/state mismatch</td><td>FIXED-PENDING-MERGE: <code>audit/B5-1-website-extraction-state-eviction-safe</code> @ <code>382b289</code> (21/21 tests; respawn at module-load + storage-backed state; queue re-derived idempotently from <code>getBusinessesWithoutWebsite()</code>)</td></tr>
-      <tr><td><code>B5-5</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:227-263</td><td>No error-rate / circuit-breaker on <code>extractWebsiteFromGMB</code> — wastes 90+ tab opens on sustained failure</td><td>OPEN</td></tr>
+      <tr><td><code>B5-5</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:227-263</td><td>No error-rate / circuit-breaker on <code>extractWebsiteFromGMB</code> — wastes 90+ tab opens on sustained failure</td><td>FIXED-PENDING-MERGE: PR #42 (5-failure abort + storage-backed shouldStop)</td></tr>
       <tr><td><code>B5-6</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:287-294 + background/area-search.js:1523-1540</td><td><code>looksLikeDomain</code> regex caps TLD ≤ 6 chars — misses <code>.museum</code>, <code>.versicherung</code>, etc. (TWO copies of the helper, both updated)</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (25/25 tests)</td></tr>
-      <tr><td><code>B6-2</code></td><td>P1</td><td class="cell-mono">background/jobQueue.js:124-173</td><td><code>add(jobFunction, …)</code> closures non-serializable → bypass persistence path; needs call-site audit</td><td>OPEN (audit step pending)</td></tr>
+      <tr><td><code>B6-2</code></td><td>P1</td><td class="cell-mono">background/jobQueue.js:124-173</td><td><code>add(jobFunction, …)</code> closures non-serializable → bypass persistence path; needs call-site audit. <strong>Audit verdict</strong>: 0 addTyped sites, B6-1 persistence MOOT for current codebase. <strong>Critical silent bug</strong>: index.js:576 was passing OBJECT as jobFunction → silent skip; retry_failed_businesses NO-OP at runtime.</td><td>FIXED-PENDING-MERGE: PR #44 (audit + closure fix); FULL addTyped migration tracked as separate follow-up (~2-3h)</td></tr>
       <tr><td><code>B6-3</code></td><td>P2</td><td class="cell-mono">background/index.js:228 + jobQueue.js:1172</td><td><code>chrome.runtime.onSuspend</code> "best effort" — autosave gap up to 30 s pre-eviction</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (autosave 30 s → 10 s)</td></tr>
       <tr><td><code>B6-4</code></td><td>P1</td><td class="cell-mono">jobQueue.js:64-66 + email-scraper-v2.js:95</td><td>Two independent circuit-breakers — jobQueue dispatches to <code>example.com</code> while email-scraper has it OPEN</td><td>OPEN (couple after B4-2)</td></tr>
       <tr><td><code>B6-5</code></td><td>P2</td><td class="cell-mono">lib/enrichmentRetryQueue.js (full)</td><td>Module-level singleton, in-memory queue — eviction-prone (suspected, defer to lib audit)</td><td>DEFERRED → B11-6</td></tr>
       <tr><td><code>B7-1</code></td><td>P2</td><td class="cell-mono">background/offscreen-manager.js:20</td><td><code>let offscreenCreating = null</code> lock not eviction-safe — 3 wake-concurrent callers race past it (Chrome guard catches the throw)</td><td>OPEN</td></tr>
       <tr><td><code>B7-3</code></td><td>P2</td><td class="cell-mono">background/offscreen-manager.js:137-140</td><td><code>chrome.runtime.sendMessage(ping)</code> broadcasts to ALL contexts — IPC overhead with many Maps tabs open</td><td>OPEN (architectural — switch to <code>chrome.runtime.connect</code> port)</td></tr>
-      <tr><td><code>B7-4</code></td><td>P2</td><td class="cell-mono">offscreen/parser.js:121</td><td>Sender-origin not validated in offscreen parser — accepts any caller within extension context</td><td>OPEN</td></tr>
-      <tr><td><code>B8-2</code></td><td>P1</td><td class="cell-mono">lib/db.js:389-402</td><td>Schema migration <code>throws</code> = transaction abort = permanent DB breakage post-update; no surface to UI</td><td>OPEN</td></tr>
-      <tr><td><code>B8-3</code></td><td>P1</td><td class="cell-mono">lib/db.js:652-680</td><td><code>getBusinessesWithoutWebsite()</code> cursor full-scan — O(N) on 10K+ businesses → 0.5–2 s lock per call</td><td>OPEN (needs migration v3 to add <code>hasWebsite</code> index)</td></tr>
+      <tr><td><code>B7-4</code></td><td>P2</td><td class="cell-mono">offscreen/parser.js:121</td><td>Sender-origin not validated in offscreen parser — accepts any caller within extension context</td><td>FIXED-PENDING-MERGE: PR #48 (sender.id check)</td></tr>
+      <tr><td><code>B8-2</code></td><td>P1</td><td class="cell-mono">lib/db.js:389-402</td><td>Schema migration <code>throws</code> = transaction abort = permanent DB breakage post-update; no surface to UI</td><td>FIXED-PENDING-MERGE: PR #45 (storage.session + sendMessage surfacing)</td></tr>
+      <tr><td><code>B8-3</code></td><td>P1</td><td class="cell-mono">lib/db.js:652-680</td><td><code>getBusinessesWithoutWebsite()</code> cursor full-scan — O(N) on 10K+ businesses → 0.5–2 s lock per call</td><td>FIXED-PENDING-MERGE: PR #46 (migration v3 + hasWebsite index + backfill + getter refactor)</td></tr>
       <tr><td><code>B8-4</code></td><td>P3</td><td class="cell-mono">lib/db.js:1153</td><td><code>dbInstance</code> singleton lost on eviction — <strong>verified safe</strong>: IDB persists on disk, connection re-opens lazily in ~50 ms</td><td>DOWNGRADED P0→P3</td></tr>
       <tr><td><code>B8-5</code></td><td>P2</td><td class="cell-mono">lib/db.js:94,1071</td><td><code>MUTEX_TIMEOUT</code> 30 s on burst-concurrent batch saves — edge case on slow HDD</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (30 s → 60 s + per-call <code>options.mutexTimeoutMs</code> override)</td></tr>
       <tr><td><code>B8-6</code></td><td>P2</td><td class="cell-mono">lib/db.js:473-479</td><td><code>saveBusiness</code> single-put missing <code>googleMapsUrl</code> validation — opaque <code>DataError</code> if caller forgets key</td><td>ALREADY-FIXED-IN-MAIN: re-verified 2026-05-10 — <code>lib/db.js:475-479</code> on <code>origin/main</code> already throws <code>'[DB SAVE FAILURE] Business must have googleMapsUrl'</code>. Stale finding from a pre-audit snapshot.</td></tr>
       <tr><td><code>B9-3</code></td><td>P2</td><td class="cell-mono">ui/sidepanel.js:18-49</td><td>Module-level <code>state</code> object lost when sidepanel closes/reopens — progress reverts to 0 %, <code>pendingImportUrls</code> dropped</td><td>OPEN</td></tr>
       <tr><td><code>B9-5</code></td><td>P2</td><td class="cell-mono">ui/sidepanel.js:239</td><td><code>statsRefreshInterval = setInterval(loadStats, 3000)</code> = 1200 polls/h → DB lock window on 10K-DBs</td><td>OPEN (switch to event-driven push)</td></tr>
       <tr><td><code>B9-6</code></td><td>P1?</td><td class="cell-mono">ui/sidepanel-reset.js (46 L)</td><td>Suspected pattern issue (top-level state manipulation, possibly missing <code>await</code> on storage clear) — not yet read</td><td>OPEN (audit pending)</td></tr>
-      <tr><td><code>B10-6</code></td><td>P2</td><td class="cell-mono">ui/failed-modal.js:370</td><td><code>errorType</code> interpolated without <code>escapeHtml</code> — fragile, currently safe (callers pass enums)</td><td>OPEN (confirm of MV3-6)</td></tr>
+      <tr><td><code>B10-6</code></td><td>P2</td><td class="cell-mono">ui/failed-modal.js:370</td><td><code>errorType</code> interpolated without <code>escapeHtml</code> — fragile, currently safe (callers pass enums)</td><td>FIXED-PENDING-MERGE: PR #48 (escapeHtml on both class + text interpolations)</td></tr>
       <tr><td><code>B11-4</code></td><td>P2</td><td class="cell-mono">lib/utils.js:34</td><td><code>broadcastThrottle = new Map()</code> reset on wake → log-spam burst window</td><td>OPEN (low priority — guardrail, not data path)</td></tr>
       <tr><td><code>B11-6</code></td><td><strong>P0/P1 cluster</strong></td><td class="cell-mono">lib/{CircuitBreaker,AutoScaler,SessionPool,Statistics,SystemMonitor,TimerRegistry,enrichmentRetryQueue,NavigationHooks,RobotsCompliance,ServiceContainer}.js</td><td>10 module-level singletons via <code>getXxx()</code> getter — all eviction-prone, mixed semantics on what should/shouldn't persist</td><td>DEFERRED — needs dedicated <code>audit/MV3-state-persistence-cluster</code> (≈ 1 dev/week)</td></tr>
-      <tr><td><code>B12-3</code></td><td>P2</td><td class="cell-mono">background/index.js (sender) — no UI listener</td><td><code>email_scraping_started</code> orphan broadcast — sender exists, no consumer wired</td><td>OPEN (mirror of B12-1/B12-2 pattern, fix template ready)</td></tr>
+      <tr><td><code>B12-3</code></td><td>P2</td><td class="cell-mono">background/index.js (sender) — no UI listener</td><td><code>email_scraping_started</code> orphan broadcast — sender exists, no consumer wired</td><td>FIXED-PENDING-MERGE: PR #48 (orphan broadcaster removed; re-add together with listener if UI toast wanted)</td></tr>
     </tbody>
   </table>
 
@@ -1410,23 +1417,39 @@ sequenceDiagram
   semantic review (which fields are stateful vs cache, what the recovery semantics look like).</p>
 
   <h3>11.4 Remaining open work — recommended ordering for the next audit pass</h3>
-  <p>Updated 2026-05-10 after the wave-5 doc-sync iteration. Items moved to
-  the "fixed-pending-merge" tracker in §11.1 are struck through.</p>
+  <p>Updated 2026-05-10 after waves 5-8 of the docs-sync /loop iteration.
+  Items closed in waves 5-8 are struck through; the remaining list is the
+  truly-open work that has neither a PR nor a re-classification.</p>
   <ol>
-    <li><s><strong>B3-2 (P0)</strong></s> — <strong>SUBSUMED</strong> in PR #19 (run-loop re-attach +
-      "no carry-over" sentinel semantics). Doc updated.</li>
-    <li><s><strong>B5-1 (P0)</strong></s> — <strong>FIXED-PENDING-MERGE</strong> in
-      <code>audit/B5-1-website-extraction-state-eviction-safe</code> (wave 5).</li>
-    <li><strong>B11-6 cluster (P0/P1)</strong> — schedule a 1-week dedicated audit;
-      pick libs in dependency order (CircuitBreaker → AutoScaler → SessionPool → SystemMonitor → others).
-      <em>Audit scoping in progress — see §11.5.</em></li>
-    <li>P1 OPEN one-liners — <s><code>B5-6</code></s>, <s><code>B8-5</code></s>,
-      <s><code>B8-6</code></s> (already in main), <s><code>B6-3</code></s> all closed in
-      <code>audit/wave5-p1-p2-one-liners-batch</code>. Remaining: <code>B4-5</code>
-      (offscreen Promise.race timer leak — small refactor).</li>
-    <li>P2 architectural debt: <code>B7-3</code> (port-based ping), <code>B8-3</code> (hasWebsite index +
-      migration v3), <code>B9-5</code> (event-driven stats), <code>B1-3</code> (alarm-based init retry),
-      <code>B1-4</code> (chrome.runtime.onStartup listener), <code>B2-2</code> (location.reload mid-scrape lock).</li>
+    <li><s><strong>B3-2 (P0)</strong></s> — <strong>SUBSUMED</strong> in PR #19.</li>
+    <li><s><strong>B5-1 (P0)</strong></s> — <strong>PR #38</strong>.</li>
+    <li><s><strong>B11-6 #1 CircuitBreaker (P0)</strong></s> — <strong>PR #40</strong>.</li>
+    <li><s><strong>B11-6 #3 SessionPool</strong></s> — re-classified SAFE-BY-SEMANTICS, <strong>PR #43</strong>.</li>
+    <li><s><strong>B11-6 #4 Statistics</strong></s> — re-classified SAFE-BY-SEMANTICS (M8-BUG6 verdict), <strong>PR #43</strong>.</li>
+    <li><s><strong>B11-6 markers (×6)</strong></s> — <strong>PR #47</strong>.</li>
+    <li><s><strong>B5-5 (P1)</strong></s> — <strong>PR #42</strong> (worker-pool circuit breaker).</li>
+    <li><s><strong>B5-6, B8-5, B6-3, B8-6</strong></s> — closed in PR #39 (B8-6 verified ALREADY-FIXED in main).</li>
+    <li><s><strong>B6-2 (P1)</strong></s> — <strong>PR #44</strong> closure-fix; FULL addTyped migration deferred (~2-3h).</li>
+    <li><s><strong>B8-2 (P1), B8-3 (P1)</strong></s> — <strong>PR #45, #46</strong>.</li>
+    <li><s><strong>B2-2 (P1)</strong></s> — <strong>PR #41</strong>.</li>
+    <li><s><strong>B1-3 (P1), B1-4, B4-5, B7-4, B10-6, B12-3</strong></s> — <strong>PR #48</strong>.</li>
+    <li><strong>TRULY OPEN — deferred for size</strong>:
+      <ul>
+        <li><code>B1-5 P2</code> BROADCAST_LIMITER persist (significant refactor — 10+ async call sites)</li>
+        <li><code>B2-3 P2</code> JSON.stringify per tick perf (hash-based dedup — 20 min)</li>
+        <li><code>B2-5 P2</code> __ghostMap* exposed in MAIN (anti-detection hardening — 15 min)</li>
+        <li><code>B3-4, B3-5, B3-6 (P1/P2)</code> covered architecturally by B3-1 PR #19</li>
+        <li><code>B4-3 P1</code> setInterval orphan (cleanup after B4-2 lands)</li>
+        <li><code>B4-4 / MV3-3 P1</code> currentUserAgentIndex reset (mitigated by SessionPool path)</li>
+        <li><code>B6-2 follow-up</code> migrate add() → addTyped() across the 2 call sites</li>
+        <li><code>B7-1 P2</code> offscreen lock storage-backed (Chrome guard already catches race losers)</li>
+        <li><code>B7-3 P2</code> port-based ping (architectural rewrite)</li>
+        <li><code>B9-3 P2</code> sidepanel state persist on close/reopen (~1h)</li>
+        <li><code>B9-5 P2</code> stats poll → push (~1h)</li>
+        <li><code>B9-6 P1?</code> sidepanel-reset.js audit (not yet inspected)</li>
+        <li><code>B11-4 P2</code> broadcastThrottle persist (handoff: do not fix unless prod spam)</li>
+      </ul>
+    </li>
   </ol>
 
   <h3>11.5 B11-6 cluster triage — lib/ singletons (grep+read audit, 2026-05-10)</h3>
