@@ -395,12 +395,26 @@ export class JobQueue {
                             this.consecutiveFailures = 0;
                         } else {
                             logger.warn('Circuit breaker open. Pausing queue...');
-                            // BUG-005 FIX: Set flag before stop() to track circuit breaker state
-                            const circuitBreakerCooldown = true;
-                            this.stop();
+                            // BG-8 FIX (2026-05-10): pre-fix called `this.stop()`
+                            // without awaiting. stop() is async — it sets
+                            // isPaused, calls `_clearPendingTimers()`, and
+                            // awaits each active job. The setTimeout below
+                            // was scheduled and tracked synchronously
+                            // immediately after, BEFORE stop()'s clear had
+                            // run. Result: stop()'s `_clearPendingTimers()`
+                            // (line 248) wiped our newly-tracked circuit-
+                            // restart timer along with all the others, and
+                            // the queue was left without an auto-restart —
+                            // a subsequent factoryReset() / clear() also
+                            // could not restart since `circuitOpen` was
+                            // never closed and no timer was pending.
+                            //
+                            // Now: await stop() to completion BEFORE
+                            // scheduling the restart timer. The timer is
+                            // registered AFTER stop() finishes, so it
+                            // survives.
+                            await this.stop();
                             // Schedule a restart check after timeout
-                            // BUG-005 FIX: Check circuitOpen instead of isProcessing since stop() clears it
-                            // BGW-H2 FIX: Track timer for cleanup on stop()
                             const circuitTimerId = setTimeout(() => {
                                 this._untrackTimer(circuitTimerId);
                                 // After cooldown, circuit should be closable
