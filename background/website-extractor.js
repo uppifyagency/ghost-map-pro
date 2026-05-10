@@ -192,6 +192,17 @@ export async function extractMissingWebsites() {
         const total = businesses.length;
         let completed = 0;
 
+        // B5-5 fix: shared circuit-breaker counter across workers. JS is
+        // single-threaded so async cooperative concurrency makes this counter
+        // safely shared via closure capture. On 5 consecutive failures (e.g.,
+        // Maps rate-limit, login wall, sustained CAPTCHA), we abort the batch
+        // by writing shouldStop=true to storage AND _stateCache, broadcast a
+        // progress message explaining the abort, and let the workers drain.
+        // Reset counter on every success — transient network hiccups don't
+        // accumulate.
+        const MAX_CONSECUTIVE_FAILURES = 5;
+        let consecutiveFailures = 0;
+
         const worker = async (workerId) => {
             while (queue.length > 0) {
                 // Check for stop signal — sync read from in-memory mirror
@@ -234,6 +245,9 @@ export async function extractMissingWebsites() {
                     } else {
                         logger.info(`[WEBSITE EXTRACTOR] ✗ No website found`);
                     }
+                    // B5-5: success (or graceful no-website) resets the failure
+                    // streak. Only thrown errors below increment.
+                    consecutiveFailures = 0;
 
                     stats.processed++;
 
@@ -243,6 +257,29 @@ export async function extractMissingWebsites() {
                 } catch (error) {
                     logger.error(`[WEBSITE EXTRACTOR] Error processing ${business.title}:`, error.message);
                     stats.errors++;
+
+                    // B5-5: increment shared streak counter and abort batch
+                    // if MAX_CONSECUTIVE_FAILURES hit. Persist shouldStop to
+                    // storage so the abort survives SW eviction, and broadcast
+                    // a clear progress message so UI knows why processing stopped.
+                    consecutiveFailures++;
+                    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                        logger.error(
+                            `[WEBSITE EXTRACTOR] ${MAX_CONSECUTIVE_FAILURES} consecutive failures — ` +
+                            `aborting batch (Worker ${workerId} caught the last one)`
+                        );
+                        await websiteExtractionStateAPI.patch({ shouldStop: true });
+                        _stateCache.shouldStop = true;
+                        chrome.runtime.sendMessage({
+                            action: 'website_extraction_progress',
+                            payload: {
+                                current: completed,
+                                total: total,
+                                currentItem: `⚠️ Aborted: ${MAX_CONSECUTIVE_FAILURES} consecutive failures (Maps rate-limit / login / CAPTCHA)`
+                            }
+                        }).catch(() => { });
+                        break;
+                    }
                 }
             }
         };
