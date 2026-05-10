@@ -1565,11 +1565,11 @@ export function getCanonicalDbKey(url) {            ✓
       </tr>
       <tr>
         <td><code>B3-2</code></td>
-        <td><strong>P0</strong></td>
+        <td>P2 (downgraded)</td>
         <td class="cell-mono">background/area-search.js:291,1191,1505-1508,2675-2678</td>
         <td><code>_runLoopSentinel</code> module-level reference lost on eviction → F-03 lifecycle bypass; <code>stopTurbo()</code> reads <code>null</code> sentinel → skips await → <code>resetTurboState()</code> can race with batch-finally</td>
-        <td>Estende <a href="#sF">§F-03 (stopTurbo race)</a>, già documentato come P1 confermato, ora <strong>upgraded P0</strong> per il binomio con B3-1 — il fix sentinel via <code>chrome.storage.session.areaSearchRunLoopActive</code> deve atterrare insieme a B3-1</td>
-        <td><strong>OPEN — coupled to B3-1</strong>; richiede architectural change non incluso in PR #19. Vedi handoff blocks §1051-1119 per fix template.</td>
+        <td>Estende <a href="#sF">§F-03 (stopTurbo race)</a></td>
+        <td><strong>SUBSUMED in PR #19</strong> (re-verified 2026-05-10): il diff <code>efb7605</code> include re-attach del run-loop al wake (<code>queueMicrotask(() =&gt; runTurboV3())</code> quando <code>isRunning &amp;&amp; searches.length &gt; 0</code>) + commento esplicito "Sentinel exists only during a runTurboV3() call ... cross-eviction semantics: no carry-over". Residuo separato: <strong>100 ms persist debounce window</strong> — eviction nella finestra può perdere gli ultimi write (es. final batch stats). P2 raro.</td>
       </tr>
       <tr>
         <td><code>B3-3</code></td>
