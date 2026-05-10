@@ -1427,6 +1427,57 @@ sequenceDiagram
       <code>B1-4</code> (chrome.runtime.onStartup listener), <code>B2-2</code> (location.reload mid-scrape lock).</li>
   </ol>
 
+  <h3>11.5 B11-6 cluster triage — lib/ singletons (grep+read audit, 2026-05-10)</h3>
+  <p>The "B11-6 cluster" called out in §11.2 is the catch-all for the 10
+  module-level singletons in <code>lib/</code> that follow the
+  <code>const X = new Y()</code> or <code>let _instance = null; getX()</code>
+  pattern. They were deferred from the original ultrareview (2026-05-09)
+  because each requires individual semantic review. This triage was performed
+  on 2026-05-10 by an independent agent reading each file and classifying
+  the eviction risk.</p>
+  <p><strong>Caveats</strong> (per senior reviewer voice — explicit honesty):</p>
+  <ul class="bullets">
+    <li>Classifications are based on <strong>static grep+read</strong>, not runtime
+      testing. A "SAFE-BY-SEMANTICS" file could still surprise on real eviction;
+      runtime smoke (forced eviction via <code>chrome.alarms</code> wait) is the
+      next-step verification.</li>
+    <li>The hour estimate below is <strong>best-case</strong> (refactor + unit tests).
+      Integration testing on a real Chrome extension under live MV3 lifecycle is not
+      counted; expect to roughly double the figure once that's added.</li>
+    <li>For SessionPool, PR #21 (<code>audit/B4-1-sessionpool-lazy-init</code>)
+      already addresses the singleton init race but does NOT persist the sessions
+      Map itself. The classification HOT below refers to that residual risk.</li>
+  </ul>
+  <table>
+    <thead>
+      <tr><th>File</th><th>LOC</th><th>Class</th><th>Damaging scenario (if HOT)</th><th>Effort (h)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="cell-mono">lib/CircuitBreaker.js</td><td>369</td><td><strong>HOT</strong></td><td>50 domains in 5 min CAPTCHA cooldown → eviction → wake → all "healthy" → re-attempt 50 in burst → instant re-block, multiplier doubles, anti-detection signal leaked</td><td>3-4</td></tr>
+      <tr><td class="cell-mono">lib/SessionPool.js</td><td>911</td><td><strong>HOT</strong></td><td>2-h scrape with 20 active sessions (cookies+fingerprints+usage 10-28/30) → eviction → wake → empty pool → 20 NEW sessions with fresh fingerprints → behavioral shift, site sees fresh cookies after sustained session → re-block</td><td>4-6</td></tr>
+      <tr><td class="cell-mono">lib/Statistics.js</td><td>1072</td><td><strong>HOT</strong></td><td>30-min scrape: 5K request-durations, 200+ domain stats, retry/error histograms → eviction → wake → telemetry resets to 0 → operator sees "job restarted" when 500 emails were already saved → may retrigger thinking it failed → duplicate processing risk</td><td>4-6</td></tr>
+      <tr><td class="cell-mono">lib/enrichmentRetryQueue.js</td><td>168</td><td><strong>HOT</strong></td><td>50 enrichments queued with 500/1000/2000 ms retry timers + 30 s expiry → eviction → 50 payloads + timers all silently lost → enrichments never merge with saved business records → records remain incomplete (missing phone/hours/ratings)</td><td>2-3</td></tr>
+      <tr><td class="cell-mono">lib/AutoScaler.js</td><td>422</td><td>SAFE-BY-SEMANTICS</td><td>—</td><td>0.25</td></tr>
+      <tr><td class="cell-mono">lib/SystemMonitor.js</td><td>511</td><td>SAFE-BY-SEMANTICS</td><td>—</td><td>0.25 (REQUIRES setInterval → chrome.alarms re-arm)</td></tr>
+      <tr><td class="cell-mono">lib/NavigationHooks.js</td><td>611</td><td>SAFE-BY-SEMANTICS</td><td>— (assumes hooks re-registered at every SW wake; verify in <code>background/index.js</code>)</td><td>0.25</td></tr>
+      <tr><td class="cell-mono">lib/RobotsCompliance.js</td><td>372</td><td>SAFE-BY-SEMANTICS</td><td>— (cache is perf opt; loss = re-fetch latency, no correctness loss)</td><td>0.25</td></tr>
+      <tr><td class="cell-mono">lib/TimerRegistry.js</td><td>361</td><td>SAFE</td><td>— (orphaned browser timers may fire post-eviction but wrapped callbacks check registry membership before exec)</td><td>0.25</td></tr>
+      <tr><td class="cell-mono">lib/ServiceContainer.js</td><td>93</td><td>SAFE</td><td>— (pure DI, factories are closures registered at startup, instances re-resolve on wake)</td><td>0.25</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:8px;color:var(--fg-muted)">
+    <strong>Total best-case effort</strong>: 14-20 h refactor + unit tests for the
+    4 HOT singletons; ~1.5 h for SAFE/SAFE-BY-SEMANTICS markers. Integration
+    testing on real MV3 lifecycle adds roughly the same again — budget 1.5-2.5
+    person-days realistically. <strong>Recommended priority order</strong>:
+    CircuitBreaker (anti-detection cliff) → enrichmentRetryQueue (data
+    completeness) → SessionPool (already partially addressed by PR #21) →
+    Statistics (operator UX). The 4 HOT fixes can be parallelized into 4
+    audit branches off <code>audit/wave1-swstate-foundation</code>; the 6
+    SAFE/SAFE-BY-SEMANTICS files can be grouped into one chore PR with marker
+    comments.
+  </p>
+
   <p style="margin-top:18px;color:var(--fg-muted)">
     <strong>Audit handoff source-of-truth</strong>:
     <code>docs/HANDOFF_ULTRAREVIEW_BLOCKS.md</code> (4150 lines, 13 blocks).
