@@ -100,13 +100,16 @@ const storageModalHTML = `
                          could destroy un-exported user data. Renamed to match
                          the actual filter. Future PR may add proper exportedAt
                          tracking via DB migration v3. -->
-                    <button class="btn secondary" onclick="clearOldEmailedBusinesses()">
+                    <!-- UI-1 FIX (2026-05-10): inline onclick handlers were
+                         blocked by MV3 default CSP (script-src 'self').
+                         Bound via addEventListener in DOMContentLoaded below. -->
+                    <button class="btn secondary" id="clearOldEmailedBtn">
                         🗑️ Clear Old Emailed Data (> 7 days)
                     </button>
-                    <button class="btn secondary" onclick="clearOldBusinesses()">
+                    <button class="btn secondary" id="clearOldBusinessesBtn">
                         ⏱️ Clear Old Data (> 30 days)
                     </button>
-                    <button class="btn" style="background: #ef4444; color: white;" onclick="confirmClearAll()">
+                    <button class="btn" style="background: #ef4444; color: white;" id="confirmClearAllBtn">
                         ⚠️ Clear ALL Data
                     </button>
                 </div>
@@ -125,8 +128,11 @@ const storageModalHTML = `
         </div>
 
         <div class="modal-footer">
-            <button class="btn primary" onclick="refreshStorageDetails()">🔄 Refresh</button>
-            <button class="btn secondary" onclick="closeStorageModal()">Close</button>
+            <!-- UI-1 FIX: same MV3 CSP issue, bound via addEventListener.
+                 Note id "closeStorageModalFooterBtn" to avoid collision with
+                 the header X button id="closeStorageModalBtn" (line 18). -->
+            <button class="btn primary" id="refreshStorageDetailsBtn">🔄 Refresh</button>
+            <button class="btn secondary" id="closeStorageModalFooterBtn">Close</button>
         </div>
     </div>
 </div>
@@ -136,10 +142,38 @@ const storageModalHTML = `
 document.addEventListener('DOMContentLoaded', () => {
     document.body.insertAdjacentHTML('beforeend', storageModalHTML);
 
-    // Attach event listener to Details button
+    // Attach event listener to Details button (opens modal)
     const detailsBtn = document.getElementById('storageDetailsBtn');
     if (detailsBtn) {
         detailsBtn.addEventListener('click', openStorageModal);
+    }
+
+    // UI-1 FIX (2026-05-10): bind 6 modal buttons via addEventListener.
+    // Pre-fix the cleanup buttons + footer Refresh/Close used inline onclick=
+    // handlers blocked by MV3 default CSP (script-src 'self'), so the modal
+    // had a non-responsive destructive-action panel. Additionally the header
+    // X (id="closeStorageModalBtn") had an id but NO listener bound — also
+    // dead. Both issues addressed here.
+    //
+    // The window.X exports below (line ~378) remain for backward-compat with
+    // any external caller that may invoke them directly; they are no longer
+    // required by the modal itself.
+    const buttonBindings = [
+        ['closeStorageModalBtn',       closeStorageModal],   // header X
+        ['closeStorageModalFooterBtn', closeStorageModal],   // footer Close
+        ['refreshStorageDetailsBtn',   refreshStorageDetails],
+        ['clearOldEmailedBtn',         clearOldEmailedBusinesses],
+        ['clearOldBusinessesBtn',      clearOldBusinesses],
+        ['confirmClearAllBtn',         confirmClearAll],
+    ];
+    for (const [id, handler] of buttonBindings) {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('click', handler);
+        } else {
+            // Defensive: log if HTML drifts from JS bindings.
+            console.warn(`[storage-modal] missing button id: ${id}`);
+        }
     }
 });
 

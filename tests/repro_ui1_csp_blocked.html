@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!--
+  REPRO UI-1: inline onclick blocked by MV3 default CSP
+
+  Bug: ui/storage-modal.js (lines 103, 106, 109, 128, 129) usa onclick="..."
+  inline. La extension non override il CSP nel manifest.json, quindi MV3
+  default `script-src 'self'; object-src 'self'` blocca tutti gli inline
+  event handlers. I bottoni Refresh / Close / Clear* / confirmClearAll
+  silenziosamente non funzionano in production.
+
+  Questo repro è isomorfo al bug:
+  - Carica un meta CSP equivalente al MV3 default
+  - Definisce 1 button con onclick inline
+  - Definisce 1 button con addEventListener (control: dovrebbe funzionare)
+
+  Procedura (60 sec):
+    1. Aprire questo file in Chrome (drag&drop su tab vuota o file://)
+    2. F12 → Console
+    3. Click sul button "Inline onclick (BUG path)"
+    4. Atteso console error rosso: "Refused to execute inline event
+       handler because it violates the following Content Security
+       Policy directive: 'script-src self'"
+    5. Click sul button "addEventListener (FIX path)" → alert OK funziona
+
+  Note: alcuni browser bypass-ano meta CSP per pagine file://. Per ground-
+  truth, caricare la extension reale via chrome://extensions Load unpacked
+  e cliccare i bottoni del Storage Modal.
+-->
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'self'">
+    <title>Repro UI-1 — CSP blocks inline onclick</title>
+    <style>
+        body { font-family: -apple-system, sans-serif; padding: 2em; max-width: 720px; margin: auto; }
+        button { padding: 0.5em 1em; margin: 0.5em; font-size: 14px; }
+        .bug { background: #fee; border: 1px solid #c00; }
+        .fix { background: #efe; border: 1px solid #0a0; }
+        pre { background: #f4f4f4; padding: 1em; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>Repro UI-1 — MV3 CSP blocks inline <code>onclick=</code></h1>
+
+    <p>Apri DevTools (F12) Console, poi clicca i bottoni:</p>
+
+    <button class="bug" onclick="alert('inline onclick fired')">
+        Inline onclick (BUG path) — should produce CSP error
+    </button>
+
+    <button class="fix" id="fixBtn">
+        addEventListener (FIX path) — should alert OK
+    </button>
+
+    <h2>Expected console output on first button click:</h2>
+    <pre>Refused to execute inline event handler because it violates the
+following Content Security Policy directive: "script-src 'self'".
+Either the 'unsafe-inline' keyword, a hash ('sha256-...'), or a
+nonce ('nonce-...') is required to enable inline execution.</pre>
+
+    <h2>Source bug (ui/storage-modal.js)</h2>
+    <pre>// Lines 103, 106, 109, 128, 129 — all blocked under MV3 default CSP
+&lt;button onclick="clearOldEmailedBusinesses()"&gt;...&lt;/button&gt;
+&lt;button onclick="clearOldBusinesses()"&gt;...&lt;/button&gt;
+&lt;button onclick="confirmClearAll()"&gt;...&lt;/button&gt;
+&lt;button onclick="refreshStorageDetails()"&gt;...&lt;/button&gt;
+&lt;button onclick="closeStorageModal()"&gt;...&lt;/button&gt;</pre>
+
+    <h2>Fix pattern (PR-2 will apply this)</h2>
+    <pre>// HTML:
+&lt;button id="clearOldEmailedBtn"&gt;...&lt;/button&gt;
+
+// JS (DOMContentLoaded):
+document.getElementById('clearOldEmailedBtn')
+        .addEventListener('click', clearOldEmailedBusinesses);</pre>
+
+    <script src="repro_ui1_csp_blocked.js"></script>
+</body>
+</html>
