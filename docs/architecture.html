@@ -1331,8 +1331,19 @@ sequenceDiagram
       <tr><td>3 (P1)</td><td>#34</td><td class="cell-mono">audit/B10-3-server-side-filter-clear-modal</td><td class="cell-mono">c7edd78</td><td>P1</td><td>fix(storage-modal): server-side filter for cleanup actions (B10-3 P1)</td></tr>
       <tr><td>3 (P1)</td><td>#35</td><td class="cell-mono">audit/B12-1-2-orphan-warning-handlers</td><td class="cell-mono">e12cbdc</td><td>P1×2</td><td>fix(area-search): wire orphan warning + captcha UI handlers (B12-1+B12-2 P1)</td></tr>
       <tr><td><strong>4 (P2/P3)</strong></td><td>#36</td><td class="cell-mono">audit/wave4-p2-p3-cleanup</td><td class="cell-mono">44df974</td><td>P2/P3×4</td><td>chore(audit): Wave 4 P2/P3 cleanup batch (B11-3, B11-5, B12-5, B9-1)</td></tr>
+      <tr><td><strong>5 (P0)</strong></td><td>—</td><td class="cell-mono">audit/B5-1-website-extraction-state-eviction-safe</td><td class="cell-mono">382b289</td><td>P0</td><td>fix(website-extractor): persist extraction state across SW eviction (B5-1 P0)</td></tr>
+      <tr><td><strong>5 (P1/P2)</strong></td><td>—</td><td class="cell-mono">audit/wave5-p1-p2-one-liners-batch</td><td class="cell-mono">0c070de</td><td>P1+P2×2</td><td>fix(audit): wave 5 P1/P2 one-liner cleanup batch (B5-6, B8-5, B6-3)</td></tr>
     </tbody>
   </table>
+  <p style="margin-top:8px;color:var(--fg-muted)">
+    Waves 1-4 are the original audit author's PR set (#16-#36 draft, GitHub-side
+    numbering not independently verified). Wave 5 was added during the
+    docs-sync iteration on 2026-05-10 by an independent agent following the
+    same 3-pass review methodology — adds 1 P0 (B5-1) + 3 hardening fixes
+    (B5-6 P1, B8-5 P2, B6-3 P2). Both wave-5 branches are pushed to
+    origin and discoverable via <code>git branch -r --list 'audit/*'</code>;
+    PR creation deferred to the human reviewer.
+  </p>
   <p style="margin-top:8px;color:var(--fg-muted)">
     ★ <code>B3-1</code> is graded "P0 CATASTROFICO" by the auditor (full TURBO_STATE
     loss on SW eviction = silent area-search corruption). Review priority within Wave 2.
@@ -1362,11 +1373,11 @@ sequenceDiagram
       <tr><td><code>B4-3</code></td><td>P1</td><td class="cell-mono">background/email-scraper-v2.js:145</td><td><code>setInterval(cleanupCircuitBreaker, …)</code> orphan ID — coupled to B4-2; collapse to inline check</td><td>OPEN (cleanup pass after B4-2 lands)</td></tr>
       <tr><td><code>B4-4</code></td><td>P1</td><td class="cell-mono">background/email-scraper-v2.js:483,800</td><td><code>currentUserAgentIndex</code> reset on wake (MV3-3 confirm) — anti-detection compromised on rotating-headers path</td><td>OPEN</td></tr>
       <tr><td><code>B4-5</code></td><td>P2</td><td class="cell-mono">background/email-scraper-v2.js:1153-1164</td><td><code>parseHTMLInOffscreen</code> Promise.race timeout — <code>setTimeout</code> not cleared on success path → 10 s closure leak</td><td>OPEN</td></tr>
-      <tr><td><code>B5-1</code></td><td><strong>P0</strong></td><td class="cell-mono">background/website-extractor.js:31-35,128</td><td><code>websiteExtractionState</code> + local <code>queue</code> array lost on eviction → silent stop, UI/state mismatch</td><td>OPEN</td></tr>
+      <tr><td><code>B5-1</code></td><td><strong>P0</strong></td><td class="cell-mono">background/website-extractor.js:31-35,128</td><td><code>websiteExtractionState</code> + local <code>queue</code> array lost on eviction → silent stop, UI/state mismatch</td><td>FIXED-PENDING-MERGE: <code>audit/B5-1-website-extraction-state-eviction-safe</code> @ <code>382b289</code> (21/21 tests; respawn at module-load + storage-backed state; queue re-derived idempotently from <code>getBusinessesWithoutWebsite()</code>)</td></tr>
       <tr><td><code>B5-5</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:227-263</td><td>No error-rate / circuit-breaker on <code>extractWebsiteFromGMB</code> — wastes 90+ tab opens on sustained failure</td><td>OPEN</td></tr>
-      <tr><td><code>B5-6</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:287-294</td><td><code>looksLikeDomain</code> regex caps TLD ≤ 6 chars — misses <code>.museum</code>, <code>.versicherung</code>, etc.</td><td>OPEN (1-line fix)</td></tr>
+      <tr><td><code>B5-6</code></td><td>P1</td><td class="cell-mono">background/website-extractor.js:287-294 + background/area-search.js:1523-1540</td><td><code>looksLikeDomain</code> regex caps TLD ≤ 6 chars — misses <code>.museum</code>, <code>.versicherung</code>, etc. (TWO copies of the helper, both updated)</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (25/25 tests)</td></tr>
       <tr><td><code>B6-2</code></td><td>P1</td><td class="cell-mono">background/jobQueue.js:124-173</td><td><code>add(jobFunction, …)</code> closures non-serializable → bypass persistence path; needs call-site audit</td><td>OPEN (audit step pending)</td></tr>
-      <tr><td><code>B6-3</code></td><td>P2</td><td class="cell-mono">background/index.js:2157-2173 + jobQueue.js:1172</td><td><code>chrome.runtime.onSuspend</code> "best effort" — autosave gap up to 30 s pre-eviction</td><td>OPEN (mitigation: shorten autosave to 10 s)</td></tr>
+      <tr><td><code>B6-3</code></td><td>P2</td><td class="cell-mono">background/index.js:228 + jobQueue.js:1172</td><td><code>chrome.runtime.onSuspend</code> "best effort" — autosave gap up to 30 s pre-eviction</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (autosave 30 s → 10 s)</td></tr>
       <tr><td><code>B6-4</code></td><td>P1</td><td class="cell-mono">jobQueue.js:64-66 + email-scraper-v2.js:95</td><td>Two independent circuit-breakers — jobQueue dispatches to <code>example.com</code> while email-scraper has it OPEN</td><td>OPEN (couple after B4-2)</td></tr>
       <tr><td><code>B6-5</code></td><td>P2</td><td class="cell-mono">lib/enrichmentRetryQueue.js (full)</td><td>Module-level singleton, in-memory queue — eviction-prone (suspected, defer to lib audit)</td><td>DEFERRED → B11-6</td></tr>
       <tr><td><code>B7-1</code></td><td>P2</td><td class="cell-mono">background/offscreen-manager.js:20</td><td><code>let offscreenCreating = null</code> lock not eviction-safe — 3 wake-concurrent callers race past it (Chrome guard catches the throw)</td><td>OPEN</td></tr>
@@ -1375,8 +1386,8 @@ sequenceDiagram
       <tr><td><code>B8-2</code></td><td>P1</td><td class="cell-mono">lib/db.js:389-402</td><td>Schema migration <code>throws</code> = transaction abort = permanent DB breakage post-update; no surface to UI</td><td>OPEN</td></tr>
       <tr><td><code>B8-3</code></td><td>P1</td><td class="cell-mono">lib/db.js:652-680</td><td><code>getBusinessesWithoutWebsite()</code> cursor full-scan — O(N) on 10K+ businesses → 0.5–2 s lock per call</td><td>OPEN (needs migration v3 to add <code>hasWebsite</code> index)</td></tr>
       <tr><td><code>B8-4</code></td><td>P3</td><td class="cell-mono">lib/db.js:1153</td><td><code>dbInstance</code> singleton lost on eviction — <strong>verified safe</strong>: IDB persists on disk, connection re-opens lazily in ~50 ms</td><td>DOWNGRADED P0→P3</td></tr>
-      <tr><td><code>B8-5</code></td><td>P2</td><td class="cell-mono">lib/db.js:94,100-104</td><td><code>MUTEX_TIMEOUT</code> 30 s on burst-concurrent batch saves — edge case on slow HDD</td><td>OPEN (one-liner: bump to 60 s)</td></tr>
-      <tr><td><code>B8-6</code></td><td>P2</td><td class="cell-mono">lib/db.js:485-491</td><td><code>saveBusiness</code> single-put missing <code>googleMapsUrl</code> validation — opaque <code>DataError</code> if caller forgets key</td><td>OPEN (one-liner)</td></tr>
+      <tr><td><code>B8-5</code></td><td>P2</td><td class="cell-mono">lib/db.js:94,1071</td><td><code>MUTEX_TIMEOUT</code> 30 s on burst-concurrent batch saves — edge case on slow HDD</td><td>FIXED-PENDING-MERGE: <code>audit/wave5-p1-p2-one-liners-batch</code> @ <code>0c070de</code> (30 s → 60 s + per-call <code>options.mutexTimeoutMs</code> override)</td></tr>
+      <tr><td><code>B8-6</code></td><td>P2</td><td class="cell-mono">lib/db.js:473-479</td><td><code>saveBusiness</code> single-put missing <code>googleMapsUrl</code> validation — opaque <code>DataError</code> if caller forgets key</td><td>ALREADY-FIXED-IN-MAIN: re-verified 2026-05-10 — <code>lib/db.js:475-479</code> on <code>origin/main</code> already throws <code>'[DB SAVE FAILURE] Business must have googleMapsUrl'</code>. Stale finding from a pre-audit snapshot.</td></tr>
       <tr><td><code>B9-3</code></td><td>P2</td><td class="cell-mono">ui/sidepanel.js:18-49</td><td>Module-level <code>state</code> object lost when sidepanel closes/reopens — progress reverts to 0 %, <code>pendingImportUrls</code> dropped</td><td>OPEN</td></tr>
       <tr><td><code>B9-5</code></td><td>P2</td><td class="cell-mono">ui/sidepanel.js:239</td><td><code>statsRefreshInterval = setInterval(loadStats, 3000)</code> = 1200 polls/h → DB lock window on 10K-DBs</td><td>OPEN (switch to event-driven push)</td></tr>
       <tr><td><code>B9-6</code></td><td>P1?</td><td class="cell-mono">ui/sidepanel-reset.js (46 L)</td><td>Suspected pattern issue (top-level state manipulation, possibly missing <code>await</code> on storage clear) — not yet read</td><td>OPEN (audit pending)</td></tr>
@@ -1397,17 +1408,23 @@ sequenceDiagram
   semantic review (which fields are stateful vs cache, what the recovery semantics look like).</p>
 
   <h3>11.4 Remaining open work — recommended ordering for the next audit pass</h3>
+  <p>Updated 2026-05-10 after the wave-5 doc-sync iteration. Items moved to
+  the "fixed-pending-merge" tracker in §11.1 are struck through.</p>
   <ol>
-    <li><strong>B3-2 (P0)</strong> — must land coupled with B3-1 (already in PR draft #19): the
-      <code>_runLoopSentinel</code> fix is a hard architectural prerequisite, not a follow-up.</li>
-    <li><strong>B5-1 (P0)</strong> — the <code>websiteExtractionState</code> + local <code>queue</code> double-loss
-      is a silent stop with UI/state mismatch; same fix shape as B3-1, smaller scope.</li>
+    <li><s><strong>B3-2 (P0)</strong></s> — <strong>SUBSUMED</strong> in PR #19 (run-loop re-attach +
+      "no carry-over" sentinel semantics). Doc updated.</li>
+    <li><s><strong>B5-1 (P0)</strong></s> — <strong>FIXED-PENDING-MERGE</strong> in
+      <code>audit/B5-1-website-extraction-state-eviction-safe</code> (wave 5).</li>
     <li><strong>B11-6 cluster (P0/P1)</strong> — schedule a 1-week dedicated audit;
-      pick libs in dependency order (CircuitBreaker → AutoScaler → SessionPool → SystemMonitor → others).</li>
-    <li>P1 OPEN one-liners that don't depend on bigger refactors: <code>B5-6</code>,
-      <code>B8-5</code>, <code>B8-6</code>, <code>B6-3</code> (autosave 30s→10s), <code>B4-5</code>.</li>
+      pick libs in dependency order (CircuitBreaker → AutoScaler → SessionPool → SystemMonitor → others).
+      <em>Audit scoping in progress — see §11.5.</em></li>
+    <li>P1 OPEN one-liners — <s><code>B5-6</code></s>, <s><code>B8-5</code></s>,
+      <s><code>B8-6</code></s> (already in main), <s><code>B6-3</code></s> all closed in
+      <code>audit/wave5-p1-p2-one-liners-batch</code>. Remaining: <code>B4-5</code>
+      (offscreen Promise.race timer leak — small refactor).</li>
     <li>P2 architectural debt: <code>B7-3</code> (port-based ping), <code>B8-3</code> (hasWebsite index +
-      migration v3), <code>B9-5</code> (event-driven stats).</li>
+      migration v3), <code>B9-5</code> (event-driven stats), <code>B1-3</code> (alarm-based init retry),
+      <code>B1-4</code> (chrome.runtime.onStartup listener), <code>B2-2</code> (location.reload mid-scrape lock).</li>
   </ol>
 
   <p style="margin-top:18px;color:var(--fg-muted)">
