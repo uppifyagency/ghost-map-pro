@@ -230,6 +230,39 @@ export class DOMObserver {
             // landed before our listener was armed.
             window.postMessage({ type: 'gmp:detail:flag-request' }, location.origin);
 
+            // B2-1 FIX (2026-05-10): periodic re-arm of the watcher poll.
+            // The MAIN-world watcher (maps-state-watcher.js:115,542) caps
+            // polling at MAX_POLL_MS = 5 min. After 5 min of polling, the
+            // setInterval is cleared and the watcher goes silent — meaning
+            // any new business cards loaded via SPA scroll/navigation are
+            // NOT captured into _stateBusinessMap. The watcher only re-arms
+            // when it receives a `gmp:state-map-request` postMessage. Pre-
+            // fix that request was sent ONCE at observer start, so 5 min
+            // later the state map went stale.
+            //
+            // Fix: send the request every 4 minutes (50 % below MAX_POLL_MS)
+            // so `pollStartedAt` is always reset before the watcher times
+            // out. The watcher's lastMapJson dedupe ensures repeated
+            // requests with no new data don't post duplicate maps.
+            //
+            // Defensive: null-check before assigning to avoid leaking timers
+            // if _setupStateMapListener is somehow called twice. Inside the
+            // interval callback, also guard on `_stateMessageListener` so a
+            // leaked timer post-teardown silently no-ops.
+            const STATE_REARM_MS = 4 * 60 * 1000;
+            if (!this._stateRearmTimer) {
+                this._stateRearmTimer = setInterval(() => {
+                    // Guard: don't post if listener was torn down (defensive
+                    // against leaked timers, e.g. if clearInterval missed).
+                    if (!this._stateMessageListener) return;
+                    try {
+                        window.postMessage({ type: 'gmp:state-map-request' }, location.origin);
+                    } catch (err) {
+                        logger.debug(`[R-STATE] re-arm postMessage failed: ${err?.message}`);
+                    }
+                }, STATE_REARM_MS);
+            }
+
             // R-STATE FALLBACK (2026-05-05): if the manifest-declared MAIN-
             // world content script failed to install (Chrome version, race
             // condition, or extension reload without page refresh), self-
@@ -277,6 +310,12 @@ export class DOMObserver {
             if (this._stateFallbackTimer) {
                 clearTimeout(this._stateFallbackTimer);
                 this._stateFallbackTimer = null;
+            }
+            // B2-1 FIX (2026-05-10): clear the periodic re-arm timer so it
+            // doesn't continue posting requests at a dead listener.
+            if (this._stateRearmTimer) {
+                clearInterval(this._stateRearmTimer);
+                this._stateRearmTimer = null;
             }
             this._stateCidPhoneMap.clear();
             this._stateCidPhoneMapSize = 0;
