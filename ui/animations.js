@@ -115,7 +115,35 @@ function createSkeleton(width = '100%', height = '20px') {
 // ============================================
 // CONFETTI CELEBRATION
 // ============================================
+
+// UI-9 FIX (2026-05-10): rate-limit + stack-limit confetti() invocations.
+// Pre-fix, every call appended a new full-viewport container with 50
+// particles AND scheduled a setTimeout 3000 ms to remove it. If the SW
+// emitted stats_update fast enough (multiple milestones inside the 3 s
+// window — possible during bulk imports / large area-search batches),
+// the DOM accumulated overlapping particle containers. Each container
+// is a fixed pos:fixed element with z-index 9999 covering the viewport
+// — visually no worse than one, but every additional one is wasted DOM
+// + paint cost.
+//
+// Limits:
+//   • DEBOUNCE_MS: collapse calls within 250 ms to one (a UI milestone
+//     is a single event, even if the trigger fires N times).
+//   • MAX_CONCURRENT_CONTAINERS: hard cap on active particle containers.
+//     Excess calls are no-ops with a debug log — celebration matters
+//     once, not five times stacked.
+const _CONFETTI_DEBOUNCE_MS = 250;
+const _CONFETTI_MAX_CONCURRENT = 2;
+let _lastConfettiAt = 0;
+let _activeConfettiContainers = 0;
+
 function confetti(options = {}) {
+    const now = Date.now();
+    if (now - _lastConfettiAt < _CONFETTI_DEBOUNCE_MS) return;
+    if (_activeConfettiContainers >= _CONFETTI_MAX_CONCURRENT) return;
+    _lastConfettiAt = now;
+    _activeConfettiContainers++;
+
     const {
         particleCount = 50,
         spread = 60,
@@ -165,7 +193,12 @@ function confetti(options = {}) {
         container.appendChild(particle);
     }
 
-    setTimeout(() => container.remove(), 3000);
+    // UI-9: decrement the active-containers counter when this one is
+    // removed so the cap accurately reflects real on-screen state.
+    setTimeout(() => {
+        container.remove();
+        _activeConfettiContainers = Math.max(0, _activeConfettiContainers - 1);
+    }, 3000);
 }
 
 // ============================================
