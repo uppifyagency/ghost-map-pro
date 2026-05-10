@@ -95,6 +95,15 @@ const statistics = getStatistics();
 // Track active tab operations to prevent leaks
 const activeTabs = new Set();
 
+// B5-3 P0 FIX (2026-05-10): map tabId → windowId for popup-based cleanup.
+// Each entry mirrors an `activeTabs.add(tabId)` from createTab so cleanupTab
+// can close the *whole* popup window via chrome.windows.remove (which also
+// closes the inner tab atomically). Without this map we'd have to call
+// chrome.tabs.get(tabId) at cleanup time to recover the windowId — extra
+// RPC + risk of orphan popups if the tab was already closed.
+/** @type {Map<number, number>} */
+const activeTabWindows = new Map();
+
 /**
  * Check if a tab still exists
  * @param {number} tabId - Tab ID to check
@@ -467,24 +476,53 @@ export async function scrapeWithTab(business, options = {}) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Create a new Chrome tab with the given URL
+ * Create a new Chrome tab inside a minimized popup window with the given URL.
+ *
+ * B5-3 P0 FIX (2026-05-10): switched from `chrome.tabs.create({active:false})`
+ * to `chrome.windows.create({type:'popup', state:'minimized'})`. Pre-fix
+ * each fallback opened a tab in the user's main window — visible flicker,
+ * tab strip pollution, browsing disruption when many tabs were opened.
+ * Post-fix: tab is in its own minimized popup window, doesn't touch the
+ * user's main window. Same pattern as area-search.js (line ~785) and
+ * website-extractor.js extractWebsiteFromGMB (B5-3 sibling fix).
+ *
+ * The returned object exposes `id` (tab id, used by all callers for
+ * scripting.executeScript / sendMessage) and `_windowId` (internal —
+ * used by cleanupTab to close the popup window).
+ *
  * @param {string} url - URL to open
  * @param {Object} config - Configuration object
- * @returns {Promise<chrome.tabs.Tab|null>} Created tab or null on failure
+ * @returns {Promise<{id: number, _windowId: number} | null>} Created tab or null on failure
  */
 async function createTab(url, config) {
     try {
-        const tab = await chrome.tabs.create({
+        // B5-3 fix: popup window instead of tab in user's main window.
+        const popupWindow = await chrome.windows.create({
             url,
-            active: false // Don't steal focus from user
+            type: 'popup',
+            state: 'minimized',
+            width: 600,
+            height: 400
         });
 
-        // Track for cleanup
-        activeTabs.add(tab.id);
+        const innerTab = popupWindow.tabs?.[0];
+        if (!innerTab?.id) {
+            // Cleanup: orphan popup with no tab id is unrecoverable.
+            if (popupWindow.id) await chrome.windows.remove(popupWindow.id).catch(() => { });
+            logger.error('[TAB] Popup created but no inner tab id returned');
+            return null;
+        }
 
-        return tab;
+        // Track for cleanup. We track the TAB id (existing API surface) but
+        // also stash the WINDOW id both on the tab object (for callers that
+        // want it) and in the activeTabWindows map (consumed by cleanupTab).
+        activeTabs.add(innerTab.id);
+        activeTabWindows.set(innerTab.id, popupWindow.id);
+        innerTab._windowId = popupWindow.id;
+
+        return innerTab;
     } catch (error) {
-        logger.error(`[TAB] Failed to create tab: ${error.message}`);
+        logger.error(`[TAB] Failed to create popup window: ${error.message}`);
         return null;
     }
 }
@@ -775,25 +813,83 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
 }
 
 /**
- * Safely close a tab
+ * Safely close a tab and its enclosing popup window.
+ *
+ * B5-3 P0 FIX (2026-05-10): when the tab was created via createTab() it
+ * lives inside a minimized popup window — closing only the tab leaves
+ * the popup window orphaned (empty popup window in user's window list).
+ * This function now prefers `chrome.windows.remove(windowId)` which
+ * closes the popup AND its inner tab atomically.
+ *
+ * Fallback to `chrome.tabs.remove(tabId)` is kept as a safety net in
+ * case `cleanupTab` ever runs against a tab id that was NOT created via
+ * createTab (currently no such call site exists, but the fallback
+ * preserves correct behavior if one is ever introduced — and avoids
+ * silently dropping cleanup work).
+ *
+ * Note for `tabs.onRemoved` listeners: window-level removal triggers
+ * onRemoved for every contained tab — listeners must be idempotent.
+ *
  * @param {number} tabId - Tab ID to close
  * @returns {Promise<void>}
  */
 async function cleanupTab(tabId) {
     try {
-        // Remove from tracking
+        // Remove from tracking (both Set and Map) before issuing the close
+        // so concurrent cleanupTab() calls don't double-issue chrome.windows.remove.
         activeTabs.delete(tabId);
+        const windowId = activeTabWindows.get(tabId);
+        activeTabWindows.delete(tabId);
 
-        // Check if tab still exists
-        const tab = await chrome.tabs.get(tabId).catch(() => null);
-
-        if (tab) {
-            logger.info(`[TAB] Closing tab (id: ${tabId})...`);
-            await chrome.tabs.remove(tabId);
-            logger.info(`[TAB] ✓ Tab closed`);
+        if (windowId !== undefined) {
+            // Fast path: tab was created by our createTab() in this SW
+            // lifetime — close the whole popup window (closes inner tab
+            // atomically).
+            logger.info(`[TAB] Closing popup window (windowId: ${windowId}, tabId: ${tabId})...`);
+            await chrome.windows.remove(windowId).catch((err) => {
+                // Window may already be closed (user closed it manually,
+                // or a sibling cleanupTab raced us). Acceptable.
+                logger.debug(`[TAB] Window remove note: ${err?.message || err}`);
+            });
+            logger.info(`[TAB] ✓ Popup window closed`);
+        } else {
+            // Recovery path: activeTabWindows lookup returned undefined.
+            // Reasons: (a) SW eviction wiped the in-memory Map but the
+            // persisted active-tabs ledger (B5-4) preserved the tabId;
+            // (b) concurrent cleanupTab drained the map first; or (c)
+            // anomaly. We log WARN here so production telemetry surfaces
+            // unexpected fallback rates.
+            //
+            // CRITICAL SAFETY: do NOT blindly chrome.windows.remove(tab.windowId)
+            // — if the tab somehow lives in the user's main window, that
+            // would close the user's entire browsing window. Verify the
+            // window's type === 'popup' before removing.
+            logger.warn(`[TAB] cleanupTab fallback path (tabId: ${tabId}) — Map missing windowId`);
+            const tab = await chrome.tabs.get(tabId).catch(() => null);
+            if (!tab) {
+                // Tab already gone — nothing to do.
+                return;
+            }
+            const recoveredWindowId = tab.windowId;
+            if (typeof recoveredWindowId === 'number') {
+                const win = await chrome.windows.get(recoveredWindowId).catch(() => null);
+                if (win && win.type === 'popup') {
+                    logger.info(`[TAB] Closing recovered popup window (windowId: ${recoveredWindowId})...`);
+                    await chrome.windows.remove(recoveredWindowId).catch((err) => {
+                        logger.debug(`[TAB] Window remove note (recovery): ${err?.message || err}`);
+                    });
+                    return;
+                }
+                // Window exists but is NOT a popup → don't touch it. Close
+                // only the tab.
+                logger.warn(`[TAB] Recovered window is type=${win?.type ?? 'unknown'} — closing tab only`);
+            }
+            await chrome.tabs.remove(tabId).catch((err) => {
+                logger.debug(`[TAB] Tab remove note (fallback): ${err?.message || err}`);
+            });
         }
     } catch (error) {
-        // Tab might already be closed
+        // Tab/window might already be closed
         logger.debug(`[TAB] Cleanup note: ${error.message}`);
     }
 }
@@ -876,13 +972,20 @@ function getOrderedPages(baseUrl, maxPages) {
 export async function forceCleanupAllTabs() {
     logger.info(`[TAB FALLBACK] Force cleanup: ${activeTabs.size} active tab(s)`);
 
-    const promises = [];
-    for (const tabId of activeTabs) {
-        promises.push(cleanupTab(tabId));
-    }
+    // Snapshot the tabId list before kicking off cleanup — cleanupTab mutates
+    // activeTabs/activeTabWindows internally, and iterating the live Set while
+    // mutating it is a footgun even though Set's iteration is well-defined.
+    const tabIds = [...activeTabs];
+
+    const promises = tabIds.map(tabId => cleanupTab(tabId));
 
     await Promise.allSettled(promises);
+
+    // Defensive clear in case cleanupTab() failed for some entries — leaving
+    // them in the map would leak memory and confuse subsequent createTab()
+    // operations into thinking we still have active windows.
     activeTabs.clear();
+    activeTabWindows.clear();
 
     logger.info(`[TAB FALLBACK] ✓ Force cleanup complete`);
 }
