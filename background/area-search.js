@@ -1530,8 +1530,10 @@ async function extractEnhanced(tabId) {
                     const parts = str.split('.');
                     if (parts.length < 2) return false;
 
+                    // B5-6 fix: TLD upper bound 6 → 24 to cover modern ICANN
+                    // TLDs (.museum, .versicherung, .construction, …).
                     const tld = parts[parts.length - 1];
-                    if (tld.length < 2 || tld.length > 6 || !/^[a-z]+$/.test(tld)) return false;
+                    if (tld.length < 2 || tld.length > 24 || !/^[a-z]+$/.test(tld)) return false;
 
                     const domain = parts[parts.length - 2];
                     if (domain.length < 1) return false;

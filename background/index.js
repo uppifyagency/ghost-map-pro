@@ -225,8 +225,12 @@ async function initialize() {
         logger.info(`AutoScaler initialized: ${autoScaler.toString()}`);
 
         // CRAWLEE PHASE 3.3: Initialize JobQueue with persistence
+        // B6-3: 30000 → 10000. chrome.runtime.onSuspend is "best effort" in
+        // MV3 (Chrome may evict without firing it), so auto-save interval
+        // bounds the worst-case in-flight loss. 10 s × ~5KB jobs ≈ 30KB/min
+        // storage write — negligible. Hardening, no measured production loss.
         await jobQueue.initialize({
-            autoSaveIntervalMs: 30000,     // Save every 30 seconds
+            autoSaveIntervalMs: 10000,
             loadFromStorage: true
         });
         logger.info('JobQueue persistence enabled');
