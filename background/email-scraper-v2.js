@@ -23,8 +23,11 @@ import { logger } from '../lib/utils.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 import { updateBusiness } from '../lib/db.js';
 import { setupOffscreenDocument } from './offscreen-manager.js'; // HIGH FIX #5
-import { getSessionPool, initializeSessionPool } from '../lib/SessionPool.js';
-import { getStatistics, setSessionPoolForStats } from '../lib/Statistics.js';
+// B4-1: SessionPool no longer eager-imported — resolved lazily via _getPool()
+// from ServiceContainer to preserve restoreFromStorage semantics. The unused
+// getSessionPool/initializeSessionPool/setSessionPoolForStats imports are
+// removed to enforce the discipline.
+import { getStatistics } from '../lib/Statistics.js';
 import { getNavigationHooks } from '../lib/NavigationHooks.js';
 // M3-MISS1: Removed unused createBusinessContext, createPageContext, getContextPool imports
 import { getAutoScaler } from '../lib/AutoScaler.js';
@@ -33,46 +36,37 @@ import { scrapeWithTab, shouldRetryWithTab } from './TabScraperFallback.js';
 import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
 
-// Initialize singletons at module load (Crawlee-inspired)
-// BUG-006 FIX: Use same configuration as area-search.js to ensure singleton is shared
-// The first call to getSessionPool creates the instance with these params
-// Subsequent calls (from area-search.js) return the same instance
-const sessionPool = getSessionPool({
-    maxPoolSize: 20,            // Match area-search.js
-    maxUsageCount: 30,          // Match area-search.js
-    // STRANGE-BEHAVIOR-FIX-002: Increased from 3 to 5 to prevent premature retirement
-    // Sessions were retiring after only 8-11 uses due to 3 quick Cloudflare/CAPTCHA blocks
-    maxErrorScore: 5,
-    maxAgeSecs: 1800  // 30 minutes
-});
+// ═══════════════════════════════════════════════════════════════════════════
+// B4-1 P0 FIX: Lazy SessionPool access via DI container
+// ─────────────────────────────────────────────────────────────────────────
+// Pre-fix: this module called `getSessionPool({...config...})` at module
+// load time, BEFORE `index.js initialize()` could call
+// `initializeSessionPool({restoreFromStorage: true, ...})`. This created a
+// pool WITHOUT restoreFromStorage — defeating session persistence entirely.
+// Every SW wake → fresh pool → 0 sessions restored from disk.
+//
+// Fix: NEVER touch SessionPool at module load. Resolve lazily from the
+// ServiceContainer (registered by index.js initialize() after the
+// authoritative initializeSessionPool call). All call sites use _getPool().
+//
+// Same lazy pattern for Statistics (depends on SessionPool wiring).
+//
+// Other singletons (NavigationHooks, AutoScaler, SystemMonitor) remain
+// eager-init since they don't have storage-restore semantics.
+// ═══════════════════════════════════════════════════════════════════════════
 
-const statistics = getStatistics({
-    logIntervalSecs: 120  // Log every 2 minutes
-});
-
-// CRAWLEE PHASE 2: Navigation Hooks
+// Eager init for singletons WITHOUT storage-restore semantics:
 const navigationHooks = getNavigationHooks();
-
-// M3-MISS1: Removed unused contextPool initialization
-
-// CRAWLEE PHASE 3: AutoScaler and SystemMonitor (singletons, initialized in index.js)
 const autoScaler = getAutoScaler();
 const systemMonitor = getSystemMonitor();
 
-// Register SessionPool with Statistics for integrated reporting
-setSessionPoolForStats(sessionPool);
-logger.info('[EmailScraper] SessionPool registered with Statistics for integrated reporting');
 logger.info(`[EmailScraper] Navigation Hooks enabled with ${navigationHooks.postHooks.length} post-hooks`);
 logger.info(`[EmailScraper] AutoScaler ready: ${autoScaler.toString()}`);
 
 // M8-MISS1: Register email scraper dependencies in ServiceContainer
-// These are available via container.get() for cross-module resolution
-if (!container.has('sessionPool')) {
-    container.register('sessionPool', sessionPool);
-}
-if (!container.has('statistics')) {
-    container.register('statistics', statistics);
-}
+// These are available via container.get() for cross-module resolution.
+// NOTE: sessionPool & statistics are registered by index.js initialize()
+// — NOT here, to preserve restoreFromStorage semantics (B4-1 fix).
 if (!container.has('navigationHooks')) {
     container.register('navigationHooks', navigationHooks);
 }
@@ -80,6 +74,38 @@ if (!container.has('robotsCompliance')) {
     container.register('robotsCompliance', robotsCompliance);
 }
 logger.info('[EmailScraper] Dependencies registered in ServiceContainer');
+
+/**
+ * B4-1 lazy getter for SessionPool.
+ * Throws if called before index.js initialize() has registered the pool —
+ * prevents accidental creation of a pool without restoreFromStorage.
+ * @private
+ * @returns {ReturnType<typeof getSessionPool>}
+ */
+function _getPool() {
+    if (!container.has('sessionPool')) {
+        throw new Error(
+            '[EmailScraper] SessionPool not yet initialized. ' +
+            'index.js initialize() must complete before email scraping. ' +
+            'See B4-1 fix: HANDOFF_ULTRAREVIEW_BLOCKS.md'
+        );
+    }
+    return container.get('sessionPool');
+}
+
+/**
+ * B4-1 lazy getter for Statistics.
+ * Statistics is wired with SessionPool — depends on B4-1 lazy init.
+ * @private
+ */
+function _getStats() {
+    if (container.has('statistics')) {
+        return container.get('statistics');
+    }
+    // Fallback: index.js may not have registered statistics yet.
+    // This only happens early in init; downstream consumers tolerate it.
+    return getStatistics({ logIntervalSecs: 120 });
+}
 
 // =============================================================================
 // MEMORY SAFETY LIMITS - BLOCK-M3 FIX: Use CONFIG instead of hardcoded values
@@ -820,7 +846,7 @@ export function getRotatingHeaders() {
  * @returns {Promise<{headers: Object, sessionId: string}>} Headers and session ID for tracking
  */
 export async function getSessionHeaders() {
-    const session = await sessionPool.getSession();
+    const session = await _getPool().getSession();
 
     return {
         headers: session.headers,
@@ -970,7 +996,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         clearTimeout(timeoutId);
 
         // CRAWLEE FEATURE 1.2: Handle blocked status codes
-        const statusResult = sessionPool.handleStatusCode(sessionId, response.status, domain);
+        const statusResult = _getPool().handleStatusCode(sessionId, response.status, domain);
         if (statusResult.retired) {
             // Session was retired, need to fail this request
             throw new Error(`Session retired due to ${response.status} ${statusResult.reason}`);
@@ -1001,12 +1027,12 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         // Handle hook-detected blocks
         if (postResult.block) {
             logger.warn(`[NavigationHooks] 🚫 Block detected: ${postResult.blockReason} for ${url}`);
-            sessionPool.markBad(sessionId, domain);
+            _getPool().markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for hook-detected blocks
             recordCircuitFailure(domain);
 
-            statistics.recordRequest({
+            _getStats().recordRequest({
                 duration,
                 success: false,
                 domain,
@@ -1025,12 +1051,12 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         if (isCloudflareChallenge(html)) {
             logger.warn(`[CLOUDFLARE] Challenge detected: ${url}`);
             // Record as blocked session
-            sessionPool.markBad(sessionId, domain);
+            _getPool().markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for Cloudflare blocks
             recordCircuitFailure(domain);
 
-            statistics.recordRequest({
+            _getStats().recordRequest({
                 duration,
                 success: false,
                 domain,
@@ -1044,8 +1070,8 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         const MIN_VALID_HTML_LENGTH = 100;
         if (!html || html.length < MIN_VALID_HTML_LENGTH) {
             logger.warn(`[EMPTY_HTML] Response too short (${html?.length || 0} chars) for ${url}`);
-            sessionPool.markBad(sessionId, domain);
-            statistics.recordRequest({
+            _getPool().markBad(sessionId, domain);
+            _getStats().recordRequest({
                 duration,
                 success: false,
                 domain,
@@ -1055,8 +1081,8 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         }
 
         // Record success
-        sessionPool.markGood(sessionId, domain);
-        statistics.recordRequest({
+        _getPool().markGood(sessionId, domain);
+        _getStats().recordRequest({
             duration,
             success: true,
             domain,
@@ -1093,7 +1119,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         // P1-001 FIX: Only mark session as bad for blocking errors, NOT for 404
         // 404 means the page doesn't exist, not that we're blocked
         if (!isNotFoundError) {
-            sessionPool.markBad(sessionId, domain);
+            _getPool().markBad(sessionId, domain);
         } else {
             logger.debug(`[SessionPool] Skipping markBad for 404 (page not found, not a block)`);
         }
@@ -1103,7 +1129,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             recordCircuitFailure(domain);
         }
 
-        statistics.recordRequest({
+        _getStats().recordRequest({
             duration,
             success: false,
             domain,
@@ -1214,7 +1240,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     if (isCircuitOpen(domain)) {
         const duration = Date.now() - startTime;
         logger.warn(`[CIRCUIT] ⏭️ Skipping ${business.title} - domain ${domain} is circuit-open`);
-        statistics.recordRequest({
+        _getStats().recordRequest({
             duration,
             success: false,
             domain,
@@ -1306,7 +1332,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 homepageResult.emails.forEach(email => {
                     if (allEmails.size < MAX_EMAILS_PER_BUSINESS) {
                         allEmails.add(normalizeEmail(email));
-                        statistics.recordEmail(true);
+                        _getStats().recordEmail(true);
                     }
                 });
                 successfulPage = homepageUrl;
@@ -1344,7 +1370,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
                     // Record success and return immediately
                     recordCircuitSuccess(domain);
-                    statistics.recordBusinessProcessed(true);
+                    _getStats().recordBusinessProcessed(true);
                     return {
                         emails: emailList,
                         socialLinks,
@@ -1373,7 +1399,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         if (homepageEmailsFound && CONFIG.emailScraping.stopOnFirstSuccess) {
             logger.info(`[SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages`);
             recordCircuitSuccess(domain);
-            statistics.recordBusinessProcessed(true);
+            _getStats().recordBusinessProcessed(true);
             return {
                 emails: Array.from(allEmails),
                 socialLinks,
@@ -1512,7 +1538,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                         if (allEmails.size < MAX_EMAILS_PER_BUSINESS) {
                             allEmails.add(normalizeEmail(email));
                             // Record email found
-                            statistics.recordEmail(true);
+                            _getStats().recordEmail(true);
                         }
                     });
                     successfulPage = currentPage;
@@ -1702,7 +1728,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 tabResult.emails.forEach(email => {
                     if (allEmails.size < MAX_EMAILS_PER_BUSINESS) {
                         allEmails.add(normalizeEmail(email));
-                        statistics.recordEmail(true);
+                        _getStats().recordEmail(true);
                     }
                 });
 
@@ -1755,9 +1781,9 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     logger.info(`└────────────────────────────────────────\n`);
 
     // Log current statistics
-    const stats = statistics.getStats();
+    const stats = _getStats().getStats();
     logger.info(`[STATS] Session: ${stats.requestsFinished} requests, ${stats.emailsFound} emails, ${stats.successRate} success rate`);
-    statistics.logProgress();
+    _getStats().logProgress();
 
     const updates = {
         email: emailList.join(', ') || '',
@@ -1780,7 +1806,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
     // Record business processing with email status (moved from start to end)
     const foundEmail = allEmails.size > 0;
-    statistics.recordBusinessProcessed(foundEmail);
+    _getStats().recordBusinessProcessed(foundEmail);
 
     // FIX-003: Record circuit breaker result
     if (foundEmail) {
@@ -1818,7 +1844,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
  * @returns {Object} Complete statistics object
  */
 export function getCrawlerStats() {
-    return statistics.getStats();
+    return _getStats().getStats();
 }
 
 /**
@@ -1826,7 +1852,7 @@ export function getCrawlerStats() {
  * @returns {string} Compact stats string
  */
 export function getCompactStats() {
-    return statistics.getCompactStats();
+    return _getStats().getCompactStats();
 }
 
 /**
@@ -1834,28 +1860,28 @@ export function getCompactStats() {
  * @returns {Object} Session pool stats
  */
 export function getSessionStats() {
-    return sessionPool.getStats();
+    return _getPool().getStats();
 }
 
 /**
  * Start statistics auto-logging
  */
 export function startStatistics() {
-    statistics.start();
+    _getStats().start();
 }
 
 /**
  * Stop statistics auto-logging
  */
 export function stopStatistics() {
-    statistics.stop();
+    _getStats().stop();
 }
 
 /**
  * Reset all statistics
  */
 export function resetStatistics() {
-    statistics.reset();
+    _getStats().reset();
 }
 
 /**
@@ -1863,7 +1889,7 @@ export function resetStatistics() {
  * @returns {Promise<void>}
  */
 export async function persistState() {
-    await sessionPool.persist();
+    await _getPool().persist();
     logger.info('[STATE] Crawler state persisted');
 }
 
@@ -1872,7 +1898,7 @@ export async function persistState() {
  * @returns {Promise<void>}
  */
 export async function restoreState() {
-    await sessionPool.restore();
+    await _getPool().restore();
     logger.info('[STATE] Crawler state restored');
 }
 
