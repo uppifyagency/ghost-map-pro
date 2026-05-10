@@ -534,7 +534,7 @@ async function startWebsiteExtraction() {
         elements.pauseWebsiteBtn.disabled = false;
         elements.pauseWebsiteBtn.textContent = 'Pause';
 
-        const response = await chrome.runtime.sendMessage({ action: 'extract_missing_websites' });
+        const response = await sendMessageWithTimeout({ action: 'extract_missing_websites' });
 
         // C3-003 FIX: Now set state AFTER await confirms backend started
         if (response && response.processed !== undefined) {
@@ -592,7 +592,7 @@ async function pauseWebsiteExtraction() {
     try {
         if (!state.isWebsiteExtractionPaused) {
             // PAUSE
-            const response = await chrome.runtime.sendMessage({ action: 'pause_website_extraction' });
+            const response = await sendMessageWithTimeout({ action: 'pause_website_extraction' });
             if (response?.status === 'paused') {
                 state.isWebsiteExtractionPaused = true;
                 elements.pauseWebsiteBtn.textContent = 'Resume';
@@ -602,7 +602,7 @@ async function pauseWebsiteExtraction() {
             }
         } else {
             // RESUME
-            const response = await chrome.runtime.sendMessage({ action: 'resume_website_extraction' });
+            const response = await sendMessageWithTimeout({ action: 'resume_website_extraction' });
             if (response?.status === 'resumed') {
                 state.isWebsiteExtractionPaused = false;
                 elements.pauseWebsiteBtn.textContent = 'Pause';
@@ -637,7 +637,7 @@ async function startEmailScraping() {
 
         elements.emailShimmer.parentElement.classList.add('active');
 
-        const response = await chrome.runtime.sendMessage({ action: 'start_email_scraping' });
+        const response = await sendMessageWithTimeout({ action: 'start_email_scraping' });
 
         // FIX: Handle no_targets response explicitly
         if (response?.status === 'no_targets') {
@@ -662,7 +662,7 @@ async function startEmailScraping() {
 
             // If already running, try to resume
             if (response.status === 'already_running') {
-                await chrome.runtime.sendMessage({ action: 'resume_email_scraping' });
+                await sendMessageWithTimeout({ action: 'resume_email_scraping' });
             }
         } else {
             throw new Error(response?.error || 'Failed to start');
@@ -683,7 +683,7 @@ async function startEmailScraping() {
 
 async function stopEmailScraping() {
     try {
-        await chrome.runtime.sendMessage({ action: 'stop_email_scraping' });
+        await sendMessageWithTimeout({ action: 'stop_email_scraping' });
         state.isExtractingEmails = false;
         updateEmailExtractionUI(false);
         showToast('Email extraction paused', 'success');
@@ -700,7 +700,7 @@ async function retryFailedBusinesses() {
             <div class="loading-spinner"></div>
             Retrying...`;
 
-        const response = await chrome.runtime.sendMessage({ action: 'retry_failed_businesses' });
+        const response = await sendMessageWithTimeout({ action: 'retry_failed_businesses' });
 
         if (response?.success) {
             state.isExtractingEmails = true;
@@ -806,9 +806,13 @@ function openAreaSearch() {
 // ============================================
 async function loadStats() {
     try {
+        // B9-2 FIX (2026-05-10): wrap with sendMessageWithTimeout so a
+        // hung SW can't freeze the sidepanel UI for Chrome's internal
+        // 5min default. Without this, "loading stats" spinner would
+        // persist indefinitely if SW is in eviction recovery loop.
         const [stats, queueStatus] = await Promise.all([
-            chrome.runtime.sendMessage({ action: 'get_stats' }),
-            chrome.runtime.sendMessage({ action: 'get_queue_status' })
+            sendMessageWithTimeout({ action: 'get_stats' }),
+            sendMessageWithTimeout({ action: 'get_queue_status' })
         ]);
 
         if (stats) {
@@ -1063,7 +1067,7 @@ function updateExportPreview() {
 async function exportCSV() {
     showLoading('Exporting CSV...');
     try {
-        const response = await chrome.runtime.sendMessage({ action: 'export_data' });
+        const response = await sendMessageWithTimeout({ action: 'export_data' });
         if (response?.status === 'success') {
             // Trigger download
             if (response.csv) {
@@ -1084,7 +1088,7 @@ async function exportCSV() {
 async function exportMD() {
     showLoading('Exporting Markdown...');
     try {
-        const response = await chrome.runtime.sendMessage({ action: 'export_emails_markdown' });
+        const response = await sendMessageWithTimeout({ action: 'export_emails_markdown' });
         if (response?.status === 'success') {
             if (response.markdown) {
                 downloadFile(response.markdown, `ghost_map_emails_${Date.now()}.md`, 'text/markdown');
@@ -1128,7 +1132,7 @@ function confirmReset() {
 async function resetAll() {
     showLoading('Resetting all data...');
     try {
-        await chrome.runtime.sendMessage({ action: 'factory_reset' });
+        await sendMessageWithTimeout({ action: 'factory_reset' });
 
         // Reset state
         state.stats = { total: 0, withEmail: 0, withWebsite: 0, withPhone: 0, queue: 0, failed: 0, successRate: 0, avgTime: null };
@@ -1286,7 +1290,7 @@ function toggleLiveStatsBoard() {
 
 async function updateLiveStats() {
     try {
-        const stats = await chrome.runtime.sendMessage({ action: 'get_live_stats' });
+        const stats = await sendMessageWithTimeout({ action: 'get_live_stats' });
 
         if (stats && !stats.error) {
             // Update all the live stats elements
@@ -1335,7 +1339,7 @@ async function updateLiveStats() {
         }
 
         // Fetch AutoScaler stats
-        const asResponse = await chrome.runtime.sendMessage({ action: 'get_autoscaler_stats' });
+        const asResponse = await sendMessageWithTimeout({ action: 'get_autoscaler_stats' });
         if (asResponse && asResponse.autoscaler) {
             const as = asResponse.autoscaler;
             if (elements.liveConcurrency) {
@@ -1456,7 +1460,7 @@ async function saveSettings() {
         }
 
         // Notify background to apply settings
-        await chrome.runtime.sendMessage({ action: 'update_settings', settings });
+        await sendMessageWithTimeout({ action: 'update_settings', settings });
 
         closeSettings();
         showToast('Settings saved', 'success');
@@ -1830,7 +1834,7 @@ function setupImportHandlers() {
         btnConfirmImport.innerHTML = '<div class="loading-spinner"></div>';
 
         try {
-            const response = await chrome.runtime.sendMessage({
+            const response = await sendMessageWithTimeout({
                 action: 'import_url_batch',
                 payload: { urls: pendingImportUrls }
             });
@@ -2071,7 +2075,7 @@ window.GhostMapUI = {
             try {
                 if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
                 await persist();
-                const resp = await chrome.runtime.sendMessage({
+                const resp = await sendMessageWithTimeout({
                     action: 'sync_to_opportuni',
                     payload: {
                         snapshotId: `gmp-${Date.now()}`,
