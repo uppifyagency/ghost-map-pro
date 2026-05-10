@@ -905,19 +905,20 @@ async function handleMessage(message, sender) {
                 return await extractMissingWebsites();
 
             case 'pause_website_extraction':
-                return pauseWebsiteExtraction();
+                // B5-1 fix: now async (state backed by chrome.storage.session).
+                return await pauseWebsiteExtraction();
 
             case 'resume_website_extraction':
-                return resumeWebsiteExtraction();
+                return await resumeWebsiteExtraction();
 
             // @deprecated 2026-05-07 (audit): no UI caller located. UI uses
             // pause_website_extraction (live at sidepanel.js:595) but never stop.
             case 'stop_website_extraction':
-                return stopWebsiteExtraction();
+                return await stopWebsiteExtraction();
 
             // @deprecated 2026-05-07 (audit): no UI caller located.
             case 'get_website_extraction_status':
-                return getWebsiteExtractionStatus();
+                return await getWebsiteExtractionStatus();
 
             // @deprecated 2026-05-07 (audit): no UI caller via grep — failed-modal
             // may use it dynamically. Verify before removing in v9.13.
