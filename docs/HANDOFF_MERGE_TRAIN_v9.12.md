@@ -53,25 +53,25 @@ git branch --show-current
 | Wave | PR | Branch | Severity | Scope | Dependencies |
 |------|----|----|----|-------|--------------|
 | **1** | #16 | `audit/wave1-swstate-foundation` | foundation | `lib/swState.js` + `createSessionState` helper + 38 test | NONE (parent) |
-| **2 P0** | #17 | `audit/B1-1-keepalive-alarm-fix` | P0 | MV3 keepalive alarm config | #16 |
-| 2 P0 | #18 | `audit/B1-2-init-await-toplevel` | P0 | top-level await + init-gate | #16 |
-| 2 P0 | #19 | `audit/B3-1-turbo-state-persistence` | **P0★** | TURBO_STATE persist + run-loop re-attach | #16 |
-| 2 P0 | #20 | `audit/B3-3-stopturbo-tab-marker` | P0 | marker-based tab cleanup | #16, #19 |
-| 2 P0 | #21 | `audit/B4-1-sessionpool-lazy-init` | P0 | lazy SessionPool DI | #16 |
-| 2 P0 | #22 | `audit/B4-2-circuitbreaker-storage` | P0 | email-scraper circuit breaker persist | #16 |
-| 2 P0 | #23 | `audit/B5-3-popup-window-pattern` | P0 | popup window for tab scraping | #16 |
-| 2 P0 | #24 | `audit/B5-4-tab-fallback-active-tabs-storage` | P0 | active-tabs ledger persist | #16 |
-| 2 P0 | #25 | `audit/B6-1-jobqueue-active-job-persistence` | P0 | active jobs persist | #16 |
-| 2 P0 | #26 | `audit/B10-1-storage-modal-truthful-labels` | P0 | truthful UI labels (no DB schema dep) | NONE |
-| **3 P1** | #27 | `audit/B2-1-watcher-poll-rearm` | P1 | MAIN-world state watcher re-arm | NONE |
-| 3 P1 | #28 | `audit/B2-4-detail-fetcher-killswitch-signal` | P1 | kill-switch UI signal | NONE |
-| 3 P1 | #29 | `audit/B2-7-content-script-pending-queue` | P1 | localStorage queue per failed sends | NONE |
-| 3 P1 | #30 | `audit/B5-2-website-extractor-timeout` | P1 | extractionTimeout via Promise.race | #16 |
-| 3 P1 | #31 | `audit/B8-1-batchsave-prevent-default` | P1 | batchSave preventDefault | NONE |
-| 3 P1 | #32 | `audit/B9-2-sidepanel-message-timeout` | P1 | sidepanel sendMessage timeout wrapper | NONE |
-| 3 P1 | #33 | `audit/B10-2-clear-data-await` | P1 | await + surface clear_data failure | NONE |
-| 3 P1 | #34 | `audit/B10-3-server-side-filter-clear-modal` | P1 | server-side filter cleanup | NONE |
-| 3 P1 | #35 | `audit/B12-1-2-orphan-warning-handlers` | P1×2 | wire orphan warning + captcha UI | NONE |
+| **2 P0** | #17 | `audit/B3-1-turbo-state-persistence` | **P0★** | TURBO_STATE persist + run-loop re-attach | #16 |
+| 2 P0 | #18 | `audit/B6-1-jobqueue-active-job-persistence` | P0 | active jobs persist | #16 |
+| 2 P0 | #19 | `audit/B3-3-stopturbo-tab-marker` | P0 | marker-based tab cleanup | #16, **#17** |
+| 2 P0 | #20 | `audit/B4-1-sessionpool-lazy-init` | P0 | lazy SessionPool DI | #16 |
+| 2 P0 | #21 | `audit/B4-2-circuitbreaker-storage` | P0 | email-scraper circuit breaker persist | #16 |
+| 2 P0 | #22 | `audit/B5-4-tab-fallback-active-tabs-storage` | P0 | active-tabs ledger persist | #16 |
+| 2 P0 | #23 | `audit/B10-1-storage-modal-truthful-labels` | P0 | truthful UI labels (no swState semantic dep) | NONE |
+| 2 P0 | #24 | `audit/B1-1-keepalive-alarm-fix` | P0 | MV3 keepalive alarm config | #16 |
+| 2 P0 | #25 | `audit/B1-2-init-await-toplevel` | P0 | top-level await + init-gate | #16 |
+| 2 P0 | #26 | `audit/B5-3-popup-window-pattern` | P0 | popup window for tab scraping | #16 |
+| **3 P1** | #27 | `audit/B12-1-2-orphan-warning-handlers` | P1×2 | wire orphan warning + captcha UI | NONE |
+| 3 P1 | #28 | `audit/B2-1-watcher-poll-rearm` | P1 | MAIN-world state watcher re-arm | NONE |
+| 3 P1 | #29 | `audit/B2-4-detail-fetcher-killswitch-signal` | P1 | kill-switch UI signal | NONE |
+| 3 P1 | #30 | `audit/B2-7-content-script-pending-queue` | P1 | localStorage queue per failed sends | NONE |
+| 3 P1 | #31 | `audit/B5-2-website-extractor-timeout` | P1 | extractionTimeout via Promise.race | #16 |
+| 3 P1 | #32 | `audit/B8-1-batchsave-prevent-default` | P1 | batchSave preventDefault | NONE |
+| 3 P1 | #33 | `audit/B9-2-sidepanel-message-timeout` | P1 | sidepanel sendMessage timeout wrapper | NONE |
+| 3 P1 | #34 | `audit/B10-2-clear-data-await` | P1 | await + surface clear_data failure | NONE |
+| 3 P1 | #35 | `audit/B10-3-server-side-filter-clear-modal` | P1 | server-side filter cleanup | NONE |
 | **4 P2/P3** | #36 | `audit/wave4-p2-p3-cleanup` | P2/P3×4 | B11-3 + B11-5 + B12-5 + B9-1 cleanup | NONE |
 | **5 (sessione 2026-05-10) P0** | #38 | `audit/B5-1-website-extraction-state-eviction-safe` | P0 | website-extractor state eviction-safe + respawn | #16 |
 | 5 P1+P2 | #39 | `audit/wave5-p1-p2-one-liners-batch` | P1+P2×2 | B5-6 + B8-5 + B6-3 (B8-6 verified-fixed) | NONE |
@@ -137,7 +137,7 @@ Stampa la frase "Senior Red Hat / Google L7 / NSA bug-bounty voice would say:" e
 
 > *"Don't merge until CI is green for at least 5 minutes (flake protection). The pre-merge check on PR creation is not the same as the actual merge-time CI run."*
 
-> *"For PRs that depend on a sibling PR (#19 → #20), you MUST rebase after the parent merges, NOT just `Update branch`. The Update-branch button creates a merge commit; rebase keeps history linear."*
+> *"For PRs that depend on a sibling PR (#17 → #19, i.e. B3-3 depends on B3-1's TURBO_STATE shape), you MUST rebase after the parent merges, NOT just `Update branch`. The Update-branch button creates a merge commit; rebase keeps history linear."*
 
 > *"NSA threat-model: a marker-only PR (#47) looks safe, but it touches 6 files. If a typo in a SW-EVICTION-SAFE comment somehow gets into the lint regex, you'll silence real bugs. Re-run the lint locally before merging."*
 
@@ -170,18 +170,37 @@ I principi qui sotto sono lo **state-of-the-art consolidato 2026** per gestire m
 I PR di wave 2/5/6 hanno dipendenza esplicita su `#16 wave1-swstate-foundation` (importano `lib/swState.js`). **#16 deve atterrare per primo** — qualsiasi altro ordine causa import errors fino al rebase.
 
 ```
-DEPS GRAPH:
-  #16 (parent)
-   ├── #17, #18 (wave 2 P0 — eviction safe state)
-   ├── #19 ──→ #20 (B3-3 depends on B3-1's TURBO_STATE shape)
-   ├── #21, #22, #23, #24, #25 (wave 2 P0)
-   ├── #30 (wave 3 P1 — extractionTimeout uses storage helper)
-   ├── #38 ──→ #42 (B5-5 depends on B5-1's storage API)
-   ├── #40 (wave 6 — CircuitBreaker uses createSessionState)
-  
-  Standalone (no #16 dep):
-   #26, #27, #28, #29, #31, #32, #33, #34, #35, #36
-   #37 (doc), #39, #41, #43, #44, #45, #46, #47, #48
+DEPS GRAPH (semantic — chi importa lib/swState.js o dipende da TURBO_STATE shape):
+  #16 (parent — lib/swState.js + createSessionState)
+   ├── #17 ──→ #19 (B3-3 stopturbo depends on B3-1's TURBO_STATE shape)
+   ├── #18 (B6-1 jobQueue active-job persist)
+   ├── #20 (B4-1 sessionpool lazy DI)
+   ├── #21 (B4-2 email circuit-breaker persist)
+   ├── #22 (B5-4 tab-fallback active-tabs ledger)
+   ├── #24 (B1-1 keepalive)
+   ├── #25 (B1-2 init-await)
+   ├── #26 (B5-3 popup-window pattern)
+   ├── #31 (wave 3 P1 — B5-2 extractionTimeout uses storage helper)
+   ├── #38 ──→ #42 (B5-5 worker-pool CB depends on B5-1's storage API)
+   ├── #40 (wave 6 — B11-6 CircuitBreaker uses createSessionState)
+
+  Semanticamente standalone (base = wave1 in git, ma NO swState import):
+   #23 (B10-1 storage-modal labels)
+   #27 (B12-1+B12-2 orphan warning)
+   #28 (B2-1 watcher poll re-arm)
+   #29 (B2-4 kill-switch UI)
+   #30 (B2-7 content pending queue)
+   #32 (B8-1 batchSave preventDefault)
+   #33 (B9-2 sidepanel timeout)
+   #34 (B10-2 clear_data await)
+   #35 (B10-3 server-side filter)
+
+  Indipendenti totali (base = main):
+   #36 (wave4 cleanup), #37 (doc), #39, #41, #43,
+   #44, #45, #46, #47, #48
+
+NOTA git-base: TUTTI i PR #17-#36 hanno `baseRefName = audit/wave1-swstate-foundation`
+(non `main`). Vedi §4.2.1 per la gestione di `--delete-branch` su #16.
 ```
 
 ### 4.2 Rebase, not merge-commit
@@ -202,6 +221,33 @@ gh pr view <N>  # verifica "Up to date"
 ```
 
 `--force-with-lease` (non `--force`) protegge da overwrite di push concorrenti dell'altro agent.
+
+### 4.2.1 Edge case — `--delete-branch` su #16 con 20 PR figli
+
+I PR **#17-#36** hanno `baseRefName = audit/wave1-swstate-foundation` (verificato 2026-05-10 via `gh pr list`). Quando esegui `gh pr merge 16 --squash --delete-branch`:
+
+1. GitHub esegue lo squash merge di #16 in `main`
+2. Cancella il branch remoto `audit/wave1-swstate-foundation`
+3. **Auto-cambia la base dei 20 figli da `wave1` → `main`** (comportamento documentato GitHub)
+4. I 20 figli mostreranno temporaneamente "X commits ahead of main" (NON "behind wave1")
+
+Per ognuno dei 20 figli (#17-#36) devi poi:
+```bash
+gh pr checkout <N>
+git fetch origin --prune
+git rebase origin/main
+# Risolvi conflict (probabili in path che #16 ha toccato: lib/, background/index.js)
+git push --force-with-lease
+```
+
+Verifica post-rebase che il diff sia minimal (solo i commit del fix specifico, NON il diff cumulato di #16).
+
+**Alternativa più safe** (consigliata se non sei sicuro del rebase chain): NON passare `--delete-branch` finché tutti i 20 figli sono mergiati:
+```bash
+gh pr merge 16 --squash    # NO --delete-branch
+# … esegui merge train per #17-#36 …
+git push origin --delete audit/wave1-swstate-foundation  # cleanup finale
+```
 
 ### 4.3 CI gate: green for 5 minutes minimum
 
@@ -273,12 +319,12 @@ Ogni wave merge → bump patch in `manifest.json`:
 
 I 10 PR di wave 2 sono parallelizzabili in 2 sub-batches:
 
-**B.1 — Independent of B3-1**:
-- #17, #18 (B1-1, B1-2 SW lifecycle)
-- #21, #22 (B4-1, B4-2 email-scraper)
-- #23, #24 (B5-3, B5-4 tab-fallback)
-- #25 (B6-1 jobQueue)
-- #26 (B10-1 modal labels — no swState dep at all, can merge anywhere)
+**B.1 — Independent of B3-1** (qualsiasi ordine):
+- #24, #25 (B1-1 keepalive, B1-2 init-await — SW lifecycle)
+- #20, #21 (B4-1 sessionpool lazy DI, B4-2 email circuit-breaker persist)
+- #26, #22 (B5-3 popup-window, B5-4 tab-fallback active-tabs ledger)
+- #18 (B6-1 jobQueue active-job persist)
+- #23 (B10-1 modal labels — no swState dep semantically, can merge anywhere)
 
 Per ognuno:
 1. `gh pr checkout <N> && git rebase origin/main && git push --force-with-lease`
@@ -287,23 +333,23 @@ Per ognuno:
 4. `gh pr merge <N> --squash --delete-branch`
 
 **B.2 — B3-1 then B3-3 (sequential)**:
-- #19 first (B3-1 TURBO_STATE)
-- Then #20 (B3-3 — depends on TURBO_STATE shape)
+- **#17 first** (B3-1 TURBO_STATE — P0★ CATASTROFICO)
+- **Then #19** (B3-3 stopturbo — depends on B3-1's TURBO_STATE shape)
 
 **STOP after Phase B. Smoke test §7.B. Bump → 9.13.0**.
 
 ### Phase C — Wave 3 P1 (9 PR, mostly independent)
 
-Ordine consigliato per importanza:
-1. #29 (B2-7 content-script pending queue) — silent data loss path
-2. #28 (B2-4 detail-fetcher kill-switch UI) — UI feedback gap
-3. #27 (B2-1 watcher poll re-arm) — long-batch correctness
-4. #35 (B12-1+B12-2 orphan warning handlers) — UX feedback
-5. #34 (B10-3 server-side filter) — IPC overflow protection
-6. #33 (B10-2 await clear_data) — silent destructive-op failure
-7. #31 (B8-1 batchSave preventDefault) — partial save broken
-8. #32 (B9-2 sidepanel sendMessage timeout) — UI freeze
-9. #30 (B5-2 website-extractor timeout) — depends on #16
+Ordine consigliato per importanza (PR# verificati 2026-05-10):
+1. #30 (B2-7 content-script pending queue) — silent data loss path
+2. #29 (B2-4 detail-fetcher kill-switch UI) — UI feedback gap
+3. #28 (B2-1 watcher poll re-arm) — long-batch correctness
+4. #27 (B12-1+B12-2 orphan warning handlers) — UX feedback
+5. #35 (B10-3 server-side filter) — IPC overflow protection
+6. #34 (B10-2 await clear_data) — silent destructive-op failure
+7. #32 (B8-1 batchSave preventDefault) — partial save broken
+8. #33 (B9-2 sidepanel sendMessage timeout) — UI freeze
+9. #31 (B5-2 website-extractor timeout) — **depends on #16**
 
 Per ciascuno: rebase + 3-pass + test + merge come Phase B.
 
@@ -430,8 +476,8 @@ gh pr view <N> --json state  # → MERGED
 | PR | Check aggiuntivo |
 |----|----|
 | #16 | Verifica `lib/swState.js` exists post-merge: `git show origin/main:lib/swState.js | head -50` |
-| #19 | Diff verifica: cerca `_runLoopActive` + `queueMicrotask` nel diff (re-attach pattern) |
-| #20 | Verifica B3-3 marker pattern in `area-search.js` (`session_marker` field) |
+| #17 | (B3-1 TURBO_STATE) Diff verifica: cerca `_runLoopActive` + `queueMicrotask` nel diff (re-attach pattern) |
+| #19 | (B3-3 stopturbo) Verifica marker pattern in `area-search.js` (`session_marker` field) |
 | #38 | Verifica `_restoreAndMaybeRespawn` esiste in `background/website-extractor.js` |
 | #40 | Verifica `_persistDebounceTimer` + `_restoreFromStorage` in `lib/CircuitBreaker.js` |
 | #42 | Run `tests/run-website-extractor-circuit-breaker-node.mjs` (16/16). Verifica `MAX_CONSECUTIVE_FAILURES` in worker scope |
