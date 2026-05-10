@@ -1747,7 +1747,22 @@ function parseHTMLDirect(html, url) {
     // Valid TLDs for cleaning garbage suffixes
     // CRITICAL FIX-006: Ordered by LENGTH DESC to prevent .com → .co truncation!
     // (Previously 'co' was matched before 'com', causing 'gmail.com' to become 'gmail.co')
-    const validTLDs = ['info', 'name', 'mobi', 'tech', 'shop', 'site', 'com', 'org', 'net', 'biz', 'pro', 'app', 'dev', 'it', 'de', 'fr', 'es', 'uk', 'eu', 'io', 'co', 'me', 'tv'];
+    //
+    // BG-13 FIX (2026-05-10): extended with common ICANN TLDs the previous list
+    // missed — `.edu` / `.gov` / `.museum` are stable government / institutional
+    // gTLDs whose absence meant emails on those domains were never trimmed of
+    // trailing garbage attached by HTML extractors. Also added the most common
+    // EU ccTLDs (`.ch` `.at` `.nl` `.be`) and modern gTLDs the project meets in
+    // the Italian SMB landscape (`.online` `.store` `.studio` `.agency`
+    // `.cloud` `.ai`). Ordering still LENGTH DESC (longest first).
+    const validTLDs = [
+        'museum', 'online', 'agency', 'studio',                           // 6 char
+        'cloud', 'store',                                                 // 5 char
+        'info', 'name', 'mobi', 'tech', 'shop', 'site',                   // 4 char
+        'com', 'org', 'net', 'edu', 'gov', 'biz', 'pro', 'app', 'dev',    // 3 char
+        'it', 'de', 'fr', 'es', 'ch', 'at', 'nl', 'be',                   // 2 char EU ccTLDs
+        'uk', 'eu', 'io', 'ai', 'co', 'me', 'tv',                         // 2 char misc
+    ];
 
     // User provided regex
     const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
