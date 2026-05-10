@@ -258,10 +258,74 @@ async function initialize() {
     }
 }
 
-// Start initialization
-initialize();
+// ═══════════════════════════════════════════════════════════════════════════
+// B1-2 P0 FIX: top-level await + init-gate for handleMessage
+// ─────────────────────────────────────────────────────────────────────────
+// Pre-fix: `initialize();` was fire-and-forget. The
+// chrome.runtime.onMessage listener (registered at module load) could
+// receive messages BEFORE init completed — racing with jobQueue callbacks
+// (registered async inside initialize()), sessionPool restore, etc.
+// Symptom: progress events lost, state corruption on burst start.
+//
+// Fix (defense in depth):
+//   1. Top-level `await initialize()` — Chrome MV3 modules support top-level
+//      await (Chrome 91+, manifest_version 3 requires Chrome 88+ so this is
+//      safe). If init throws, modulo loads anyway (try/catch); listeners
+//      are still registered, init retried via setTimeout.
+//   2. `_initialized` flag + gate in handleMessage — even if a message
+//      arrives before top-level await completes (theoretical race), the
+//      handler waits for init. Belt-and-suspenders.
+//
+// Reference: docs/HANDOFF_ULTRAREVIEW_BLOCKS.md Block 1 §B1-2
+// ═══════════════════════════════════════════════════════════════════════════
 
-// Inject dependencies
+let _initialized = false;
+let _initializePromise = null;
+
+/**
+ * Wait for initialize() to complete. Used by handleMessage as a defense-
+ * in-depth gate against any messages that slip in before top-level await
+ * completes.
+ *
+ * @param {number} [timeoutMs=10000]
+ * @returns {Promise<boolean>} true if init completed in time, false on timeout
+ */
+async function _waitForInit(timeoutMs = 10000) {
+    if (_initialized) return true;
+    if (_initializePromise) {
+        try {
+            await Promise.race([
+                _initializePromise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('INIT_WAIT_TIMEOUT')), timeoutMs))
+            ]);
+            return _initialized;
+        } catch (e) {
+            return false;
+        }
+    }
+    return false;
+}
+
+// Track the init promise so _waitForInit can await it.
+_initializePromise = initialize().then(
+    () => { _initialized = true; },
+    (err) => {
+        logger.error('[INIT] Initialize rejected:', err);
+        // Don't propagate — the modulo must still load so listeners stay
+        // registered. Retry path inside initialize() will re-attempt.
+    }
+);
+
+// Top-level await — MV3 modules support it. Holds module init until
+// initialize() resolves (or rejects). Wrap in try/catch so a rejection
+// doesn't break module load — listeners need to be registered regardless.
+try {
+    await _initializePromise;
+} catch (err) {
+    // Already logged above; here we just ensure the await doesn't propagate.
+}
+
+// Inject dependencies (unchanged — runs after init)
 AreaSearch.setSaveHandler(handleBusinessBatch);
 
 /**
@@ -471,6 +535,19 @@ async function handleMessage(message, sender) {
     if (!senderCheck.allowed) {
         logger.warn(`[MSG-SECURITY] ${senderCheck.reason} | action=${action}`);
         return { error: senderCheck.reason, status: 'rejected' };
+    }
+
+    // B1-2 P0 FIX: defense-in-depth init gate. Top-level await in module
+    // load should already prevent uninitialized state, but if a message
+    // slips in early (e.g. during the retry path or top-level await failure),
+    // wait here. Lifecycle pings (ping/heartbeat) bypass the gate so health
+    // checks always succeed even pre-init.
+    if (!_initialized && action !== 'ping' && action !== 'heartbeat') {
+        const ok = await _waitForInit(10000);
+        if (!ok) {
+            logger.warn(`[INIT-GATE] action=${action} rejected: init not complete after 10s`);
+            return { error: 'Service worker not initialized', status: 'init_pending' };
+        }
     }
 
     try {
