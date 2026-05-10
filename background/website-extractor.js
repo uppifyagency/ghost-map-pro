@@ -219,21 +219,42 @@ export async function extractMissingWebsites() {
 // =====================================================
 
 /**
- * Extract website from a Google Maps business page
- * Opens the GMB URL in a tab and extracts the website
+ * Extract website from a Google Maps business page.
+ *
+ * B5-3 P0 FIX (2026-05-10): switched from `chrome.tabs.create({active:false})`
+ * to `chrome.windows.create({type:'popup', state:'minimized'})`. Pre-fix,
+ * processing 100 businesses opened+closed 100 tabs in the user's main
+ * window — visible flickering, tab strip overflow, browsing disruption.
+ * Post-fix: each tab is in its own minimized popup window — separated
+ * from user's browsing, doesn't pollute the tab strip. Same pattern as
+ * area-search.js multi-window scroll (line ~785).
+ *
  * @param {string} googleMapsUrl - The Google Maps URL
  * @returns {Promise<string|null>} - Website URL or null
  */
 async function extractWebsiteFromGMB(googleMapsUrl) {
+    let windowId = null;
     let tabId = null;
 
     try {
-        // Create tab
-        const tab = await chrome.tabs.create({
+        // B5-3 fix: popup window instead of tab in user's main window.
+        // `state: 'minimized'` is best-effort hide (well-supported on
+        // Win/Linux; macOS may show briefly before minimizing). Even
+        // un-minimized, the popup is in its own window and doesn't
+        // pollute the user's tab strip.
+        const popupWindow = await chrome.windows.create({
             url: googleMapsUrl,
-            active: false
+            type: 'popup',
+            state: 'minimized',
+            width: 600,
+            height: 400
         });
-        tabId = tab.id;
+        windowId = popupWindow.id;
+        tabId = popupWindow.tabs?.[0]?.id;
+
+        if (!tabId) {
+            throw new Error('Popup window created but no tab id returned');
+        }
 
         // Wait for page load
         await waitForTabLoad(tabId, WEBSITE_EXTRACTION_CONFIG.pageLoadWait);
@@ -244,8 +265,9 @@ async function extractWebsiteFromGMB(googleMapsUrl) {
             func: extractWebsiteFromPage
         });
 
-        // Close tab
-        await chrome.tabs.remove(tabId).catch(() => { });
+        // Close popup window (closes the inner tab too)
+        await chrome.windows.remove(windowId).catch(() => { });
+        windowId = null;
 
         if (results && results[0] && results[0].result) {
             return results[0].result;
@@ -254,9 +276,9 @@ async function extractWebsiteFromGMB(googleMapsUrl) {
         return null;
 
     } catch (error) {
-        // Clean up tab if still open
-        if (tabId) {
-            await chrome.tabs.remove(tabId).catch(() => { });
+        // Clean up popup window if still open (B5-3: window-level cleanup)
+        if (windowId) {
+            await chrome.windows.remove(windowId).catch(() => { });
         }
         throw error;
     }
