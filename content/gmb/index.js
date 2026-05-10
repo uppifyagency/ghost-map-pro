@@ -209,14 +209,42 @@ function handleNewBusiness(business) {
             // Fire-and-forget; flushPendingBusinesses is single-flight.
             flushPendingBusinesses().catch(() => { /* logged inside */ });
         } catch (error) {
-            // Check if extension context became invalid
-            if (chrome.runtime.lastError || error.message?.includes('Extension context invalidated')) {
-                if (attempt < maxRetries) {
-                    const delay = Math.pow(2, attempt) * 100; // 200ms, 400ms, 800ms
-                    logger.warn(`sendMessage retry ${attempt}/${maxRetries} in ${delay}ms`);
-                    await new Promise(r => setTimeout(r, delay));
-                    return sendWithRetry(attempt + 1);
-                }
+            // CO-10 FIX (2026-05-10): the retry-trigger condition was
+            // `chrome.runtime.lastError || error.message?.includes('Extension
+            // context invalidated')`. Two issues:
+            //   1) `chrome.runtime.lastError` is set by Chrome only inside
+            //      callback-style sendMessage callbacks. Here we use the
+            //      Promise form (`await chrome.runtime.sendMessage(...)`) —
+            //      when the Promise rejects, lastError is NOT set, so the
+            //      first half of the OR is effectively always false.
+            //   2) "Extension context invalidated" is the message thrown
+            //      when the extension itself was reloaded/uninstalled.
+            //      When the SW is merely evicted (the common transient
+            //      case), Chrome rejects with "The message port closed
+            //      before a response was received" or
+            //      "Could not establish connection. Receiving end does not
+            //      exist." Neither matches the substring above, so the
+            //      retry path NEVER fired for the most common SW-eviction
+            //      transient — the code went straight to
+            //      _appendPendingBusiness, which is correct as a fallback
+            //      but skipped the in-band 200/400/800 ms backoff that
+            //      could have recovered without touching localStorage.
+            // Now we recognize the SW-eviction shapes too. We keep the
+            // legacy "Extension context invalidated" check for true
+            // reload-during-scrape cases.
+            const msg = error?.message || '';
+            const isTransient = (
+                msg.includes('Extension context invalidated')
+                || msg.includes('message port closed')
+                || msg.includes('Could not establish connection')
+                || msg.includes('Receiving end does not exist')
+                || chrome.runtime.lastError  // legacy callback-form belt-and-suspenders
+            );
+            if (isTransient && attempt < maxRetries) {
+                const delay = Math.pow(2, attempt) * 100; // 200ms, 400ms, 800ms
+                logger.warn(`sendMessage retry ${attempt}/${maxRetries} in ${delay}ms (${msg.slice(0, 60)})`);
+                await new Promise(r => setTimeout(r, delay));
+                return sendWithRetry(attempt + 1);
             }
             logger.error('Failed to save business after retries:', error);
 
