@@ -991,6 +991,24 @@ async function handleMessage(message, sender) {
                 return { success: true, batch_size: businesses.length, ...result };
             }
 
+            // B2-4 FIX (2026-05-10): detail-fetcher kill-switch state forwarded
+            // from observer.js (which received it from MAIN-world detail-fetcher
+            // via postMessage). The runtime message auto-broadcasts to all
+            // listeners — sidepanel + area-search-modal pick it up for UI.
+            // SW-side: log + return ok (avoids "Unknown action" warn).
+            // Future: persist kill-switch state in chrome.storage.session for
+            // SW-eviction-safe diagnostics.
+            case 'detail_fetcher_kill_switch': {
+                const tripped = !!payload?.tripped;
+                const fails = typeof payload?.consecutiveFails === 'number' ? payload.consecutiveFails : 0;
+                if (tripped) {
+                    logger.warn(`[DETAIL-FETCHER] Kill switch TRIPPED after ${fails} consecutive failures (origin: content-script).`);
+                } else {
+                    logger.info('[DETAIL-FETCHER] Kill switch RESET (origin: content-script).');
+                }
+                return { ok: true, status: 'forwarded' };
+            }
+
             default:
                 logger.warn('Unknown action:', action);
                 return { error: 'Unknown action', status: 'error' };
