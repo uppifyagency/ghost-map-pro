@@ -1723,6 +1723,41 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         case 'website_extraction_resumed':
             showToast('▶ Website extraction resumed', 'success');
             break;
+
+        // ─── B12-1 FIX: orphan area_search_warning message handler ──────
+        // Pre-fix: SW emitted runtime message but no UI listener was wired.
+        // Now mirrored in both area-search-modal (banner) and sidepanel
+        // (Activity Feed + toast). Sidepanel version guarantees the signal
+        // is captured even if the area-search modal was closed mid-batch.
+        case 'area_search_warning': {
+            const wp = message.payload || {};
+            let warnText;
+            if (wp.type === 'high_wake_fail_rate') {
+                const pct = Math.round((wp.rate || 0) * 100);
+                warnText = `Area search: high wake-fail rate (${pct}%)`;
+            } else if (wp.message) {
+                warnText = `Area search: ${wp.message}`;
+            } else {
+                warnText = 'Area search warning';
+            }
+            showToast(`⚠️ ${warnText}`, 'warning');
+            addActivity({ name: warnText, status: 'warning', detail: 'area-search' });
+            handled = true;
+            break;
+        }
+
+        // ─── B12-2 FIX: orphan area_search_captcha_detected message ──────
+        // Pre-fix: same as B12-1. CAPTCHA detection during area search left
+        // the user with no signal — scrape would silently slow/halt.
+        case 'area_search_captcha_detected': {
+            const cp = message.payload || {};
+            const cdSec = (typeof cp.cooldownMs === 'number') ? Math.round(cp.cooldownMs / 1000) : '?';
+            const captchaMsg = `CAPTCHA detected — extension will retry after cooldown (${cdSec}s)`;
+            showToast(`🛑 ${captchaMsg}`, 'error');
+            addActivity({ name: captchaMsg, status: 'error', detail: 'captcha' });
+            handled = true;
+            break;
+        }
     }
 
     sendResponse({ received: true });
