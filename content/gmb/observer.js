@@ -192,6 +192,27 @@ export class DOMObserver {
                     logger.debug(`[R-DETAIL-FETCH] flag from MAIN world: ${this._detailFetchFlagFromMain}`);
                     return;
                 }
+                // B2-4 FIX (2026-05-10): forward detail-fetcher kill-switch
+                // state changes from MAIN world to SW. Pre-fix the kill switch
+                // was silent — sidepanel showed "scraping in progress" while
+                // ALL subsequent enrichment failed silently. Forwarded
+                // payload reaches sidepanel via chrome.runtime.sendMessage
+                // broadcast (auto-delivered to all listeners).
+                if (data && data.type === 'gmp:detail:kill-switch') {
+                    try {
+                        chrome.runtime.sendMessage({
+                            action: 'detail_fetcher_kill_switch',
+                            payload: {
+                                tripped: !!data.tripped,
+                                consecutiveFails: typeof data.consecutiveFails === 'number' ? data.consecutiveFails : 0,
+                                timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now()
+                            }
+                        }).catch(() => { /* sidepanel/SW closed — acceptable */ });
+                    } catch (err) {
+                        logger.debug(`[R-DETAIL-FETCH] kill-switch forward failed: ${err?.message}`);
+                    }
+                    return;
+                }
                 if (!data || data.type !== 'gmp:state-map') return;
                 const payload = data.payload;
                 if (!payload) return;
