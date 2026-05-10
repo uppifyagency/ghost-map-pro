@@ -465,13 +465,37 @@ async function startScraping() {
 
 async function stopScraping() {
     try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        // UI-7 FIX (2026-05-10): pre-fix this queried `chrome.tabs.query({
+        // active: true })` which returned the *currently focused* tab, not
+        // the tab where monitoring was started. If the user started on a
+        // Maps tab and switched to Gmail before clicking Stop, the message
+        // was either sent to the wrong tab (no listener) or skipped entirely
+        // by the `tab.url?.includes('google.com/maps')` guard. The local UI
+        // flipped to "Stopped" while the original Maps tab kept observing.
+        //
+        // startScraping() already records `state.currentTabId` (line 441).
+        // We now use it as the authoritative target; fall back to active-tab
+        // query only if the id was never set (defensive, e.g. SW eviction
+        // mid-session and UI re-init without a fresh start).
+        let targetTabId = state.currentTabId;
+        if (typeof targetTabId !== 'number') {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (tab && tab.url?.includes('google.com/maps')) {
+                targetTabId = tab.id;
+            }
+        }
 
-        if (tab && tab.url?.includes('google.com/maps')) {
-            await chrome.tabs.sendMessage(tab.id, { action: 'stop_scraping' });
+        if (typeof targetTabId === 'number') {
+            try {
+                await chrome.tabs.sendMessage(targetTabId, { action: 'stop_scraping' });
+            } catch (sendErr) {
+                // Tab may have been closed before stop — log and proceed to UI flip.
+                console.warn('[GhostMap] stop_scraping send failed (tab closed?):', sendErr?.message);
+            }
         }
 
         state.isMonitoring = false;
+        state.currentTabId = null;  // UI-7: clear so a fresh start re-records.
         updateMonitoringUI(false);
         showToast('Monitoring stopped', 'success');
         addActivity({ name: 'Monitoring stopped', status: 'info', detail: 'stopped' });
@@ -480,6 +504,7 @@ async function stopScraping() {
         console.error('[GhostMap] Stop failed:', error);
         // Still update UI
         state.isMonitoring = false;
+        state.currentTabId = null;
         updateMonitoringUI(false);
     }
 }
