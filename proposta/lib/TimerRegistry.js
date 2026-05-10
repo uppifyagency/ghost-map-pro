@@ -12,7 +12,9 @@
  *   - Offers debugging/monitoring capabilities
  */
 
-import { logger } from './utils.js';
+// SEC-1 FIX (2026-05-10): path corrected to project-root /lib (utils.js
+// is not present in proposta/lib/); see TurboStateMachine.js for details.
+import { logger } from '../../lib/utils.js';
 
 /**
  * @typedef {Object} TimerEntry
