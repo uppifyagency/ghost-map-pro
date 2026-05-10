@@ -813,6 +813,20 @@ export class DOMObserver {
         // R-STATE: detach postMessage listener.
         this._teardownStateMapListener();
 
+        // CO-4 FIX (2026-05-10): clear unbounded dedup Sets on stop().
+        // Pre-fix `_enrichedUrls` (line 89) and `_detailFetchAttempted` (lazy
+        // init at ~471) grew with every distinct business URL the user
+        // encountered and were never pruned — neither here nor in reset().
+        // On a long Maps session scrolling thousands of businesses (area
+        // search across multiple Italian provinces, ~50k+ businesses), each
+        // Set accumulated tens of thousands of URL strings (~200 chars each
+        // = ~10 MB per Set per tab). On a low-RAM machine the tab eventually
+        // crashed, losing in-progress scrape state.
+        this._enrichedUrls.clear();
+        if (this._detailFetchAttempted) {
+            this._detailFetchAttempted.clear();
+        }
+
         logger.info('DOM observer stopped');
     }
 
@@ -1260,11 +1274,18 @@ export class DOMObserver {
     }
 
     /**
-     * Reset (clear processed URLs)
+     * Reset (clear processed URLs and dedup Sets)
      */
     reset() {
         this.processedUrls.clear();
         this.processingQueue = [];
+        // CO-4 FIX: also clear the unbounded enrichment / detail-fetch dedup
+        // Sets so a manual "reset scrape" actually frees memory, matching
+        // the user's expectation of a clean state.
+        this._enrichedUrls.clear();
+        if (this._detailFetchAttempted) {
+            this._detailFetchAttempted.clear();
+        }
         logger.info('Observer reset');
     }
 }
