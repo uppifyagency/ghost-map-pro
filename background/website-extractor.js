@@ -198,10 +198,23 @@ export async function extractMissingWebsites() {
         // Maps rate-limit, login wall, sustained CAPTCHA), we abort the batch
         // by writing shouldStop=true to storage AND _stateCache, broadcast a
         // progress message explaining the abort, and let the workers drain.
-        // Reset counter on every success — transient network hiccups don't
-        // accumulate.
+        //
+        // BG-11 FIX (2026-05-10): pre-fix this used a SINGLE shared closure
+        // variable `let consecutiveFailures = 0`, written by both the success
+        // (=0) and failure (++) paths across N concurrent workers. A success
+        // in one worker would reset the counter to 0, erasing the alarm
+        // signal from N simultaneous failures in other workers. Net effect:
+        // when Maps started rate-limiting, the breaker rarely tripped.
+        //
+        // Now per-worker counters via Map<workerId, count>. Reset on success
+        // only for the same worker; abort fires when ANY worker accumulates
+        // MAX_CONSECUTIVE_FAILURES consecutive errors itself. Real-world
+        // rate-limit affects all workers ~simultaneously, so the per-worker
+        // counters all rise together and the breaker still trips quickly —
+        // but transient hiccups in a single worker don't get masked by
+        // unrelated successes elsewhere.
         const MAX_CONSECUTIVE_FAILURES = 5;
-        let consecutiveFailures = 0;
+        const workerFailures = new Map();
 
         const worker = async (workerId) => {
             while (queue.length > 0) {
@@ -245,9 +258,10 @@ export async function extractMissingWebsites() {
                     } else {
                         logger.info(`[WEBSITE EXTRACTOR] ✗ No website found`);
                     }
-                    // B5-5: success (or graceful no-website) resets the failure
-                    // streak. Only thrown errors below increment.
-                    consecutiveFailures = 0;
+                    // B5-5 + BG-11: success (or graceful no-website) resets THIS
+                    // worker's failure streak only. Other workers' streaks are
+                    // unaffected — preserves the alarm signal across workers.
+                    workerFailures.set(workerId, 0);
 
                     stats.processed++;
 
@@ -258,15 +272,15 @@ export async function extractMissingWebsites() {
                     logger.error(`[WEBSITE EXTRACTOR] Error processing ${business.title}:`, error.message);
                     stats.errors++;
 
-                    // B5-5: increment shared streak counter and abort batch
-                    // if MAX_CONSECUTIVE_FAILURES hit. Persist shouldStop to
-                    // storage so the abort survives SW eviction, and broadcast
-                    // a clear progress message so UI knows why processing stopped.
-                    consecutiveFailures++;
-                    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    // B5-5 + BG-11: increment THIS worker's streak counter and
+                    // abort batch if MAX_CONSECUTIVE_FAILURES hit on this worker.
+                    // Per-worker isolation: a success in another worker no
+                    // longer erases this worker's alarm signal.
+                    const cnt = (workerFailures.get(workerId) || 0) + 1;
+                    workerFailures.set(workerId, cnt);
+                    if (cnt >= MAX_CONSECUTIVE_FAILURES) {
                         logger.error(
-                            `[WEBSITE EXTRACTOR] ${MAX_CONSECUTIVE_FAILURES} consecutive failures — ` +
-                            `aborting batch (Worker ${workerId} caught the last one)`
+                            `[WEBSITE EXTRACTOR] ${MAX_CONSECUTIVE_FAILURES} consecutive failures on Worker ${workerId} — aborting batch`
                         );
                         await websiteExtractionStateAPI.patch({ shouldStop: true });
                         _stateCache.shouldStop = true;
@@ -275,7 +289,7 @@ export async function extractMissingWebsites() {
                             payload: {
                                 current: completed,
                                 total: total,
-                                currentItem: `⚠️ Aborted: ${MAX_CONSECUTIVE_FAILURES} consecutive failures (Maps rate-limit / login / CAPTCHA)`
+                                currentItem: `⚠️ Aborted: ${MAX_CONSECUTIVE_FAILURES} consecutive failures on Worker ${workerId} (Maps rate-limit / login / CAPTCHA)`
                             }
                         }).catch(() => { });
                         break;
