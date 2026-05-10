@@ -931,7 +931,15 @@ function updateStatsDebounced(stats, queueStatus = null) {
     }
 
     // Missing website badge
-    const missingWebsites = stats.withoutWebsite || (state.stats.total - state.stats.withWebsite);
+    // UI-10 FIX (2026-05-10): pre-fix used `||` which falls through on truthful zero —
+    // when stats.withoutWebsite === 0 (no missing websites, all enriched) the code
+    // computed `total - withWebsite`, which can be negative if state.stats is stale
+    // mid-update. Now: `??` preserves a legitimate 0; `Math.max(0, ...)` zero-floors
+    // any stale-stats negative result. Badge always shows a non-negative integer.
+    const missingWebsites = Math.max(
+        0,
+        stats.withoutWebsite ?? (state.stats.total - state.stats.withWebsite),
+    );
     if (missingWebsites > 0) {
         elements.missingWebsiteBadge.style.display = 'inline';
         elements.missingWebsiteBadge.textContent = missingWebsites;
