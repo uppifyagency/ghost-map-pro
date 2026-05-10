@@ -669,12 +669,25 @@ async function handleMessage(message, sender) {
                             scrapeError: null
                         });
 
-                        // Add to job queue if has website
+                        // Add to job queue if has website.
+                        // B6-2 fix: was passing an OBJECT as the first arg to
+                        // jobQueue.add(), but add() expects a function (jobFunction).
+                        // The processor's defensive guard (`typeof job.fn !== 'function'`
+                        // at jobQueue.js:537) would silently skip every retry — so
+                        // retry_failed_businesses was a NO-OP at runtime. Mirror the
+                        // closure pattern used by queueEmailScrapeJob() at line 1405
+                        // (the working call site).
                         if (business.website && jobQueue) {
-                            jobQueue.add({
-                                type: 'email_scrape',
-                                business: business,
-                                retries: 0
+                            let url = business.website;
+                            if (url && !url.startsWith('http')) {
+                                url = 'https://' + url;
+                            }
+                            jobQueue.add(async () => {
+                                return await scrapeEmailForBusiness(business);
+                            }, {
+                                priority: business.priority || 0,
+                                url: url,
+                                businessName: business.title
                             });
                         }
                     }
