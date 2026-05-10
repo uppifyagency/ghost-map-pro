@@ -191,7 +191,13 @@ async function initialize() {
             maxUsageCount: 30,
             maxErrorScore: 5,           // Authoritative: 5 (not 3 from area-search)
             maxAgeSecs: 1800,           // 30 minutes
-            autoPersistIntervalMs: 60000,  // Persist every 60 seconds
+            // B11-6 #3 hardening: 60s → 30s. SW eviction can land between
+            // auto-persist ticks; tighter cadence narrows the worst-case
+            // loss window for cookies / usageCount / errorScore. Storage
+            // write rate ~10 KB / 30s = trivial. Underlying eviction-safety
+            // is already provided by chrome.storage.local (persistent) +
+            // restore() at initializeSessionPool() boot.
+            autoPersistIntervalMs: 30000,
             restoreFromStorage: true       // Restore from previous session
         });
         container.register('sessionPool', sessionPool); // DI Registration
