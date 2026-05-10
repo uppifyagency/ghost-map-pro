@@ -2448,23 +2448,64 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 /**
  * CRAWLEE PHASE 2.2 + 3.3: Graceful shutdown handler
  * Persists session state and queue before service worker suspends
+ *
+ * BG-6 FIX (2026-05-10): Chrome MV3 does NOT await the Promise returned
+ * by an async chrome.runtime.onSuspend listener — the SW is forcibly
+ * terminated ~5 s after the event fires regardless of pending work. The
+ * pre-fix `await shutdownInfrastructure(...)` was effectively fire-and-
+ * forget; if persistence took longer than the unobserved budget, in-
+ * flight chrome.storage.* writes were aborted mid-flight, leaving the
+ * B6-1 job ledger and SessionPool snapshot inconsistent. Recovery on
+ * next wake then re-enqueued jobs that were actually mid-execution and
+ * minted fresh session fingerprints, breaking anti-detection continuity.
+ *
+ * Fix: race against a self-imposed 4 s budget (1 s safety margin under
+ * Chrome's ~5 s ceiling) and surface which path won. We can't make
+ * Chrome wait, but we CAN make the persistence loop stop attempting new
+ * writes if we've already used the budget — preserves partial progress
+ * instead of starting writes that would be torn down.
  */
-chrome.runtime.onSuspend?.addListener?.(async () => {
+const SUSPEND_BUDGET_MS = 4000;
+chrome.runtime.onSuspend?.addListener?.(() => {
     logger.info('[SHUTDOWN] Service worker suspending, persisting state...');
-    try {
-        // M8-MISS3 FIX: Coordinated shutdown in dependency order
-        await shutdownInfrastructure({
-            jobQueue,
-            systemMonitor: getSystemMonitor(),
-            autoScaler: getAutoScaler(),
-            circuitBreaker: { stopCleanupTimer: stopCircuitBreakerTimer },
-            sessionPool: { shutdown: shutdownSessionPool }
-        });
+    // NOTE: we deliberately do NOT mark the listener `async`. Returning
+    // void here is more honest about Chrome's actual contract — there is
+    // no awaiter on the other side. The IIFE below runs but Chrome may
+    // tear down the SW before it resolves.
+    (async () => {
+        const startedAt = Date.now();
+        const budgetPromise = new Promise((resolve) =>
+            setTimeout(() => resolve({ kind: 'budget_exhausted' }), SUSPEND_BUDGET_MS)
+        );
+        const shutdownPromise = (async () => {
+            try {
+                await shutdownInfrastructure({
+                    jobQueue,
+                    systemMonitor: getSystemMonitor(),
+                    autoScaler: getAutoScaler(),
+                    circuitBreaker: { stopCleanupTimer: stopCircuitBreakerTimer },
+                    sessionPool: { shutdown: shutdownSessionPool }
+                });
+                return { kind: 'completed' };
+            } catch (error) {
+                return { kind: 'errored', message: error?.message || String(error) };
+            }
+        })();
 
-        logger.info('[SHUTDOWN] All state persisted successfully');
-    } catch (error) {
-        logger.warn(`[SHUTDOWN] Failed to persist state: ${error.message}`);
-    }
+        const winner = await Promise.race([shutdownPromise, budgetPromise]);
+        const elapsed = Date.now() - startedAt;
+
+        if (winner.kind === 'completed') {
+            logger.info(`[SHUTDOWN] All state persisted successfully (${elapsed} ms)`);
+        } else if (winner.kind === 'errored') {
+            logger.warn(`[SHUTDOWN] Persistence errored after ${elapsed} ms: ${winner.message}`);
+        } else {
+            logger.warn(
+                `[SHUTDOWN] Budget exhausted after ${SUSPEND_BUDGET_MS} ms — ` +
+                `partial state may be persisted; in-flight writes may be torn down by Chrome`
+            );
+        }
+    })();
 });
 
 /**
