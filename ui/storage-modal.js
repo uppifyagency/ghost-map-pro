@@ -310,7 +310,7 @@ async function clearOldBusinesses() {
 /**
  * Confirm and clear all data
  */
-function confirmClearAll() {
+async function confirmClearAll() {
     // BROKEN CODE FIX: Fixed string escape sequences
     const confirmed = confirm(
         '⚠️ WARNING: This will delete ALL data!\n\n' +
@@ -320,12 +320,46 @@ function confirmClearAll() {
         'This action CANNOT be undone.\n\nAre you absolutely sure?'
     );
 
-    if (confirmed) {
-        const doubleConfirm = prompt('Type "DELETE ALL" to confirm:');
-        if (doubleConfirm === 'DELETE ALL') {
-            chrome.runtime.sendMessage({ action: 'clear_data' });
+    if (!confirmed) return;
+
+    const doubleConfirm = prompt('Type "DELETE ALL" to confirm:');
+    if (doubleConfirm !== 'DELETE ALL') return;
+
+    // B10-2 FIX (2026-05-10): pre-fix this was fire-and-forget — modal
+    // closed immediately whether or not the SW actually cleared the DB.
+    // If SW was in eviction race or returned an error, user saw "modal
+    // closed → assume success" while the database remained intact —
+    // silent failure on the most destructive operation in the UI.
+    //
+    // Now: await the SW response, surface success/failure to user, only
+    // close modal on confirmed success. Try/catch absorbs runtime
+    // exceptions (SW unreachable, port disconnected mid-flight).
+    try {
+        const response = await chrome.runtime.sendMessage({ action: 'clear_data' });
+        // SW handler returns {status: 'success'} on completion. We tolerate
+        // both shape variants for forward-compat: {status:'success'} or
+        // {ok:true} or simply non-error truthy response.
+        const ok = response && (
+            response.status === 'success' ||
+            response.ok === true ||
+            (response.error === undefined && response.status !== 'error')
+        );
+        if (ok) {
+            const count = (typeof response.count === 'number') ? response.count : null;
+            alert(count !== null
+                ? `✓ Deleted ${count} record${count === 1 ? '' : 's'}`
+                : '✓ All data deleted'
+            );
             closeStorageModal();
+        } else {
+            const errMsg = response?.error || response?.message || 'unknown error';
+            alert(`✗ Failed to clear data: ${errMsg}`);
+            // Modal stays open so user can retry or close manually.
         }
+    } catch (err) {
+        // Runtime/IPC error (SW dead, port disconnected, message timeout).
+        alert(`✗ Failed to clear data: ${err?.message || err}`);
+        // Modal stays open.
     }
 }
 
