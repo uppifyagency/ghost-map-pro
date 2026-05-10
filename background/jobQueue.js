@@ -14,6 +14,23 @@ import { logger, sleep, randomDelay, serializeError } from '../lib/utils.js';
 import { getAutoScaler } from '../lib/AutoScaler.js';
 import { Mutex } from '../lib/mutex.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
+import { createSessionState } from '../lib/swState.js';
+
+// BG-7 FIX (2026-05-10): module-scope persisted circuit-breaker state for
+// the JobQueue. Pre-fix `this.consecutiveFailures`, `this.circuitOpen`,
+// `this.circuitOpenTime` were constructor-instance fields. On SW eviction
+// the JobQueue instance is re-created by background/index.js boot and the
+// values reset to defaults — the cooldown that was meant to last 60 s
+// effectively lasted only until the next eviction (often seconds), so
+// after an outage burst the queue resumed hammering the failing endpoint
+// immediately. We persist the three values to chrome.storage.session and
+// rehydrate them on construction (synchronously load via `get()` post-
+// constructor — see _restoreCircuitOnce below).
+const _jqCircuitState = createSessionState('jobqueue_circuit.v1', {
+    consecutiveFailures: 0,
+    circuitOpen: false,
+    circuitOpenTime: null,
+});
 
 export class JobQueue {
     // M4-MISS1: Maximum size for failedJobs array to prevent unbounded growth
@@ -64,6 +81,15 @@ export class JobQueue {
         this.consecutiveFailures = 0;
         this.circuitOpen = false;
         this.circuitOpenTime = null;
+        this._circuitPersistTimer = null;
+        this._circuitRestored = false;
+        // BG-7: rehydrate from chrome.storage.session if a prior SW
+        // instance left a persisted snapshot. Async; readers before
+        // restore completes see the constructor defaults (acceptable
+        // since circuit checks always re-validate against the live
+        // clock — at worst we briefly process one extra job that the
+        // pre-eviction breaker would have blocked).
+        this._restoreCircuitOnce();
 
         // Status
         this.isProcessing = false;
@@ -291,6 +317,67 @@ export class JobQueue {
     }
 
     /**
+     * BG-7 FIX (2026-05-10): write-through persist for circuit-breaker
+     * state across SW eviction. Debounced 100 ms so a burst of failure
+     * increments coalesces to one storage write.
+     * @private
+     */
+    _schedulePersistCircuit() {
+        if (this._circuitPersistTimer) clearTimeout(this._circuitPersistTimer);
+        this._circuitPersistTimer = setTimeout(async () => {
+            this._circuitPersistTimer = null;
+            try {
+                await _jqCircuitState.set({
+                    consecutiveFailures: this.consecutiveFailures,
+                    circuitOpen: this.circuitOpen,
+                    circuitOpenTime: this.circuitOpenTime,
+                });
+            } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                logger.debug(`[JobQueue] persist circuit failed: ${msg}`);
+            }
+        }, 100);
+    }
+
+    /**
+     * BG-7 FIX: one-shot rehydrate of circuit state from chrome.storage
+     * .session at construction. Async; we don't block the constructor
+     * on it (constructors can't await). Concurrent callers that hit the
+     * circuit check before restore completes see the defaults (false /
+     * 0 / null) — the worst-case outcome is one extra job processed
+     * during the ~ms restore window before the persisted "open" flag
+     * is honored.
+     * @private
+     */
+    async _restoreCircuitOnce() {
+        if (this._circuitRestored) return;
+        this._circuitRestored = true;
+        try {
+            const snap = await _jqCircuitState.get();
+            if (snap && typeof snap === 'object') {
+                if (typeof snap.consecutiveFailures === 'number'
+                    && Number.isFinite(snap.consecutiveFailures)) {
+                    this.consecutiveFailures = snap.consecutiveFailures;
+                }
+                if (typeof snap.circuitOpen === 'boolean') {
+                    this.circuitOpen = snap.circuitOpen;
+                }
+                if (snap.circuitOpenTime === null
+                    || (typeof snap.circuitOpenTime === 'number' && Number.isFinite(snap.circuitOpenTime))) {
+                    this.circuitOpenTime = snap.circuitOpenTime;
+                }
+                if (this.circuitOpen) {
+                    logger.info(`[JobQueue] Restored circuit state: open=${this.circuitOpen}, ` +
+                        `openTime=${this.circuitOpenTime}, consecutiveFailures=${this.consecutiveFailures}`);
+                }
+            }
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.debug(`[JobQueue] restore circuit failed: ${msg}`);
+        }
+    }
+
+    /**
      * BGW-H2 FIX: Unregister a timer (call when timer fires or is cancelled)
      * @param {NodeJS.Timeout} timerId - Timer ID to remove
      * @private
@@ -410,6 +497,7 @@ export class JobQueue {
                             logger.info('Circuit breaker cooling period over. Resuming...');
                             this.circuitOpen = false;
                             this.consecutiveFailures = 0;
+                            this._schedulePersistCircuit();  // BG-7: persist closed
                         } else {
                             logger.warn('Circuit breaker open. Pausing queue...');
                             // BG-8 FIX (2026-05-10): pre-fix called `this.stop()`
@@ -439,6 +527,7 @@ export class JobQueue {
                                     logger.info('[QUEUE] Circuit breaker cooldown complete, restarting...');
                                     this.circuitOpen = false;
                                     this.consecutiveFailures = 0;
+                                    this._schedulePersistCircuit();  // BG-7: persist closed
                                     this.start();
                                 }
                             }, CONFIG.errors.circuitBreakerTimeout + 1000);
@@ -597,6 +686,7 @@ export class JobQueue {
             this.stats.processed++;
             this.stats.succeeded++;
             this.consecutiveFailures = 0;
+            this._schedulePersistCircuit();  // BG-7: persist reset
 
             logger.debug(`Job ${job.id} completed successfully`);
 
@@ -673,6 +763,9 @@ export class JobQueue {
                     this.circuitOpen = true;
                     this.circuitOpenTime = Date.now();
                 }
+                // BG-7: persist after every failure increment AND after the
+                // trip-check above so the open / openTime survives eviction.
+                this._schedulePersistCircuit();
 
                 // PHASE 2: Record failure for AutoScaler adaptive concurrency
                 this.autoScaler.recordResult(false, { domain: job.domain, error: errorMessage });
