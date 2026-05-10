@@ -1673,6 +1673,13 @@ async function parseHTMLInOffscreen(html, url) {
     // Prevents data misattribution when multiple concurrent requests occur
     const requestId = `parse_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
 
+    // BG-3 FIX (2026-05-10): track the timeout handle so we can clear it
+    // when the response wins the Promise.race. Pre-fix the setTimeout was
+    // never cleared on the success path: 100 sequential parses leaked 100
+    // pending 15-second timers, each holding a Promise reject closure
+    // (~few KB) AND resetting the SW's idle clock — preventing eviction
+    // and accumulating memory across heavy email-scraping batches.
+    let timeoutId;
     try {
         const responsePromise = chrome.runtime.sendMessage({
             action: 'parse_html',
@@ -1682,9 +1689,12 @@ async function parseHTMLInOffscreen(html, url) {
         });
 
         // PATCH #7: Race against timeout
-        const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('OFFSCREEN_PARSE_TIMEOUT')), OFFSCREEN_TIMEOUT)
-        );
+        const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(
+                () => reject(new Error('OFFSCREEN_PARSE_TIMEOUT')),
+                OFFSCREEN_TIMEOUT,
+            );
+        });
 
         const response = await Promise.race([responsePromise, timeoutPromise]);
 
@@ -1706,6 +1716,12 @@ async function parseHTMLInOffscreen(html, url) {
             logger.warn('[OFFSCREEN] Error, using direct parsing fallback:', error.message);
         }
         return parseHTMLDirect(html, url);
+    } finally {
+        // BG-3 FIX: clear the racing timer regardless of which branch wins.
+        // clearTimeout(undefined) is a no-op so the sync-reject case (timer
+        // never assigned) is safe. clearTimeout on an already-fired timer
+        // is also a no-op.
+        clearTimeout(timeoutId);
     }
 }
 
