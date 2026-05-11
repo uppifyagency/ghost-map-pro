@@ -699,27 +699,78 @@
      * inside, and re-evaluate. Per-pathname sentinel above ensures one
      * reload per distinct search URL.
      */
+    // CO-1 FIX (2026-05-11): pre-fix used `window.__gmpUrlChangeHooked`
+    // as the idempotency sentinel — a page-observable string property
+    // that maps.google.com (or a colliding extension running on the
+    // same page) could pre-set to truthy, causing our installer to
+    // early-return and never hook the history methods. Additionally the
+    // patch had no defense against Maps re-patching pushState/
+    // replaceState AFTER our install (e.g. on SPA route change), which
+    // would silently lose our hook.
+    //
+    // Fix:
+    //   1. Idempotency tracked via closure-scoped vars (not window-
+    //      observable). The page can't read or pre-set them.
+    //   2. Original methods captured ONCE in closure, never re-read.
+    //      If the page later re-assigns history.pushState to something
+    //      else, we still have the genuine original.
+    //   3. Periodic integrity check (every 5s) verifies our wrapper is
+    //      still the active history.pushState. If not, re-install.
+    //      Low overhead (one identity check + two assignments worst
+    //      case) and recoverable: even if Maps re-patches every minute,
+    //      we self-heal within 5s.
+    let _hookInstalled = false;
+    let _ourPushWrapper = null;
+    let _ourReplaceWrapper = null;
+    let _origPush = null;
+    let _origReplace = null;
+
     function installUrlChangeWatcher() {
-        if (window.__gmpUrlChangeHooked) return;
-        window.__gmpUrlChangeHooked = true;
+        if (_hookInstalled) {
+            // Already initialized once; re-verify and re-apply if Maps
+            // (or any other actor) overwrote our wrappers.
+            try {
+                if (history.pushState !== _ourPushWrapper) history.pushState = _ourPushWrapper;
+                if (history.replaceState !== _ourReplaceWrapper) history.replaceState = _ourReplaceWrapper;
+            } catch { /* ignore */ }
+            return;
+        }
         try {
-            const origPush = history.pushState;
-            const origReplace = history.replaceState;
-            history.pushState = function (...args) {
-                const r = origPush.apply(this, args);
+            _origPush = history.pushState;
+            _origReplace = history.replaceState;
+            _ourPushWrapper = function (...args) {
+                const r = _origPush.apply(this, args);
                 try { window.dispatchEvent(new Event('gmp:urlchange')); } catch { /* ignore */ }
                 return r;
             };
-            history.replaceState = function (...args) {
-                const r = origReplace.apply(this, args);
+            _ourReplaceWrapper = function (...args) {
+                const r = _origReplace.apply(this, args);
                 try { window.dispatchEvent(new Event('gmp:urlchange')); } catch { /* ignore */ }
                 return r;
             };
+            history.pushState = _ourPushWrapper;
+            history.replaceState = _ourReplaceWrapper;
             const onChange = () => {
                 try { maybeAutoReloadForState(); } catch { /* ignore */ }
             };
             window.addEventListener('popstate', onChange);
             window.addEventListener('gmp:urlchange', onChange);
+            _hookInstalled = true;
+            // Periodic integrity check. 5s interval keeps overhead at
+            // ~12 identity-comparisons per minute. setInterval is OK
+            // because this script runs in MAIN-world on Maps tabs only
+            // (per manifest content_scripts.matches); when the tab is
+            // closed the interval is GC'd with the page context.
+            setInterval(() => {
+                try {
+                    if (history.pushState !== _ourPushWrapper) {
+                        history.pushState = _ourPushWrapper;
+                    }
+                    if (history.replaceState !== _ourReplaceWrapper) {
+                        history.replaceState = _ourReplaceWrapper;
+                    }
+                } catch { /* ignore */ }
+            }, 5000);
         } catch { /* ignore */ }
     }
 
