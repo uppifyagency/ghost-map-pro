@@ -127,26 +127,42 @@ class TimerRegistry {
             logger.warn(`[TimerRegistry] Ignoring setInterval during shutdown: ${purpose}`);
             return -1;
         }
-        
+
         const internalId = this.#nextInternalId++;
-        
+
+        // SEC-10 FIX (2026-05-11): pre-fix the catch block logged but never
+        // cleared the interval — a callback that throws every tick would
+        // stay registered forever, leaking timer slots and re-throwing on
+        // every fire. The original author left an "Optionally auto-clear"
+        // TODO acknowledging the gap. Now: tolerate transient failures
+        // (a single throw is often a flaky callback, not a permanent
+        // breakage) but auto-clear after CONSECUTIVE_ERROR_THRESHOLD
+        // back-to-back failures. A successful tick resets the counter,
+        // so flaky-but-recoverable callbacks keep running.
+        const CONSECUTIVE_ERROR_THRESHOLD = 3;
+        let consecutiveErrors = 0;
+
         const wrappedCallback = () => {
             // Check if we should stop
             if (this.#isShuttingDown || !this.#timers.has(internalId)) {
                 return;
             }
-            
+
             try {
                 callback();
+                consecutiveErrors = 0; // reset on success
             } catch (error) {
-                logger.error(`[TimerRegistry] Interval "${purpose}" threw error:`, error);
-                // Optionally auto-clear on error
-                // this.clearInterval(internalId);
+                consecutiveErrors++;
+                logger.error(`[TimerRegistry] Interval "${purpose}" threw error (${consecutiveErrors}/${CONSECUTIVE_ERROR_THRESHOLD}):`, error);
+                if (consecutiveErrors >= CONSECUTIVE_ERROR_THRESHOLD) {
+                    logger.warn(`[TimerRegistry] Auto-clearing interval "${purpose}" #${internalId} (owner: ${owner}) after ${consecutiveErrors} consecutive errors — likely permanently broken`);
+                    this.clearInterval(internalId);
+                }
             }
         };
-        
+
         const browserId = globalThis.setInterval(wrappedCallback, interval);
-        
+
         this.#timers.set(internalId, {
             id: browserId,
             type: 'interval',
