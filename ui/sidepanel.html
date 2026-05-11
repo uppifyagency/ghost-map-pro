@@ -703,6 +703,10 @@
         </div>
 
         <!-- Scripts -->
+        <!-- UI-3 FIX (2026-05-11): messaging.js must load FIRST — it
+             defines window.sendMessageWithTimeout used by storage-modal
+             and sidepanel for SW-eviction-safe message delivery. -->
+        <script src="messaging.js"></script>
         <script src="animations.js"></script>
         <script src="failed-modal.js"></script>
         <script src="storage-modal.js"></script>

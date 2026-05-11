@@ -225,7 +225,10 @@ async function refreshStorageDetails() {
         document.getElementById('detailPercent').textContent = percent !== null ? `${percent}%` : '—';
 
         // Get database stats
-        const statsResponse = await chrome.runtime.sendMessage({ action: 'get_stats' });
+        // UI-3 FIX (2026-05-11): use shared sendMessageWithTimeout from
+        // ui/messaging.js so this call rejects after 15s instead of
+        // hanging the modal forever if the SW is evicted mid-call.
+        const statsResponse = await window.sendMessageWithTimeout({ action: 'get_stats' });
         const stats = statsResponse?.stats || {};
 
         // ═══════════════════════════════════════════════════════════════════════════════
@@ -281,7 +284,8 @@ async function clearOldEmailedBusinesses() {
         // on 10K+ DBs, risk of silent truncation at ~10MB Chrome limit) and
         // filtered client-side. Now SW returns only the URL identifiers —
         // bounded payload + bounded memory in the UI process.
-        const response = await chrome.runtime.sendMessage({
+        // UI-3 FIX (2026-05-11): SW-eviction-safe via shared helper.
+        const response = await window.sendMessageWithTimeout({
             action: 'get_old_emailed_business_ids',
             payload: { daysAgo: 7 }
         });
@@ -298,10 +302,14 @@ async function clearOldEmailedBusinesses() {
         }
 
         // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        const result = await chrome.runtime.sendMessage({
+        // UI-3 FIX (2026-05-11): batch deletes can take time on large
+        // datasets — bump timeout to 30s. The user has already confirmed
+        // the destructive action so a longer wait is preferable to a
+        // false "didn't work" signal.
+        const result = await window.sendMessageWithTimeout({
             action: 'delete_business_batch',
             urls: urls
-        });
+        }, 30000);
 
         // UI-2 FIX (2026-05-10): pre-fix accessed `result.deleted` without
         // checking that `result` is defined. When the SW is mid-eviction or
@@ -342,7 +350,8 @@ async function clearOldBusinesses() {
     try {
         // B10-3 FIX (2026-05-10): server-side filter via cursor scan in SW.
         // Same rationale as clearExportedBusinesses — bounded IPC payload.
-        const response = await chrome.runtime.sendMessage({
+        // UI-3 FIX (2026-05-11): SW-eviction-safe via shared helper.
+        const response = await window.sendMessageWithTimeout({
             action: 'get_old_business_ids',
             payload: { daysAgo: 30 }
         });
@@ -359,10 +368,11 @@ async function clearOldBusinesses() {
         }
 
         // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        const result = await chrome.runtime.sendMessage({
+        // UI-3 FIX (2026-05-11): 30s timeout for destructive batch op.
+        const result = await window.sendMessageWithTimeout({
             action: 'delete_business_batch',
             urls: urls
-        });
+        }, 30000);
 
         // UI-2 FIX (2026-05-10): same SW-unreachable guard as
         // clearOldEmailedBusinesses above.
@@ -407,7 +417,12 @@ async function confirmClearAll() {
     // close modal on confirmed success. Try/catch absorbs runtime
     // exceptions (SW unreachable, port disconnected mid-flight).
     try {
-        const response = await chrome.runtime.sendMessage({ action: 'clear_data' });
+        // UI-3 FIX (2026-05-11): clear_data wipes the entire IDB — on
+        // 50K+ record datasets this can take 20-30s on cold SW. Use 60s
+        // timeout; user has already passed two confirm gates so they're
+        // committed. Without a timeout this used to hang indefinitely
+        // on SW eviction, leaving the user with a frozen modal.
+        const response = await window.sendMessageWithTimeout({ action: 'clear_data' }, 60000);
         // SW handler returns {status: 'success'} on completion. We tolerate
         // both shape variants for forward-compat: {status:'success'} or
         // {ok:true} or simply non-error truthy response.

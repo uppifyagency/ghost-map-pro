@@ -197,22 +197,15 @@ const elements = {
 // 
 // Solution: Wrap message calls with timeout to fail gracefully.
 // ═══════════════════════════════════════════════════════════════════════════
-const MESSAGE_TIMEOUT_MS = 15000; // 15 seconds default
-
-/**
- * Send message to background with timeout protection
- * @param {Object} message - Message to send
- * @param {number} timeoutMs - Timeout in ms (default: 15000)
- * @returns {Promise<any>} - Response or throws on timeout
- */
-async function sendMessageWithTimeout(message, timeoutMs = MESSAGE_TIMEOUT_MS) {
-    return Promise.race([
-        chrome.runtime.sendMessage(message),
-        new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('MESSAGE_TIMEOUT: Background not responding')), timeoutMs)
-        )
-    ]);
-}
+// UI-3 FIX (2026-05-11): sendMessageWithTimeout was hoisted into the
+// shared ui/messaging.js loaded BEFORE this script. We reference it
+// directly via the global it installs on `window`. Local re-binding
+// keeps every callsite below unchanged. Previously this helper was
+// inlined here only, so storage-modal.js (which loads earlier) had to
+// use raw chrome.runtime.sendMessage — that path would hang the modal
+// forever on SW eviction. Now both files share the same SW-safe
+// helper. See ui/messaging.js for the body.
+const sendMessageWithTimeout = window.sendMessageWithTimeout;
 
 // ============================================
 // INITIALIZATION
