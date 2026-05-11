@@ -319,23 +319,52 @@ const _TURBO_STORAGE_KEY = 'area_search.turbo_state';
 const _TURBO_SCHEMA_VERSION = 1;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _persistDebounceTimer = null;
+let _persistLeadingInFlight = false;
 
+async function _doPersist() {
+    try {
+        await chrome.storage.session.set({
+            [_TURBO_STORAGE_KEY]: {
+                version: _TURBO_SCHEMA_VERSION,
+                ..._turboInMemory,
+                openTabs: Array.from(_turboInMemory.openTabs)
+            }
+        });
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('[TURBO_STATE] persist failed:', msg);
+    }
+}
+
+// BG-9 FIX (2026-05-11): pre-fix was trailing-edge debounce only —
+// every write scheduled a 100ms timer and earlier timers were
+// cleared. If the SW was evicted within that 100ms window (e.g.
+// idle-shutdown, navigation-induced unload), the in-memory mutation
+// was never flushed and the next SW respawn read stale state from
+// chrome.storage.session, silently losing the write.
+//
+// Fix: leading-edge + trailing-edge. The first mutation of a burst
+// triggers an immediate persist (fire-and-forget), capturing state
+// at T0 before potential eviction. Subsequent mutations within the
+// 100ms window still coalesce into a single trailing-edge write,
+// preserving the original batching benefit. Worst-case lost-write
+// window shrinks from "up to 100ms" to "the gap between two
+// mutations inside the same burst" — usually sub-ms in practice.
 function _schedulePersist() {
+    // Leading edge: fire immediate persist if neither a debounce timer
+    // nor a leading write is currently in flight. The in-flight guard
+    // prevents fan-out (one leading write per burst), not concurrency
+    // safety — the chrome.storage.session.set call itself is serialized
+    // by the browser per-key.
+    if (!_persistDebounceTimer && !_persistLeadingInFlight) {
+        _persistLeadingInFlight = true;
+        _doPersist().finally(() => { _persistLeadingInFlight = false; });
+    }
+    // Trailing edge: original behavior, batches any subsequent writes.
     if (_persistDebounceTimer) clearTimeout(_persistDebounceTimer);
     _persistDebounceTimer = setTimeout(async () => {
         _persistDebounceTimer = null;
-        try {
-            await chrome.storage.session.set({
-                [_TURBO_STORAGE_KEY]: {
-                    version: _TURBO_SCHEMA_VERSION,
-                    ..._turboInMemory,
-                    openTabs: Array.from(_turboInMemory.openTabs)
-                }
-            });
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
-            console.warn('[TURBO_STATE] persist failed:', msg);
-        }
+        await _doPersist();
     }, 100);
 }
 
