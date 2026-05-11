@@ -63,7 +63,20 @@ export async function setupOffscreenDocument() {
             }
 
             if (existingContext.length > 0) {
-                logger.debug('[FIX-001] Offscreen document already exists (reusing)');
+                // BG-10 FIX (2026-05-10): pre-fix this early-returned without
+                // waiting for the existing offscreen document to be responsive
+                // to messages. Two callers arriving ~50 ms apart: the first
+                // creates the doc and starts the ensureOffscreenReady ping
+                // loop (up to CONFIG.offscreen.pingMaxAttempts × pingIntervalMs
+                // ≈ 30 × 100 ms = 3 s); the second finds the context already
+                // there, returns immediately, sends parse_html, and falls
+                // through the 15 s message timeout because the doc isn't ready
+                // yet. Caller then takes the parseHTMLDirect fallback — same
+                // result but degraded quality.
+                // Now: still skip the create, but also await ensureOffscreenReady
+                // so the caller doesn't return until the doc is responsive.
+                logger.debug('[FIX-001] Offscreen document already exists (reusing) — awaiting readiness');
+                await ensureOffscreenReady();
                 return;
             }
 
