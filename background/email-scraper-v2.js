@@ -203,7 +203,10 @@ function _evictStaleCircuitEntries(map) {
 function getCooldownForError(errorType) {
     if (!errorType) return ADAPTIVE_COOLDOWNS.DEFAULT;
 
-    const upperError = errorType.toUpperCase();
+    // LIB-11 FIX (2026-05-11): mirror of lib/CircuitBreaker.js. Pre-fix
+    // crashed with TypeError if a caller passed a numeric error code
+    // (e.g. 429). String() coercion is safe for any toStringable input.
+    const upperError = String(errorType).toUpperCase();
 
     // Match against known patterns
     if (upperError.includes('CLOUDFLARE')) return ADAPTIVE_COOLDOWNS.CLOUDFLARE_PROTECTED;
