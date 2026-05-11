@@ -235,44 +235,54 @@ function getCooldownForError(errorType) {
  * @returns {Promise<boolean>} True if circuit is open (should skip)
  */
 export async function isCircuitOpen(domain) {
-    const all = await _circuitBreakerState.get();
-    const state = all[domain];
-    if (!state) return false;
+    // BG-14 FIX (2026-05-10): serialize the entire read-modify-write under
+    // _circuitMutex (the same mutex BG-2 introduced for recordCircuit*).
+    // This function is async — between `await get()` and `await set()`,
+    // concurrent callers can interleave. Without the mutex, N callers in
+    // half-open state all read halfOpenAttempts=0 and all increment to 1
+    // independently, then write back; the CIRCUIT_HALF_OPEN_ATTEMPTS=2
+    // budget is silently bypassed and the domain receives N concurrent
+    // probe requests instead of 2 — usually triggering immediate re-block.
+    return _circuitMutex.runExclusive(async () => {
+        const all = await _circuitBreakerState.get();
+        const state = all[domain];
+        if (!state) return false;
 
-    const now = Date.now();
-    const elapsed = now - (state.openedAt || 0);
-    const cooldownMs = getCooldownForError(state.lastError);
+        const now = Date.now();
+        const elapsed = now - (state.openedAt || 0);
+        const cooldownMs = getCooldownForError(state.lastError);
 
-    // Cooldown expired - transition to half-open state
-    if (elapsed >= cooldownMs) {
-        let mutated = false;
-        if (!state.halfOpen) {
-            state.halfOpen = true;
-            state.halfOpenAttempts = 0;
-            state.updatedAt = now;
-            mutated = true;
-            logger.info(`[CIRCUIT] 🔄 Domain ${domain} entering half-open state after ${(cooldownMs / 1000).toFixed(0)}s`);
-        }
+        // Cooldown expired - transition to half-open state
+        if (elapsed >= cooldownMs) {
+            let mutated = false;
+            if (!state.halfOpen) {
+                state.halfOpen = true;
+                state.halfOpenAttempts = 0;
+                state.updatedAt = now;
+                mutated = true;
+                logger.info(`[CIRCUIT] 🔄 Domain ${domain} entering half-open state after ${(cooldownMs / 1000).toFixed(0)}s`);
+            }
 
-        // In half-open, allow limited attempts
-        if (state.halfOpenAttempts < CIRCUIT_HALF_OPEN_ATTEMPTS) {
-            state.halfOpenAttempts++;
-            state.updatedAt = now;
-            mutated = true;
+            // In half-open, allow limited attempts
+            if (state.halfOpenAttempts < CIRCUIT_HALF_OPEN_ATTEMPTS) {
+                state.halfOpenAttempts++;
+                state.updatedAt = now;
+                mutated = true;
+                if (mutated) {
+                    all[domain] = state;
+                    await _circuitBreakerState.set(all);
+                }
+                return false; // Allow attempt
+            }
             if (mutated) {
                 all[domain] = state;
                 await _circuitBreakerState.set(all);
             }
-            return false; // Allow attempt
+            return true; // Exceeded half-open attempts, still blocked
         }
-        if (mutated) {
-            all[domain] = state;
-            await _circuitBreakerState.set(all);
-        }
-        return true; // Exceeded half-open attempts, still blocked
-    }
 
-    return (state.failures || 0) >= CIRCUIT_OPEN_THRESHOLD;
+        return (state.failures || 0) >= CIRCUIT_OPEN_THRESHOLD;
+    });
 }
 
 /**
