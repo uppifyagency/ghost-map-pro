@@ -223,25 +223,43 @@ function cleanTLD(email) {
     const domainSegments = domainPart.split('.');
     if (domainSegments.length < 2) return email;
 
-    // ═══════════════════════════════════════════════════════════════════════════════
-    // CRITICAL FIX: Scan ALL segments LEFT-TO-RIGHT, stop at FIRST valid TLD
-    // ═══════════════════════════════════════════════════════════════════════════════
+    // CO-11 FIX (2026-05-10): pre-fix this function scanned left-to-right
+    // and trimmed at the FIRST valid-TLD segment. That correctly cleaned
+    // garbage-attached cases like "hotmail.comwww.agenziaaltolario.com" →
+    // "hotmail.com" BUT incorrectly truncated legitimate subdomain emails:
+    //   info@app.dev.example.com   → info@app.dev          (3 segments lost)
+    //   foo@webmail.pro.brand.it   → foo@webmail.pro       (lost)
+    //   admin@info.shop.brand.com  → admin@info.shop       (lost)
+    // because `.app`, `.dev`, `.pro`, `.shop`, `.tech`, `.info`, `.name`,
+    // `.mobi`, `.site` are all valid TLDs (extended list in BG-13) that
+    // can ALSO appear as subdomain labels.
+    //
+    // Fix: keep the original scan order (exact-match BEFORE starts-with,
+    // critical so `.com` doesn't get trimmed to `.co` via the starts-with
+    // path). Add a single guard on the exact-match branch: if the LAST
+    // segment is itself a valid TLD, the domain is well-formed and any
+    // mid-segment exact-TLD match is a subdomain label — DON'T trim.
+    // The starts-with branch is unchanged: `comwww` etc. are always
+    // garbage regardless of last-segment shape.
+    const lastIdx = domainSegments.length - 1;
+    const lastIsValidTld = VALID_TLDS.includes(domainSegments[lastIdx].toLowerCase());
 
-    // Scan segments from left to right, looking for the FIRST valid TLD
     for (let i = 1; i < domainSegments.length; i++) {
         const segment = domainSegments[i].toLowerCase();
 
-        // Check if this segment is a valid TLD
+        // Exact valid TLD match
         if (VALID_TLDS.includes(segment)) {
-            // Found valid TLD! Cut everything after this point
-            if (i < domainSegments.length - 1) {
+            // CO-11 GUARD: only trim if last segment is NOT itself a TLD.
+            // Otherwise we are inside a subdomain chain (preserve).
+            if (!lastIsValidTld && i < lastIdx) {
                 const cleanSegments = domainSegments.slice(0, i + 1);
                 return `${localPart}@${cleanSegments.join('.')}`;
             }
-            return email; // Already clean
+            return email; // either last is TLD (subdomain chain) or i === lastIdx (already clean)
         }
 
-        // Check if segment STARTS with a valid TLD (e.g., "comwww" → "com")
+        // Starts-with-TLD garbage pattern (e.g. "comwww" → "com").
+        // Unchanged from pre-fix — this case is unambiguous garbage.
         for (const validTLD of VALID_TLDS) {
             if (segment.startsWith(validTLD) && segment.length > validTLD.length) {
                 const cleanSegments = domainSegments.slice(0, i + 1);
