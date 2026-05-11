@@ -182,8 +182,24 @@ log('  Firefox majors:', cur.firefoxMajors, '→', firefoxMajors);
 log('  Edge    majors:', cur.chromeMajors,  '→', edgeMajors);
 
 // Sanity: refuse to "downgrade" the top major.
-if (cur.chromeMajors.length > 0 && Math.max(...chromeMajors) < Math.max(...cur.chromeMajors)) {
-    fail('Chrome top major moved backwards. Refusing to write.');
+// SEC-12 FIX (2026-05-11): pre-fix called `Math.max(...chromeMajors)`
+// without guarding empty / NaN-containing arrays. Two silent-failure
+// modes were possible:
+//   - `Math.max(...[])` = -Infinity → `-Inf < cur` is true → fail
+//     correctly (this case was already safe by accident).
+//   - `Math.max(...[NaN, ...])` = NaN → `NaN < cur` is FALSE → guard
+//     skipped silently → script writes a fingerprint file containing
+//     NaN majors. This is the actual bypass.
+// Now: compute top explicitly, require finite numbers on BOTH sides
+// before comparing, and bail with a specific error if the new fetch
+// returned a non-finite top (parse failure upstream).
+const newChromeTop = chromeMajors.length > 0 ? Math.max(...chromeMajors) : NaN;
+const curChromeTop = cur.chromeMajors.length > 0 ? Math.max(...cur.chromeMajors) : NaN;
+if (!Number.isFinite(newChromeTop)) {
+    fail(`Chrome majors fetch returned no finite values (got ${JSON.stringify(chromeMajors)}). Refusing to write.`);
+}
+if (Number.isFinite(curChromeTop) && newChromeTop < curChromeTop) {
+    fail(`Chrome top major moved backwards (${curChromeTop} → ${newChromeTop}). Refusing to write.`);
 }
 
 const next = renderFile({ chromeMajors, firefoxMajors, edgeMajors });
