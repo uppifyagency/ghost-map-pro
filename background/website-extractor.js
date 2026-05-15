@@ -411,12 +411,17 @@ async function extractWebsiteFromGMB(googleMapsUrl) {
         // Win/Linux; macOS may show briefly before minimizing). Even
         // un-minimized, the popup is in its own window and doesn't
         // pollute the user's tab strip.
+        //
+        // 2026-05-15 FIX: Chrome rejects `state:'minimized'` combined
+        // with `width`/`height`/`left`/`top` ("Invalid value for state").
+        // Width/height are irrelevant for a minimized window anyway —
+        // Chrome restores last-used dimensions on un-minimize. Original
+        // 600×400 only mattered if the user un-minimized the popup; we
+        // leave that to Chrome's default rather than break creation.
         const popupWindow = await chrome.windows.create({
             url: googleMapsUrl,
             type: 'popup',
-            state: 'minimized',
-            width: 600,
-            height: 400
+            state: 'minimized'
         });
         windowId = popupWindow.id;
         tabId = popupWindow.tabs?.[0]?.id;

@@ -570,12 +570,16 @@ export async function scrapeWithTab(business, options = {}) {
 async function createTab(url, config) {
     try {
         // B5-3 fix: popup window instead of tab in user's main window.
+        // 2026-05-15 FIX: Chrome rejects `state:'minimized'` combined with
+        // `width`/`height`/`left`/`top` ("Invalid value for state"). Width
+        // and height are irrelevant for a minimized window — Chrome
+        // restores last-used dimensions on un-minimize. The original
+        // 600×400 only mattered if the user un-minimized the popup; we
+        // leave that to Chrome's default rather than break creation.
         const popupWindow = await chrome.windows.create({
             url,
             type: 'popup',
-            state: 'minimized',
-            width: 600,
-            height: 400
+            state: 'minimized'
         });
 
         const innerTab = popupWindow.tabs?.[0];
