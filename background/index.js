@@ -443,6 +443,15 @@ async function _waitForInit(timeoutMs = 10000) {
 }
 
 // Track the init promise so _waitForInit can await it.
+//
+// 2026-05-15 REVERT: removed top-level `await _initializePromise` from the
+// original B1-2 fix — Chrome (current stable) rejects MV3 service workers
+// containing top-level await with the manifest-level error "Top-level
+// await is disallowed in service workers", causing the SW to fail
+// registration entirely (Status code: 3). The defense-in-depth gate is
+// already provided by _waitForInit() in handleMessage; the top-level
+// await was redundant. Fire-and-forget keeps the gate while restoring
+// SW registration.
 _initializePromise = initialize().then(
     () => { _initialized = true; },
     (err) => {
@@ -451,15 +460,6 @@ _initializePromise = initialize().then(
         // registered. Retry path inside initialize() will re-attempt.
     }
 );
-
-// Top-level await — MV3 modules support it. Holds module init until
-// initialize() resolves (or rejects). Wrap in try/catch so a rejection
-// doesn't break module load — listeners need to be registered regardless.
-try {
-    await _initializePromise;
-} catch (err) {
-    // Already logged above; here we just ensure the await doesn't propagate.
-}
 
 // Inject dependencies (unchanged — runs after init)
 AreaSearch.setSaveHandler(handleBusinessBatch);

@@ -467,32 +467,30 @@ const TURBO_STATE = new Proxy(_turboInMemory, {
     }
 });
 
-// Top-level await: restore persisted state before any consumer reads TURBO_STATE.
-// MV3 modules support top-level await (Chrome ≥ 91). This blocks module init
-// for ~10-50ms (storage read latency) — acceptable trade-off for correctness.
-await _restoreTurboState();
-
-// Run loop re-attach: if state says a scrape was in progress at the time of
-// eviction (isRunning=true after restore), respawn the run loop. Without this,
-// the persisted state would just sit there forever; the user would see UI
-// "Running" but no actual progress (the function call died with the old SW).
-//
-// We track _runLoopActive separately to prevent double-spawn (e.g., if
-// startTurboV3 also fires from a queued message during the same wake).
+// 2026-05-15 REVERT (top-level-await ban): Chrome MV3 stable rejects SW
+// modules containing top-level `await` ("Top-level await is disallowed in
+// service workers" — Status code: 3 at registration). Converted to
+// fire-and-forget. Eviction-recovery dispatch moved into the .then() so it
+// still observes restored state. The race is benign: any consumer that
+// reads TURBO_STATE before _restoreTurboState resolves sees the zero-init
+// values, identical to a fresh SW boot — and re-attach via .then() still
+// fires once restore completes. Originally added for B3-1 / B3-3 recovery.
 let _runLoopActive = false;
-if (_turboInMemory.isRunning && _turboInMemory.searches.length > 0) {
-    console.log('[TURBO_STATE] Eviction recovery: respawning run loop');
-    // Defer to next microtask so module init can finish; then runTurboV3
-    // takes over. Errors are isolated to the rescue path.
-    queueMicrotask(() => {
-        if (!_runLoopActive) {
-            _runLoopActive = true;
-            runTurboV3()
-                .catch(err => console.error('[TURBO_STATE] Re-attached run loop crashed:', err))
-                .finally(() => { _runLoopActive = false; });
+_restoreTurboState()
+    .then(() => {
+        if (_turboInMemory.isRunning && _turboInMemory.searches.length > 0) {
+            console.log('[TURBO_STATE] Eviction recovery: respawning run loop');
+            queueMicrotask(() => {
+                if (!_runLoopActive) {
+                    _runLoopActive = true;
+                    runTurboV3()
+                        .catch(err => console.error('[TURBO_STATE] Re-attached run loop crashed:', err))
+                        .finally(() => { _runLoopActive = false; });
+                }
+            });
         }
-    });
-}
+    })
+    .catch(err => console.warn('[TURBO_STATE] restore failed:', err?.message || err));
 
 // SW-EVICTION-SAFE: Mutex held only within a single SW lifetime. Any mutex
 // held at eviction time dies with the function call; fresh mutex on next

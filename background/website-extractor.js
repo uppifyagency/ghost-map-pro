@@ -375,10 +375,13 @@ async function _restoreAndMaybeRespawn() {
     }
 }
 
-// Top-level await: blocks module init until state is restored. MV3 modules
-// support TLA (Chrome ≥ 91). Adds 5-50ms to the first cold-start of the SW;
-// negligible compared to the cost of a missed eviction recovery.
-await _restoreAndMaybeRespawn();
+// 2026-05-15 REVERT (top-level-await ban): Chrome MV3 stable rejects SW
+// modules with top-level `await` ("Top-level await is disallowed in
+// service workers" — Status code: 3). Fire-and-forget: respawn dispatch
+// is already queued via queueMicrotask inside _restoreAndMaybeRespawn,
+// so module init no longer needs to block on restore.
+_restoreAndMaybeRespawn()
+    .catch(err => logger.warn('[WEBSITE EXTRACTOR] restore failed:', err?.message || err));
 
 // =====================================================
 // EXTRACT WEBSITE FROM SINGLE GMB PAGE
