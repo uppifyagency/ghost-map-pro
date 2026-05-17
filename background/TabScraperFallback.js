@@ -230,6 +230,25 @@ const _activeTabsInMemory = new Set();
 const _recentOurRemoves = new Map();
 /** @type {Map<number, number>} windowId → ts of our most recent chrome.windows.remove */
 const _recentOurWindowRemoves = new Map();
+// OBS-2 FIX (2026-05-17 follow-up): pre-fix, `_untrackActiveTab` ran in
+// cleanupTab BEFORE the chrome.windows.remove(). The listener checked
+// `_activeTabsInMemory.has(tabId)` and got false → classified as UNTRACKED
+// (silent counter), so OWNED_TAB_REMOVE / OWNED_WINDOW_REMOVE counters
+// were always 0. Empirically confirmed in scrape 2026-05-17 19:15: 20
+// OUR_REMOVE pre-records, 0 listener `class=` log lines.
+//
+// These two maps preserve identity AFTER untrack but BEFORE Chrome fires
+// onRemoved. Listener now does a SECOND-PASS check against them with the
+// same 5s correlation window. GC at 30s like the other recency maps.
+//
+// FOLLOW-UP TODO: collapse `_activeTabsInMemory` + `_recentlyOurTabIds` +
+// `_recentlyOurWindowIds` into a single `_tabRegistry: Map<tabId, ...>`
+// with explicit state fields. Multi-mirror is anti-pattern; tracking now,
+// not blocking this fix.
+/** @type {Map<number, number>} tabId → ts of our most recent track-removal (cleanupTab path) */
+const _recentlyOurTabIds = new Map();
+/** @type {Map<number, number>} windowId → ts inferred from `_recordOwnRemove` window-target */
+const _recentlyOurWindowIds = new Map();
 const _CORRELATION_WINDOW_MS = 5000;
 const _CORRELATION_GC_THRESHOLD_MS = 30000;
 const _tabCloseTelemetry = {
@@ -252,8 +271,17 @@ let _telemetryInstalled = false;
  */
 function _recordOwnRemove(target, source) {
     const now = Date.now();
-    if (typeof target.tabId === 'number') _recentOurRemoves.set(target.tabId, now);
-    if (typeof target.windowId === 'number') _recentOurWindowRemoves.set(target.windowId, now);
+    if (typeof target.tabId === 'number') {
+        _recentOurRemoves.set(target.tabId, now);
+        // OBS-2 follow-up: also populate identity-preserving map. Listener uses
+        // this when _activeTabsInMemory.has() returns false because _untrackActiveTab
+        // already deleted the entry (cleanupTab order: untrack → recordOwnRemove → remove).
+        _recentlyOurTabIds.set(target.tabId, now);
+    }
+    if (typeof target.windowId === 'number') {
+        _recentOurWindowRemoves.set(target.windowId, now);
+        _recentlyOurWindowIds.set(target.windowId, now);
+    }
     // GC: bound memory by dropping entries older than 30s. Listener correlation
     // window is 5s, so 30s is generous safety.
     for (const [k, ts] of _recentOurRemoves) {
@@ -261,6 +289,12 @@ function _recordOwnRemove(target, source) {
     }
     for (const [k, ts] of _recentOurWindowRemoves) {
         if (now - ts > _CORRELATION_GC_THRESHOLD_MS) _recentOurWindowRemoves.delete(k);
+    }
+    for (const [k, ts] of _recentlyOurTabIds) {
+        if (now - ts > _CORRELATION_GC_THRESHOLD_MS) _recentlyOurTabIds.delete(k);
+    }
+    for (const [k, ts] of _recentlyOurWindowIds) {
+        if (now - ts > _CORRELATION_GC_THRESHOLD_MS) _recentlyOurWindowIds.delete(k);
     }
     // Side-effect-free debug log; only emitted under debug to avoid noise.
     logger.debug?.(`[TAB CLOSE TELEMETRY] OUR_REMOVE source=${source} tabId=${target.tabId ?? '-'} windowId=${target.windowId ?? '-'}`);
@@ -287,12 +321,32 @@ function _installTabCloseTelemetry() {
 
     chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
         try {
-            const tracked = _activeTabsInMemory.has(tabId);
+            const now = Date.now();
+
+            // OBS-2 FIX: identity check is two-pass. _activeTabsInMemory is the
+            // live ledger of OUR tabs; _recentlyOurTabIds is a TTL'd shadow that
+            // preserves "this was ours" identity for ~30s after _untrackActiveTab
+            // has removed the live entry. Either match counts as ours.
+            const liveTracked = _activeTabsInMemory.has(tabId);
+            const recentlyTrackedTabTs = _recentlyOurTabIds.get(tabId);
+            const recentlyTrackedTab = recentlyTrackedTabTs !== undefined
+                && (now - recentlyTrackedTabTs) < _CORRELATION_GC_THRESHOLD_MS;
+
+            // Window-level identity: if the window was ours (recorded in
+            // _recentlyOurWindowIds when we called chrome.windows.remove), this
+            // tab close is ours-by-window even if the tabId never matched.
+            const recentlyTrackedWinTs = typeof removeInfo?.windowId === 'number'
+                ? _recentlyOurWindowIds.get(removeInfo.windowId)
+                : undefined;
+            const recentlyTrackedWindow = recentlyTrackedWinTs !== undefined
+                && (now - recentlyTrackedWinTs) < _CORRELATION_GC_THRESHOLD_MS;
+
+            const tracked = liveTracked || recentlyTrackedTab || recentlyTrackedWindow;
             if (!tracked) {
                 _tabCloseTelemetry.untracked++;
-                return; // silent: we don't care about tabs we didn't create
+                return; // silent: we don't care about tabs we never created
             }
-            const now = Date.now();
+
             const tabRemoveTs = _recentOurRemoves.get(tabId);
             const winRemoveTs = typeof removeInfo?.windowId === 'number'
                 ? _recentOurWindowRemoves.get(removeInfo.windowId)
@@ -308,6 +362,9 @@ function _installTabCloseTelemetry() {
                 classification = 'OWNED_WINDOW_REMOVE';
                 _tabCloseTelemetry.ownedWindowRemove++;
             } else {
+                // Tab was ours (live or recently) but no recent our-remove call
+                // matches. This is the smoking gun: Chrome, user, or other
+                // extension closed our popup. Finding 2 confirmation signal.
                 classification = 'EXTERNAL';
                 _tabCloseTelemetry.external++;
             }
@@ -315,11 +372,17 @@ function _installTabCloseTelemetry() {
             logger.warn(
                 `[TAB CLOSE TELEMETRY] tabId=${tabId} class=${classification} ` +
                 `windowClosing=${!!removeInfo?.isWindowClosing} ` +
-                `windowId=${removeInfo?.windowId ?? '-'}`
+                `windowId=${removeInfo?.windowId ?? '-'} ` +
+                `live=${liveTracked} recentTab=${recentlyTrackedTab} recentWin=${recentlyTrackedWindow}`
             );
 
-            // Keep cache hygienic: tab is gone, drop it.
+            // Keep caches hygienic: tab is gone, drop from all mirrors.
             _activeTabsInMemory.delete(tabId);
+            _recentlyOurTabIds.delete(tabId);
+            // Note: don't delete window from _recentlyOurWindowIds here — a single
+            // popup window can contain only one tab in our usage, but Chrome may
+            // fire tabs.onRemoved for multiple tabs in the same window in theory.
+            // GC at 30s handles cleanup.
         } catch (e) {
             // Never let telemetry crash the listener.
             const msg = e instanceof Error ? e.message : String(e);
