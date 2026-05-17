@@ -118,6 +118,8 @@ const _activeTabsState = createSessionState('tab_fallback.active_tabs', []);
  */
 async function _trackActiveTab(tabId) {
     if (typeof tabId !== 'number' || !Number.isFinite(tabId)) return;
+    // OBS-2: keep in-memory mirror in sync for sync onRemoved listener.
+    _activeTabsInMemory.add(tabId);
     try {
         const current = await _activeTabsState.get();
         const arr = Array.isArray(current) ? current : [];
@@ -138,6 +140,8 @@ async function _trackActiveTab(tabId) {
  */
 async function _untrackActiveTab(tabId) {
     if (typeof tabId !== 'number') return;
+    // OBS-2: keep in-memory mirror in sync.
+    _activeTabsInMemory.delete(tabId);
     try {
         const current = await _activeTabsState.get();
         const arr = Array.isArray(current) ? current : [];
@@ -175,6 +179,179 @@ async function _getActiveTabs() {
 // RPC + risk of orphan popups if the tab was already closed.
 /** @type {Map<number, number>} */
 const activeTabWindows = new Map();
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// TAB-CLOSE TELEMETRY — OBS-2 (2026-05-17), TELEMETRY-ONLY
+// ─────────────────────────────────────────────────────────────────────────────
+// PROBLEM (Finding 2 from dogfooding 2026-05-17): tabs created by this module
+// were occasionally closed externally — observed log line `[TAB] Tab N was
+// closed (before extraction) - aborting`. 5 events in a 20-min scrape window,
+// clustered in pairs (tab IDs +2 apart) which strongly suggests *Chrome* is
+// killing popups when too many small popup windows live concurrently. We
+// CANNOT confirm without observing `chrome.tabs.onRemoved` and correlating
+// against our own `chrome.windows.remove` / `chrome.tabs.remove` calls.
+//
+// DESIGN:
+//   1. `_activeTabsInMemory: Set<number>` — sync mirror of the persisted
+//      `_activeTabsState` ledger, updated on _trackActiveTab/_untrackActiveTab.
+//      The persisted ledger is async (chrome.storage.session); the onRemoved
+//      listener runs sync and needs an instant lookup.
+//   2. `_recentOurRemoves: Map<tabId, ts>` and `_recentOurWindowRemoves:
+//      Map<windowId, ts>` — record our own remove calls so the listener can
+//      correlate. 5s correlation window per senior-voice advice (Chrome
+//      onRemoved for popup window removal has been observed to lag up to ~2s).
+//   3. `_recordOwnRemove({tabId, windowId}, source)` — called BEFORE every
+//      `chrome.tabs.remove` / `chrome.windows.remove` in this module so the
+//      listener attributes that close to us.
+//   4. `_tabCloseTelemetry` counters — exposed via `getTabCloseTelemetry()`
+//      AND attached to `globalThis` so the SW console can inspect them.
+//
+// CLASSIFICATIONS emitted to log:
+//   - OWNED_TAB_REMOVE      = we called chrome.tabs.remove(tabId) within 5s
+//   - OWNED_WINDOW_REMOVE   = we called chrome.windows.remove(windowId) within 5s
+//   - EXTERNAL              = tab was in our ledger but no recent our-remove
+//                             → Chrome / user / other extension closed it
+//                             (this is the smoking-gun signal we're after)
+//   - UNTRACKED             = tab not in our ledger (silenced; counter only)
+//
+// SCOPE LIMITS: instruments ONLY tabs/windows created by this module. Other
+// background tab paths (area-search) are NOT instrumented to keep blast radius
+// minimal. If Chrome-popup-limit is the actor, the signal will appear in this
+// module's tabs anyway.
+//
+// FOLLOW-UPS (out of scope here, tracked):
+//   - Step 2: if EXTERNAL > 0 confirms, add `maxConcurrentPopupTabs=5` semaphore.
+//   - Step 3: wire tab-close rate as downscale signal to AutoScaler.
+//   - Pure-Node test mocking chrome.tabs.onRemoved + assertion on classification.
+// ═══════════════════════════════════════════════════════════════════════════════
+/** @type {Set<number>} sync mirror of `_activeTabsState` for listener-time lookup */
+const _activeTabsInMemory = new Set();
+/** @type {Map<number, number>} tabId → ts of our most recent chrome.tabs.remove */
+const _recentOurRemoves = new Map();
+/** @type {Map<number, number>} windowId → ts of our most recent chrome.windows.remove */
+const _recentOurWindowRemoves = new Map();
+const _CORRELATION_WINDOW_MS = 5000;
+const _CORRELATION_GC_THRESHOLD_MS = 30000;
+const _tabCloseTelemetry = {
+    ownedTabRemove: 0,
+    ownedWindowRemove: 0,
+    external: 0,
+    untracked: 0,
+    sinceTs: Date.now()
+};
+let _telemetryInstalled = false;
+
+/**
+ * Record an our-initiated remove BEFORE calling chrome.tabs.remove or
+ * chrome.windows.remove. The onRemoved listener uses these timestamps to
+ * classify subsequent close events as OWNED_* vs EXTERNAL.
+ *
+ * @param {{tabId?: number, windowId?: number}} target
+ * @param {string} source - free-form label (e.g. "cleanupTab-main") for log triage
+ * @private
+ */
+function _recordOwnRemove(target, source) {
+    const now = Date.now();
+    if (typeof target.tabId === 'number') _recentOurRemoves.set(target.tabId, now);
+    if (typeof target.windowId === 'number') _recentOurWindowRemoves.set(target.windowId, now);
+    // GC: bound memory by dropping entries older than 30s. Listener correlation
+    // window is 5s, so 30s is generous safety.
+    for (const [k, ts] of _recentOurRemoves) {
+        if (now - ts > _CORRELATION_GC_THRESHOLD_MS) _recentOurRemoves.delete(k);
+    }
+    for (const [k, ts] of _recentOurWindowRemoves) {
+        if (now - ts > _CORRELATION_GC_THRESHOLD_MS) _recentOurWindowRemoves.delete(k);
+    }
+    // Side-effect-free debug log; only emitted under debug to avoid noise.
+    logger.debug?.(`[TAB CLOSE TELEMETRY] OUR_REMOVE source=${source} tabId=${target.tabId ?? '-'} windowId=${target.windowId ?? '-'}`);
+}
+
+/**
+ * Install the chrome.tabs.onRemoved listener. Idempotent via closure guard
+ * (NOT a window-observable property). Safe to call multiple times across SW
+ * wake. Also populates `_activeTabsInMemory` from the persisted ledger on
+ * first install.
+ * @private
+ */
+function _installTabCloseTelemetry() {
+    if (_telemetryInstalled) return;
+    if (typeof chrome === 'undefined' || !chrome?.tabs?.onRemoved?.addListener) return;
+    _telemetryInstalled = true;
+
+    // Initial cache populate from persisted ledger. Async, but the listener
+    // doesn't await — events arriving before this resolves will misclassify
+    // as UNTRACKED (acceptable: rare race at SW startup).
+    _getActiveTabs().then(arr => {
+        for (const t of arr) _activeTabsInMemory.add(t);
+    }).catch(() => { /* ignore */ });
+
+    chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
+        try {
+            const tracked = _activeTabsInMemory.has(tabId);
+            if (!tracked) {
+                _tabCloseTelemetry.untracked++;
+                return; // silent: we don't care about tabs we didn't create
+            }
+            const now = Date.now();
+            const tabRemoveTs = _recentOurRemoves.get(tabId);
+            const winRemoveTs = typeof removeInfo?.windowId === 'number'
+                ? _recentOurWindowRemoves.get(removeInfo.windowId)
+                : undefined;
+            const ourTabRemove = tabRemoveTs !== undefined && (now - tabRemoveTs) < _CORRELATION_WINDOW_MS;
+            const ourWinRemove = winRemoveTs !== undefined && (now - winRemoveTs) < _CORRELATION_WINDOW_MS;
+
+            let classification;
+            if (ourTabRemove) {
+                classification = 'OWNED_TAB_REMOVE';
+                _tabCloseTelemetry.ownedTabRemove++;
+            } else if (ourWinRemove) {
+                classification = 'OWNED_WINDOW_REMOVE';
+                _tabCloseTelemetry.ownedWindowRemove++;
+            } else {
+                classification = 'EXTERNAL';
+                _tabCloseTelemetry.external++;
+            }
+
+            logger.warn(
+                `[TAB CLOSE TELEMETRY] tabId=${tabId} class=${classification} ` +
+                `windowClosing=${!!removeInfo?.isWindowClosing} ` +
+                `windowId=${removeInfo?.windowId ?? '-'}`
+            );
+
+            // Keep cache hygienic: tab is gone, drop it.
+            _activeTabsInMemory.delete(tabId);
+        } catch (e) {
+            // Never let telemetry crash the listener.
+            const msg = e instanceof Error ? e.message : String(e);
+            logger.debug?.(`[TAB CLOSE TELEMETRY] listener error: ${msg}`);
+        }
+    });
+
+    // Operator-facing snapshot accessor. Attach to globalThis so the SW
+    // DevTools console can inspect counters mid-scrape without imports.
+    try { globalThis.getTabCloseTelemetry = getTabCloseTelemetry; } catch { /* ignore */ }
+
+    logger.info?.('[TAB CLOSE TELEMETRY] listener installed');
+}
+
+/**
+ * Return a snapshot of the tab-close telemetry counters. Operator-facing.
+ * @returns {{ownedTabRemove:number, ownedWindowRemove:number, external:number, untracked:number, sinceTs:number, sinceMs:number}}
+ */
+export function getTabCloseTelemetry() {
+    const now = Date.now();
+    return {
+        ownedTabRemove: _tabCloseTelemetry.ownedTabRemove,
+        ownedWindowRemove: _tabCloseTelemetry.ownedWindowRemove,
+        external: _tabCloseTelemetry.external,
+        untracked: _tabCloseTelemetry.untracked,
+        sinceTs: _tabCloseTelemetry.sinceTs,
+        sinceMs: now - _tabCloseTelemetry.sinceTs
+    };
+}
+
+// Install at module-load. Safe under SW wake (idempotent).
+_installTabCloseTelemetry();
 
 /**
  * Check if a tab still exists
@@ -587,7 +764,10 @@ async function createTab(url, config) {
         const innerTab = popupWindow.tabs?.[0];
         if (!innerTab?.id) {
             // Cleanup: orphan popup with no tab id is unrecoverable.
-            if (popupWindow.id) await chrome.windows.remove(popupWindow.id).catch(() => { });
+            if (popupWindow.id) {
+                _recordOwnRemove({ windowId: popupWindow.id }, 'createTab-orphan-cleanup');
+                await chrome.windows.remove(popupWindow.id).catch(() => { });
+            }
             logger.error('[TAB] Popup created but no inner tab id returned');
             return null;
         }
@@ -931,6 +1111,7 @@ async function cleanupTab(tabId) {
             // lifetime — close the whole popup window (closes inner tab
             // atomically).
             logger.info(`[TAB] Closing popup window (windowId: ${windowId}, tabId: ${tabId})...`);
+            _recordOwnRemove({ tabId, windowId }, 'cleanupTab-main');
             await chrome.windows.remove(windowId).catch((err) => {
                 // Window may already be closed (user closed it manually,
                 // or a sibling cleanupTab raced us). Acceptable.
@@ -960,6 +1141,7 @@ async function cleanupTab(tabId) {
                 const win = await chrome.windows.get(recoveredWindowId).catch(() => null);
                 if (win && win.type === 'popup') {
                     logger.info(`[TAB] Closing recovered popup window (windowId: ${recoveredWindowId})...`);
+                    _recordOwnRemove({ tabId, windowId: recoveredWindowId }, 'cleanupTab-recovery');
                     await chrome.windows.remove(recoveredWindowId).catch((err) => {
                         logger.debug(`[TAB] Window remove note (recovery): ${err?.message || err}`);
                     });
@@ -969,6 +1151,7 @@ async function cleanupTab(tabId) {
                 // only the tab.
                 logger.warn(`[TAB] Recovered window is type=${win?.type ?? 'unknown'} — closing tab only`);
             }
+            _recordOwnRemove({ tabId }, 'cleanupTab-tab-fallback');
             await chrome.tabs.remove(tabId).catch((err) => {
                 logger.debug(`[TAB] Tab remove note (fallback): ${err?.message || err}`);
             });
@@ -1082,6 +1265,7 @@ export default {
     scrapeWithTab,
     shouldRetryWithTab,
     forceCleanupAllTabs,
+    getTabCloseTelemetry,
     TAB_CONFIG,
     RETRY_ELIGIBLE_ERRORS
 };
