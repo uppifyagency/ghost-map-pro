@@ -626,16 +626,59 @@
      * Cost to user: a single quick reload at first scrape — much better
      * UX than silent empty-data extractions.
      */
+    /**
+     * 2026-05-15 FIX (reload loop): pathname normalization for the
+     * sentinel. Maps URL pathnames include map state we must NOT key on:
+     *   /maps/search/wedding+planner/@44.527,10.873,15z
+     *   /maps/search/wedding+planner/@44.527,10.873,15z/data=!3m1!4b1
+     *   /maps/search/wedding+planner                    ← clean form
+     *
+     * The `@lat,lng,zoom` block and `/data=...` suffix mutate every time
+     * Maps re-renders (e.g. after our location.replace() landed on a
+     * slightly different center, or the user panned). Using the raw
+     * pathname as sentinel key meant each post-reload variation got a
+     * fresh key and our reload guard fired AGAIN, in a loop. Now we
+     * normalize to the search-query stem, so any number of map-view
+     * mutations under the same query share one sentinel entry.
+     */
+    function _normalizedReloadKey() {
+        try {
+            // Drop /@lat,lng,zoom?-suffix and any /data=... trailing segment.
+            const clean = location.pathname
+                .replace(/\/@-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,[0-9.]+z\b/g, '')
+                .replace(/\/data=[^/]*$/, '')
+                .replace(/\/+$/, '');
+            return 'gmpAutoReloaded:' + clean;
+        } catch {
+            return 'gmpAutoReloaded:' + location.pathname;
+        }
+    }
+
     function maybeAutoReloadForState() {
         try {
             const url = location.href;
             if (!/\/maps\/(search|place)\//.test(url)) return;
-            // Sentinel keyed by pathname — a previous reload on /maps/search/X
-            // must NOT block a new reload on /maps/search/Y (SPA navigation
-            // between distinct queries). Each search URL gets one chance.
-            const pathKey = 'gmpAutoReloaded:' + location.pathname;
+            const pathKey = _normalizedReloadKey();
             try {
                 if (sessionStorage.getItem(pathKey) === '1') return;
+                // Hard belt-and-suspenders: global per-tab cap. Even if the
+                // pathname-key normalization above somehow misfires, we
+                // refuse to ever do more than RELOAD_MAX_PER_SESSION in a
+                // single tab session. Above this cap the warn still fires
+                // (so the user sees the diagnostic), the navigation does
+                // not. Defaults to 2: one for the initial SPA-entry case,
+                // one buffer for an edge case the normalization missed.
+                const RELOAD_MAX_PER_SESSION = 2;
+                const countKey = 'gmpAutoReloadCount';
+                const currentCount = parseInt(sessionStorage.getItem(countKey) || '0', 10) || 0;
+                if (currentCount >= RELOAD_MAX_PER_SESSION) {
+                    console.warn(
+                        '[GhostMap state-watcher] auto-reload cap reached (' +
+                        currentCount + '/' + RELOAD_MAX_PER_SESSION +
+                        ') — refusing to reload further this session.'
+                    );
+                    return;
+                }
             } catch { return; /* sessionStorage blocked → bail safely */ }
 
             // Wait briefly so async hydration has a chance to finish first.
@@ -670,7 +713,12 @@
                     // threshold-raise alone proves insufficient.
                     if (Object.keys(accumulatedBusinesses).length >= 20) return;
 
-                    try { sessionStorage.setItem(pathKey, '1'); } catch { return; }
+                    try {
+                        sessionStorage.setItem(pathKey, '1');
+                        // Bump the global session-wide reload count too.
+                        const cur = parseInt(sessionStorage.getItem('gmpAutoReloadCount') || '0', 10) || 0;
+                        sessionStorage.setItem('gmpAutoReloadCount', String(cur + 1));
+                    } catch { return; }
 
                     // 2026-05-15 FIX: location.reload() preserves the URL
                     // verbatim, including SPA-entry query params like

@@ -1350,16 +1350,66 @@ export class JobQueue {
      */
     async saveQueue() {
         try {
-            // Only save persistable jobs that aren't currently active
-            const persistableJobs = this.queue.filter(job =>
-                job.persistable && job.type && !this.activeJobs.has(job.id)
+            // 2026-05-15 FIX: persist active jobs too, not just pending.
+            //
+            // Pre-fix: only `this.queue` was saved. But the run loop
+            // shifts a job OUT of this.queue and INTO this.activeJobs
+            // the moment it starts executing (line ~562). So any job
+            // currently in-flight was invisible to saveQueue(). If
+            // Chrome evicted the SW with N workers active (typical:
+            // 3–5 concurrent), all N jobs died with the SW and were
+            // LOST from persistence — restore on next boot found
+            // 0 jobs and the operator saw "stuck at 38%" forever.
+            //
+            // Observed today: 40-business scrape stuck at 15/40 after
+            // SW eviction with ~25 active jobs in flight.
+            //
+            // Fix: serialize union(activeJobs, queue). Active jobs
+            // get retries+1 on restore — they were mid-attempt when
+            // killed, so we conservatively count the dead attempt
+            // (prevents infinite loops on jobs that hard-crash the
+            // SW; trade-off: a job that died at the start of an
+            // attempt loses one retry budget). Dedup by id, active
+            // wins (already has the +1).
+            //
+            // MAX_PERSIST_JOBS bound prevents an unbounded queue
+            // from blowing the chrome.storage.local 10 MB quota
+            // (e.g. operator queues 10k businesses by mistake).
+            const MAX_PERSIST_JOBS = 500;
+
+            const activeJobsArr = Array.from(this.activeJobs.values())
+                .filter(job => job.persistable && job.type)
+                .map(job => ({ ...job, retries: (job.retries || 0) + 1 }));
+
+            const pendingJobs = this.queue.filter(job =>
+                job.persistable && job.type
             );
+
+            // Dedup: any pending job with same id as an active job is
+            // dropped from pending (shouldn't happen in practice but
+            // defensive against future code paths re-queuing during
+            // execution).
+            const activeIds = new Set(activeJobsArr.map(j => j.id));
+            const combined = [
+                ...activeJobsArr,
+                ...pendingJobs.filter(j => !activeIds.has(j.id))
+            ];
+
+            let toSave = combined;
+            if (combined.length > MAX_PERSIST_JOBS) {
+                logger.warn(
+                    `[JobQueue] Persist truncated: ${combined.length} > ${MAX_PERSIST_JOBS} ` +
+                    `(active=${activeJobsArr.length}, pending=${pendingJobs.length}). ` +
+                    `Older pending jobs dropped — increase MAX_PERSIST_JOBS if intentional.`
+                );
+                toSave = combined.slice(0, MAX_PERSIST_JOBS);
+            }
 
             const serialized = {
                 version: 1,
                 timestamp: Date.now(),
                 stats: { ...this.stats },
-                jobs: persistableJobs.map(job => ({
+                jobs: toSave.map(job => ({
                     id: job.id,
                     type: job.type,
                     params: job.params,
@@ -1373,11 +1423,14 @@ export class JobQueue {
 
             await chrome.storage.local.set({ [this._persistKey]: serialized });
 
-            if (persistableJobs.length > 0) {
-                logger.debug(`[JobQueue] 💾 Saved ${persistableJobs.length} jobs to storage`);
+            if (toSave.length > 0) {
+                logger.debug(
+                    `[JobQueue] 💾 Saved ${toSave.length} jobs to storage ` +
+                    `(${activeJobsArr.length} active + ${pendingJobs.length} pending)`
+                );
             }
 
-            return persistableJobs.length;
+            return toSave.length;
         } catch (error) {
             logger.warn(`[JobQueue] Save failed: ${error.message}`);
             return 0;
