@@ -174,6 +174,37 @@ logger.info('[SERVICE WORKER] Initialization sequence beginning...');
 const jobQueue = new JobQueue();
 const performanceMonitor = new PerformanceMonitor();
 
+// 2026-05-15 FIX (closure-jobs not persistable):
+// pre-fix `addEmailJob` and the retry-failed call site used
+// `jobQueue.add(async () => scrapeEmailForBusiness(b))` — a closure.
+// JobQueue marks closure jobs as `persistable=false` (see comment at
+// jobQueue.js:1156, "Closure jobs ... remain a B6-2 (P1) concern")
+// because it cannot serialize a closure. Net effect: saveQueue() always
+// wrote ZERO jobs to chrome.storage. After SW eviction the restored
+// queue was always empty → no auto-resume could happen, scrape froze
+// at N/M forever. Observed today at 17/40 (42%) and 15/40 (38%) on
+// consecutive 40-business runs.
+//
+// Fix: register an 'email_scrape' typed job, persist only the
+// canonical DB key (small + stable across schema drift), and have the
+// factory re-fetch the fresh business from IndexedDB on restore.
+// If the business was deleted between eviction and restore, factory
+// returns null (job becomes a no-op) instead of crashing on a stale
+// snapshot.
+jobQueue.registerJobType('email_scrape', (params) => async () => {
+    const key = params?.canonicalUrl;
+    if (!key) {
+        logger.warn('[JobQueue] email_scrape: missing canonicalUrl in params, skipping');
+        return null;
+    }
+    const fresh = await getBusiness(key);
+    if (!fresh) {
+        logger.debug(`[JobQueue] email_scrape: business no longer in DB (deleted between eviction and restore): ${key}`);
+        return null;
+    }
+    return await scrapeEmailForBusiness(fresh);
+});
+
 // Track offscreen document state
 let offscreenCreating = null;
 
@@ -836,24 +867,17 @@ async function handleMessage(message, sender) {
                         });
 
                         // Add to job queue if has website.
-                        // B6-2 fix: was passing an OBJECT as the first arg to
-                        // jobQueue.add(), but add() expects a function (jobFunction).
-                        // The processor's defensive guard (`typeof job.fn !== 'function'`
-                        // at jobQueue.js:537) would silently skip every retry — so
-                        // retry_failed_businesses was a NO-OP at runtime. Mirror the
-                        // closure pattern used by queueEmailScrapeJob() at line 1405
-                        // (the working call site).
+                        // 2026-05-15 FIX: same conversion as addEmailJob —
+                        // typed-persistable instead of closure, so retry
+                        // jobs also survive SW eviction.
                         if (business.website && jobQueue) {
                             let url = business.website;
                             if (url && !url.startsWith('http')) {
                                 url = 'https://' + url;
                             }
-                            jobQueue.add(async () => {
-                                return await scrapeEmailForBusiness(business);
-                            }, {
-                                priority: business.priority || 0,
-                                url: url,
-                                businessName: business.title
+                            const canonicalUrl = getCanonicalDbKey(business.googleMapsUrl);
+                            jobQueue.addTypedJob('email_scrape', { canonicalUrl, url }, {
+                                priority: business.priority || 0
                             });
                         }
                     }
@@ -1760,12 +1784,17 @@ function addEmailJob(business) {
         url = 'https://' + url;
     }
 
-    jobQueue.add(async () => {
-        return await scrapeEmailForBusiness(business);
-    }, {
-        priority: business.priority || 0,
-        url: url, // Pass normalized URL
-        businessName: business.title // PHASE 3 FIX #24: For progress display
+    // 2026-05-15 FIX: typed-persistable instead of closure. The closure
+    // form `jobQueue.add(async () => ...)` was `persistable=false`,
+    // making saveQueue() always write 0 jobs and breaking auto-resume
+    // after SW eviction. See comment near jobQueue.registerJobType()
+    // call site for full background.
+    const canonicalUrl = getCanonicalDbKey(business.googleMapsUrl);
+    // url in params (read by addTypedJob to set job.domain for rate
+    // limiter). canonicalUrl is the IndexedDB key used by the
+    // 'email_scrape' factory to refetch fresh business state on restore.
+    jobQueue.addTypedJob('email_scrape', { canonicalUrl, url }, {
+        priority: business.priority || 0
     });
 }
 
