@@ -295,7 +295,13 @@
     /** AbortController-backed timeout for fetch. */
     function fetchWithTimeout(url, ms) {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), ms);
+        // OBS-1 (2026-05-17): explicit reason. line 328 branches on
+        // `e?.name === 'AbortError'` to classify timeouts — name preserved.
+        // Message goes to dev-log bridge via console for triage.
+        const t = setTimeout(
+            () => ctrl.abort(new DOMException(`detail fetch timeout ${ms}ms`, 'AbortError')),
+            ms
+        );
         return fetch(url, { credentials: 'include', signal: ctrl.signal })
             .finally(() => clearTimeout(t));
     }

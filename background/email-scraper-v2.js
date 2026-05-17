@@ -1026,7 +1026,14 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
     const startTime = Date.now();
     const controller = new AbortController();
     const FETCH_TIMEOUT = CONFIG.rateLimits.emailScraping.timeout || 8000;
-    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
+    // OBS-1 (2026-05-17): explicit reason. line ~1240 branches on
+    // `error.name === 'AbortError'` for circuit-breaker classification —
+    // name preserved. URL is already logged at STEP 1 so we keep the
+    // message compact (just the timeout value for triage).
+    const timeoutId = setTimeout(
+        () => controller.abort(new DOMException(`page fetch timeout ${FETCH_TIMEOUT}ms`, 'AbortError')),
+        FETCH_TIMEOUT
+    );
 
     // R12 (TIER A): obtain session headers FIRST so the robots.txt fetch and the
     // page fetch share one identity. Previously robots.txt was probed as
