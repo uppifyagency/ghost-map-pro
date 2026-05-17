@@ -671,15 +671,29 @@
                     if (Object.keys(accumulatedBusinesses).length >= 20) return;
 
                     try { sessionStorage.setItem(pathKey, '1'); } catch { return; }
+
+                    // 2026-05-15 FIX: location.reload() preserves the URL
+                    // verbatim, including SPA-entry query params like
+                    // `entry=ttu` and `g_ep=...` that tell Maps' server to
+                    // render the lightweight shell WITHOUT the JSPB blob.
+                    // Result: the previous fix reloaded into the same anemic
+                    // state, the warn appeared to fire only once (sentinel
+                    // blocked a second reload) but the page never actually
+                    // got rich state — silent failure. Now we strip ALL
+                    // query params before navigating; pathname (search query
+                    // + lat/lng/zoom) is what Maps needs to render rich
+                    // state. location.replace() doesn't add a history entry,
+                    // so the back button still goes where the user expects.
+                    const cleanUrl = location.origin + location.pathname + location.hash;
                     // eslint-disable-next-line no-console
                     console.warn(
                         '[GhostMap state-watcher] anemic state (' +
                         Math.round(json.length / 1024) +
                         'KB) on ' + location.pathname +
-                        ' — auto-reloading ONCE to repopulate APP_INITIALIZATION_STATE.'
+                        ' — reloading without SPA-entry query params to repopulate APP_INITIALIZATION_STATE.'
                     );
-                    // Defer the actual reload one tick so the warn flushes
-                    setTimeout(() => location.reload(), 50);
+                    // Defer the navigation one tick so the warn flushes
+                    setTimeout(() => location.replace(cleanUrl), 50);
                 } catch { /* never throw from auto-reload */ }
             }, 1500);
         } catch { /* ignore */ }

@@ -1544,7 +1544,16 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         return false; // Don't handle, let offscreen document respond
     }
 
-    console.log('[GhostMap] Received message:', message.type || message.action);
+    // 2026-05-15: filter out the high-frequency `log_message` echo. The
+    // SW originals are already visible in the dev-log-server output, so
+    // logging "Received message: log_message" hundreds of times per
+    // scrape is pure noise that overwhelmed the streaming Monitor.
+    // Keep the trace for everything else (business_found, queue_progress,
+    // scraping_progress, errors etc.) — those signal real state changes.
+    const _msgKey = message.type || message.action;
+    if (_msgKey !== 'log_message') {
+        console.log('[GhostMap] Received message:', _msgKey);
+    }
 
     // Track if we actually handle this message
     let handled = false;
@@ -1646,6 +1655,51 @@ function handleBackgroundMessage(message, sender, sendResponse) {
                 currentItem: progressData.currentItem || message.currentUrl || message.url
             });
             break;
+
+        // UX-1 FIX (2026-05-15): Phase-2 heartbeat — emitted every 2s by the SW
+        // while a batch is active. Keeps the progress bar moving even when no
+        // email_found / job_complete events fire (slow CMSs, circuit-breaker
+        // pause, tab-fallback cascade). Surfaces circuit-open state so the user
+        // sees "⚠️ Pausa: troppi siti falliscono" instead of a silent freeze.
+        case 'phase2_heartbeat': {
+            const hb = message.payload || {};
+            const hbTotal = hb.total || 0;
+            const hbProcessed = hb.processed || 0;
+            const hbPercent = hbTotal > 0 ? Math.round((hbProcessed / hbTotal) * 100) : 0;
+            const hbCurrentItem = hb.activeNames && hb.activeNames.length > 0
+                ? hb.activeNames
+                : (hb.circuitOpen
+                    ? '⚠️ Pausa: troppi siti falliscono (riprova fra ~60s)'
+                    : (hb.isPaused ? '⏸ In pausa' : `${hb.active} attivi, ${hb.pending} in coda`));
+
+            updateEmailProgress({
+                current: hbProcessed,
+                total: hbTotal,
+                percent: hbPercent,
+                currentItem: hbCurrentItem
+            });
+
+            // Edge-triggered circuit-open warning: toast/activity only on the
+            // closed→open transition so the user isn't spammed every 2s.
+            const prevCircuitOpen = state._lastCircuitOpen === true;
+            const nowCircuitOpen = hb.circuitOpen === true;
+            if (nowCircuitOpen && !prevCircuitOpen) {
+                showToast('⚠️ Troppi fallimenti consecutivi — pausa di ~60s', 'info');
+                addActivity({
+                    name: 'Circuit breaker aperto',
+                    status: 'info',
+                    detail: 'pausa ~60s'
+                });
+            } else if (!nowCircuitOpen && prevCircuitOpen) {
+                addActivity({
+                    name: 'Circuit breaker chiuso',
+                    status: 'success',
+                    detail: 'ripresa scraping'
+                });
+            }
+            state._lastCircuitOpen = nowCircuitOpen;
+            break;
+        }
 
         case 'websiteProgress':
         case 'website_progress':

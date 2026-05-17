@@ -1,0 +1,15 @@
+{
+  "name": "ghost-map-pro",
+  "version": "9.12.13",
+  "private": true,
+  "description": "Ghost Map Pro — Chrome MV3 extension. This package.json exists only for local dev tooling (e.g. bug-hunter). Runtime entry point remains manifest.json.",
+  "scripts": {
+    "dev": "node dev-log-server.mjs",
+    "bh:install": "bug-hunter install --path .claude/skills/bug-hunter",
+    "bh:doctor": "bug-hunter doctor",
+    "bh:info": "bug-hunter info"
+  },
+  "devDependencies": {
+    "@codexstar/bug-hunter": "github:codexstar69/bug-hunter#8dedbbb10e93a3465e4549778587a4c40d0e673f"
+  }
+}

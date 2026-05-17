@@ -99,6 +99,17 @@ import { shutdownInfrastructure } from '../lib/infrastructure.js';
 import { stopCleanupTimer as stopCircuitBreakerTimer } from '../lib/CircuitBreaker.js';
 import { createSessionState } from '../lib/swState.js';
 
+// 2026-05-15: dev log bridge. When loaded as unpacked (CONFIG.isDevelopment
+// derived from `!manifest.update_url`), every console.* + unhandled error +
+// unhandled rejection is forwarded to http://127.0.0.1:9876/log so the
+// operator (and a connected coding agent watching the file) can see the
+// SW's under-the-hood activity without keeping the SW DevTools window
+// pinned. No-op in production. See dev-log-server.mjs + lib/devLogger.js.
+import { installDevLogger } from '../lib/devLogger.js';
+if (CONFIG.isDevelopment) {
+    installDevLogger('SW');
+}
+
 
 // ... (rest of file)
 
@@ -332,10 +343,33 @@ async function initialize() {
         // MV3 (Chrome may evict without firing it), so auto-save interval
         // bounds the worst-case in-flight loss. 10 s × ~5KB jobs ≈ 30KB/min
         // storage write — negligible. Hardening, no measured production loss.
-        await jobQueue.initialize({
+        const _restoredJobCount = await jobQueue.initialize({
             autoSaveIntervalMs: 10000,
             loadFromStorage: true
         });
+
+        // 2026-05-15: AUTO-RESUME after SW eviction.
+        // Pre-fix: B6-1/BG-7 persisted the queue across eviction, but
+        // `initialize()` only restored the data — it never called start()
+        // to actually process the restored jobs. Result: after the SW
+        // crashed/eviction mid-scrape, the queue rehydrated as "idle".
+        // The UI still showed "Extracting…" (its own persisted state) and
+        // the user saw progress stuck at N/M forever (e.g. 15/40 → 38%).
+        // Observed today on a 40-business run.
+        //
+        // Heuristic: if there are jobs in the persisted queue, the previous
+        // SW lifetime was in an active scrape — auto-resume. Safe because
+        // saveQueue() only writes when there are pending/in-flight jobs;
+        // a "stopped" scrape leaves an empty queue. Errors swallowed so
+        // a failed start() doesn't break SW init.
+        if (_restoredJobCount > 0) {
+            try {
+                logger.info(`[JobQueue] 🔁 Auto-resuming ${_restoredJobCount} restored job(s) after SW boot`);
+                jobQueue.start();
+            } catch (resumeErr) {
+                logger.warn('[JobQueue] auto-resume failed:', resumeErr?.message || resumeErr);
+            }
+        }
         logger.info('JobQueue persistence enabled');
 
         // Setup queue callbacks
@@ -499,6 +533,7 @@ function setupQueueCallbacks() {
     jobQueue.onQueueEmpty = () => {
         logger.info('All email scraping jobs completed');
         stopKeepAlive(); // Stop keepalive when queue empty
+        _stopPhase2Heartbeat();  // UX-1: stop progress heartbeat
         broadcastMessage({
             action: 'email_scraping_finished',
             payload: { stats: jobQueue.getStatus() }
@@ -1590,6 +1625,11 @@ async function startEmailScraping() {
         // Return immediately, queue jobs in background
         addJobsInBatches(validTargets, invalidTargets);
 
+        // UX-1: start phase-2 heartbeat so UI gets progress signal every 2s
+        // even when no email_found / job_complete events fire (slow CMSs,
+        // circuit-breaker pause, tab-fallback cascade).
+        _startPhase2Heartbeat();
+
         // Return immediately - don't wait for all jobs to be added
         return {
             status: 'started',
@@ -1704,6 +1744,7 @@ function stopEmailScraping() {
     jobQueue.requestCancellation();
     jobQueue.pause();
     stopKeepAlive();
+    _stopPhase2Heartbeat();  // UX-1: stop heartbeat on user-requested pause
     logger.info('Email scraping paused');
     return { status: 'paused' };
 }
@@ -2419,6 +2460,57 @@ const BROADCAST_LIMITER = {
         this.consecutiveFailures = 0;
     }
 };
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// UX-1 FIX (2026-05-15): Phase-2 progress heartbeat.
+// Pre-fix the UI received `scraping_progress` only on email_found / job_complete.
+// During slow stretches (tab-fallback cascades, circuit-breaker pauses, AutoScaler
+// scale-down) the user saw a stalled bar for 30-60s and assumed the SW had frozen.
+// The heartbeat ticks every 2s during an active phase-2 batch, emitting a payload
+// that always reflects current queue state — including `circuitOpen`, so the UI
+// can show "⚠️ Troppi siti falliscono — pausa di 60s" instead of a silent freeze.
+// Cleanup: explicit stop in onQueueEmpty + stopEmailScraping so no zombie interval
+// survives SW eviction/resurrection cycles.
+// ═══════════════════════════════════════════════════════════════════════════════
+let _phase2HeartbeatId = null;
+const PHASE2_HEARTBEAT_INTERVAL_MS = 2000;
+
+function _emitPhase2Heartbeat() {
+    try {
+        const status = jobQueue.getStatus();
+        broadcastMessage({
+            action: 'phase2_heartbeat',
+            payload: {
+                processed: completedEmailJobs,
+                total: totalEmailJobs,
+                active: status.active,
+                pending: status.pending,
+                failed: status.failed,
+                isPaused: status.isPaused,
+                circuitOpen: status.circuitOpen,
+                autoScalerConcurrency: jobQueue.autoScaler?.getConcurrency?.() ?? null,
+                activeNames: _currentBusinessNamesDisplay(),
+                timestamp: Date.now()
+            }
+        });
+    } catch (err) {
+        logger.debug('[HEARTBEAT] emit skipped:', err?.message || String(err));
+    }
+}
+
+function _startPhase2Heartbeat() {
+    if (_phase2HeartbeatId !== null) return;  // already running, idempotent
+    _phase2HeartbeatId = setInterval(_emitPhase2Heartbeat, PHASE2_HEARTBEAT_INTERVAL_MS);
+    _emitPhase2Heartbeat();  // emit once immediately so UI updates instantly
+    logger.info('[HEARTBEAT] phase-2 heartbeat started (2s interval)');
+}
+
+function _stopPhase2Heartbeat() {
+    if (_phase2HeartbeatId === null) return;
+    clearInterval(_phase2HeartbeatId);
+    _phase2HeartbeatId = null;
+    logger.info('[HEARTBEAT] phase-2 heartbeat stopped');
+}
 
 /**
  * Broadcast message to all extension contexts

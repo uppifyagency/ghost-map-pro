@@ -19,6 +19,34 @@ import { CONFIG } from '../lib/config.js';
 // Track offscreen document creation state with atomic lock
 let offscreenCreating = null;
 
+// 2026-05-15: deadlock guard. Pre-fix, if setupOffscreenDocument hung
+// inside ensureOffscreenReady (because chrome.runtime.sendMessage has
+// no native timeout and the offscreen doc went silent), every other
+// caller awaiting `offscreenCreating` was stuck forever, freezing the
+// entire job queue. Two guards now:
+//   1. SETUP_TOTAL_TIMEOUT_MS bounds the whole setupOffscreenDocument
+//      call — caller B never waits longer than this for caller A.
+//   2. PING_SINGLE_TIMEOUT_MS bounds each ping inside
+//      ensureOffscreenReady so a single non-responding sendMessage
+//      cannot stall the entire ping budget.
+// Observed freeze: scrape stuck for >50s on mariannamero.it after
+// `[FIX-001] Already creating offscreen document, waiting...`.
+const SETUP_TOTAL_TIMEOUT_MS = 15000;
+const PING_SINGLE_TIMEOUT_MS = 1500;
+
+function _withTimeout(promise, ms, label) {
+    let timer;
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+            timer = setTimeout(
+                () => reject(new Error(`TIMEOUT(${label}, ${ms}ms)`)),
+                ms
+            );
+        })
+    ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Setup offscreen document with robust error handling and race condition prevention
  * FIX-001: Context check is now INSIDE the lock for true atomicity
@@ -29,15 +57,29 @@ let offscreenCreating = null;
  * // Offscreen document is now ready to receive parse_html messages
  */
 export async function setupOffscreenDocument() {
-    // FIX-001: Wait for any in-progress creation first (atomic lock pattern)
+    // FIX-001: Wait for any in-progress creation first (atomic lock pattern).
+    // 2026-05-15 deadlock guard: bound the wait. If caller A is hung
+    // (offscreen doc went silent mid-setup, sendMessage with no timeout),
+    // every subsequent caller used to wait forever. Now caller B waits at
+    // most SETUP_TOTAL_TIMEOUT_MS — on timeout the lock is force-cleared
+    // and we retry from scratch (which will hit the existing-context branch
+    // and re-ping, or recreate if Chrome reports no context).
     if (offscreenCreating) {
-        logger.debug('[FIX-001] Already creating offscreen document, waiting...');
-        await offscreenCreating;
-        return;
+        logger.debug('[FIX-001] Already creating offscreen document, waiting (bounded)...');
+        try {
+            await _withTimeout(offscreenCreating, SETUP_TOTAL_TIMEOUT_MS, 'caller-B-wait');
+            return;
+        } catch (waitErr) {
+            logger.warn('[OFFSCREEN] caller-B timeout waiting for in-flight setup, force-clearing lock and retrying:', waitErr?.message);
+            offscreenCreating = null;
+            // fall through to start a fresh setup ourselves
+        }
     }
 
     // FIX-001: Create promise and assign to lock variable SYNCHRONOUSLY
-    // This prevents any other call from entering this block until we're done
+    // This prevents any other call from entering this block until we're done.
+    // 2026-05-15: also bounded with SETUP_TOTAL_TIMEOUT_MS at the await
+    // below, so caller A itself cannot hang forever.
     offscreenCreating = (async () => {
         try {
             // DIAGNOSTIC: Log creation attempt
@@ -119,7 +161,10 @@ export async function setupOffscreenDocument() {
         }
     })();
 
-    await offscreenCreating;
+    // 2026-05-15: bound caller A. If any internal step (getContexts,
+    // createDocument, ensureOffscreenReady) hangs past the budget,
+    // surface the error rather than wait forever.
+    await _withTimeout(offscreenCreating, SETUP_TOTAL_TIMEOUT_MS, 'caller-A-setup');
 }
 
 /**
@@ -147,10 +192,18 @@ export async function ensureOffscreenReady() {
                 logger.debug(`[OFFSCREEN-DIAG] 🏓 Ping attempt ${attempts + 1}/${maxAttempts}...`);
             }
 
-            const response = await chrome.runtime.sendMessage({
-                action: 'ping',
-                target: 'offscreen'
-            });
+            // 2026-05-15: chrome.runtime.sendMessage has NO native
+            // timeout — if the offscreen doc went silent (crashed,
+            // mid-eviction, JS exception during init) the promise
+            // never resolves. Wrap with PING_SINGLE_TIMEOUT_MS so a
+            // dead ping doesn't burn the entire ping budget by waiting
+            // forever on attempt #1. The catch below treats timeout
+            // identically to any other failure → retry next iteration.
+            const response = await _withTimeout(
+                chrome.runtime.sendMessage({ action: 'ping', target: 'offscreen' }),
+                PING_SINGLE_TIMEOUT_MS,
+                'ping'
+            );
 
             // DIAGNOSTIC: Log ping response
             if (attempts < 3 || response) {

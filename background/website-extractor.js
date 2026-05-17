@@ -406,22 +406,31 @@ async function extractWebsiteFromGMB(googleMapsUrl) {
     let tabId = null;
 
     try {
-        // B5-3 fix: popup window instead of tab in user's main window.
-        // `state: 'minimized'` is best-effort hide (well-supported on
-        // Win/Linux; macOS may show briefly before minimizing). Even
-        // un-minimized, the popup is in its own window and doesn't
-        // pollute the user's tab strip.
+        // B5-3 fix: popup window instead of tab in user's main window
+        // (avoids tab-strip pollution and visible flicker during bulk
+        // enrichment).
         //
-        // 2026-05-15 FIX: Chrome rejects `state:'minimized'` combined
-        // with `width`/`height`/`left`/`top` ("Invalid value for state").
-        // Width/height are irrelevant for a minimized window anyway —
-        // Chrome restores last-used dimensions on un-minimize. Original
-        // 600×400 only mattered if the user un-minimized the popup; we
-        // leave that to Chrome's default rather than break creation.
+        // 2026-05-15 FIX #3: previous attempt put the popup off-screen
+        // (left/top: -10000) to hide it; Chrome 116+ rejects bounds that
+        // place <50% of the window outside any visible display
+        // ("Invalid value for bounds. Bounds must be at least 50%
+        // within visible screen space"). And state:'minimized' throttles
+        // JS so scripting.executeScript never resolves.
+        //
+        // Pragmatic landing zone: small 200×200 popup at (0,0) — fully
+        // visible (passes the 50% rule), small enough to be unobtrusive,
+        // focused:false so it doesn't steal user input. JS runs at full
+        // throttle because the window is normal-state. Trade-off:
+        // a small popup briefly appears in the top-left corner per
+        // business. Better than a broken fallback.
         const popupWindow = await chrome.windows.create({
             url: googleMapsUrl,
             type: 'popup',
-            state: 'minimized'
+            focused: false,
+            left: 0,
+            top: 0,
+            width: 200,
+            height: 200
         });
         windowId = popupWindow.id;
         tabId = popupWindow.tabs?.[0]?.id;
