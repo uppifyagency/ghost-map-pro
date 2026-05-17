@@ -714,9 +714,20 @@ function handleComplete(result) {
         console.warn('[AREA SEARCH] Stats refresh failed:', err);
     });
 
-    // Show success notification with stats
+    // OBS-4 (2026-05-17): stats are now DB-truth (post-reconciliation in
+    // finishTurbo). Display total + this-run breakdown so the user sees
+    // (a) where the DB stands now, and (b) what THIS search contributed.
+    // Pre-fix the dialog showed "Businesses found: 0" because the counter
+    // was newly-saved-only; with the reconciliation it now matches what
+    // the main sidepanel shows.
+    const s = result.stats || {};
+    const newThisRun = s.newBusinessesThisRun ?? 0;
+    const duplicatesThisRun = s.duplicatesFound ?? 0;
     const statsText = result.stats ?
-        `\n\nBusinesses found: ${result.stats.businessesFound || 0}\nWith website: ${result.stats.withWebsite || 0}\nWith phone: ${result.stats.withPhone || 0}` :
+        `\n\nBusinesses found: ${s.businessesFound || 0} ` +
+        `(${newThisRun} new, ${duplicatesThisRun} already in DB)\n` +
+        `With website: ${s.withWebsite || 0}\n` +
+        `With phone: ${s.withPhone || 0}` :
         '';
 
     alert(`✅ Area Search Complete!${statsText}\n\nDuration: ${result.duration}\n\n💡 Tip: Check the main view for scraped businesses.\nClick "Scrape Emails" to extract emails from websites.`);

@@ -30,6 +30,13 @@ import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
 import { getTimerRegistry } from '../lib/TimerRegistry.js';
 import { Mutex } from '../lib/mutex.js';
+// OBS-4 (2026-05-17): import DB for finalize-time stats reconciliation. The
+// per-batch accumulators (`stats.withWebsite/withPhone`) overcount because
+// `_applyBatchStatsToTurbo` increments per business per grid-cell — the same
+// business seen in 3 adjacent cells contributes 3× to phone count. At
+// finishTurbo we overwrite with DB-truth so the completion dialog matches
+// what the user sees in the main UI.
+import dbInstance from '../lib/db.js';
 // C8 FIX: Import unified CircuitBreaker for CAPTCHA/blocking detection
 import {
     isCircuitOpen as isCircuitOpenForDomain,
@@ -1884,7 +1891,11 @@ async function runTurboV3() {
         }
     }
 
-    finishTurbo();
+    // OBS-4 (2026-05-17): finishTurbo is now async (DB-truth reconciliation
+    // + final broadcast + race-fix sleep). Await so the run-loop sentinel
+    // signals AFTER the completion message has dispatched, preserving the
+    // happens-before relationship stopTurbo callers rely on.
+    await finishTurbo();
     } finally {
         // F-03: signal sentinel so stopTurbo (if awaiting) can proceed past
         //       its await and tear down state cleanly. Single-shot.
@@ -2913,16 +2924,80 @@ function broadcastProgress() {
     }).catch(() => { });
 }
 
-function finishTurbo() {
+async function finishTurbo() {
     TURBO_STATE.isRunning = false;
     const duration = Date.now() - TURBO_STATE.startTime;
 
+    // OBS-4 (2026-05-17): reconcile dialog stats with DB-truth.
+    //
+    // Bugs this fixes:
+    //   G — "Businesses found: 0" in dialog while main UI shows 141. The
+    //       accumulator `stats.businessesFound` counts only NEW unique-saved
+    //       this session (correct semantic but UX-confusing when all 141
+    //       were already in DB from previous scrapes).
+    //   H — "With phone: 475" for 141 businesses (3.4× overcounting).
+    //       `_applyBatchStatsToTurbo` does `stats.withPhone += batch.phones`
+    //       and `batch.phones` is incremented per-business-per-grid-cell.
+    //       The same business in 3 adjacent grid cells contributes 3× to
+    //       phone count. Same anti-pattern for withWebsite.
+    //   I — UI/dialog race: completion dialog fires before sidebar progress
+    //       has reached 100%. Fixed by final broadcastProgress() + 150ms
+    //       sleep BEFORE area_search_complete dispatch.
+    //
+    // Strategy: at end of turbo, query DB and overwrite stats with truth.
+    // The dialog will now show the same numbers as the main UI sidepanel.
+    // Per-run accumulators are preserved as `newBusinessesThisRun` /
+    // `duplicatesFound` for observability.
+    //
+    // Trade-off / FOLLOW-UP: getAllBusinesses() is O(N) where N is total
+    // DB size. For DBs >10k businesses this adds noticeable latency. A
+    // future db.countBusinesses() / db.countWithWebsite() helper would
+    // make this O(1). Tracking as scaling debt; for current usage (<2k)
+    // the latency is <50ms.
+    const newThisRun = TURBO_STATE.stats.businessesFound;
+    const duplicatesThisRun = TURBO_STATE.stats.duplicatesFound || 0;
+
+    try {
+        const all = await dbInstance.getAllBusinesses();
+        if (Array.isArray(all)) {
+            const totalCount = all.length;
+            const withWebsiteCount = all.filter(b => b && b.website).length;
+            const withPhoneCount = all.filter(b => b && b.phone).length;
+            // Overwrite with DB-truth. Keep newBusinessesThisRun /
+            // duplicatesFound so the dialog can show both perspectives.
+            TURBO_STATE.stats = {
+                ...TURBO_STATE.stats,
+                businessesFound: totalCount,
+                withWebsite: withWebsiteCount,
+                withPhone: withPhoneCount,
+                newBusinessesThisRun: newThisRun,
+                duplicatesFound: duplicatesThisRun
+            };
+        }
+    } catch (e) {
+        // Graceful fallback: if DB query fails, leave existing accumulator
+        // stats in place. Worst case dialog shows the old (wrong) numbers,
+        // but the user still gets a completion signal.
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn(`[TURBO finalize] DB-truth reconciliation failed: ${msg}`);
+    }
+
     console.log('\n✅ TURBO v3 COMPLETE!');
     console.log(`⏱️ Duration: ${formatDuration(duration)}`);
-    console.log(`📊 Stats:`);
-    console.log(`   Businesses: ${TURBO_STATE.stats.businessesFound}`);
+    console.log(`📊 Stats (DB-truth):`);
+    console.log(`   Businesses: ${TURBO_STATE.stats.businessesFound} (${newThisRun} new this run, ${duplicatesThisRun} already in DB)`);
     console.log(`   With website: ${TURBO_STATE.stats.withWebsite}`);
     console.log(`   With phone: ${TURBO_STATE.stats.withPhone}`);
+
+    // OBS-4 race fix (Finding I): broadcast the final state to UI and give
+    // it a tick to render BEFORE the area_search_complete dispatch (which
+    // triggers the alert dialog). Without this, the sidebar can still
+    // be showing "Searching... 80%" while the dialog appears.
+    //
+    // 150ms is below UX-perception threshold (~200ms) and ample for the
+    // browser to process the in-flight message before the next.
+    try { broadcastProgress(); } catch { /* ignore */ }
+    await new Promise(r => setTimeout(r, 150));
 
     chrome.runtime.sendMessage({
         action: 'area_search_complete',
