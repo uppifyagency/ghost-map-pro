@@ -2958,11 +2958,37 @@ async function finishTurbo() {
     const duplicatesThisRun = TURBO_STATE.stats.duplicatesFound || 0;
 
     try {
+        // OBS-5 INSTRUMENTATION (2026-05-18): live dogfooding measured ~14s
+        // wall-clock between this log line and `area_search_complete` arrival
+        // at UI. Expected <100ms for ~135 records. Add per-phase timing so
+        // we can pin the root cause:
+        //   (a) IndexedDB store.getAll() raw cost
+        //   (b) Array.filter() iteration cost (rich JSPB blobs)
+        //   (c) Implicit serialization across structured-clone boundary
+        //   (d) Lock contention with concurrent save_business_batch writes
+        //
+        // The 4 phase markers are emitted as plain log lines so the dev-log
+        // bridge surfaces them. Sample first record size to bound (c).
+        const t0 = performance.now();
         const all = await dbInstance.getAllBusinesses();
+        const t1 = performance.now();
+        console.log(`[TURBO finalize] getAllBusinesses() returned ${Array.isArray(all) ? all.length : 'non-array'} records in ${(t1 - t0).toFixed(1)}ms`);
         if (Array.isArray(all)) {
+            // Sample first record size to test hypothesis (c) — rich JSPB
+            // blobs blowing up structured-clone deserialization cost.
+            if (all.length > 0) {
+                try {
+                    const firstSize = JSON.stringify(all[0]).length;
+                    console.log(`[TURBO finalize] First record JSON size: ${firstSize}B (avg if uniform: ${(firstSize * all.length / 1024).toFixed(1)}KB total)`);
+                } catch { /* ignore */ }
+            }
+            const t2 = performance.now();
             const totalCount = all.length;
             const withWebsiteCount = all.filter(b => b && b.website).length;
             const withPhoneCount = all.filter(b => b && b.phone).length;
+            const t3 = performance.now();
+            console.log(`[TURBO finalize] filter+count (3 passes) over ${all.length} records in ${(t3 - t2).toFixed(1)}ms`);
+
             // Overwrite with DB-truth. Keep newBusinessesThisRun /
             // duplicatesFound so the dialog can show both perspectives.
             TURBO_STATE.stats = {
