@@ -1,0 +1,59 @@
+%% Sequence flow — Email scraping lifecycle
+%% Generated 2026-05-26
+
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant SP as ui/sidepanel.js
+    participant DISP as background/index.js<br/>(dispatcher)
+    participant JQ as jobQueue.js
+    participant ES as email-scraper-v2.js
+    participant POOL as SessionPool
+    participant CB as CircuitBreaker
+    participant OM as offscreen-manager.js
+    participant P as offscreen/parser.js
+    participant TF as TabScraperFallback.js
+    participant DB as lib/db.js
+
+    U->>SP: click "Scrape emails"
+    SP->>DISP: sendMessage{type:'start_email_scraping'}
+    DISP->>JQ: start(domains[])
+    activate JQ
+
+    loop per ogni domain (concurrency cap = AutoScaler.current)
+        JQ->>JQ: Mutex.acquire(domainKey)
+        JQ->>ES: scrapeEmailForBusiness(biz)
+        ES->>CB: isCircuitOpen(domain) [Mutex BG-2 + BG-14]
+
+        alt circuit closed
+            ES->>POOL: acquireSession(domain)
+            POOL-->>ES: session{fingerprint, cookies}
+            ES->>OM: parse_html(url, fetchOpts)
+
+            alt offscreen success
+                OM->>P: parse via DOMParser + Cloudflare decode
+                P-->>OM: {emails, phones, piva}
+                OM-->>ES: result
+            else offscreen fail / JS required
+                OM-->>ES: error → fallback
+                ES->>TF: scrapeJSRendered(url)
+                TF-->>ES: result
+            end
+
+            ES->>DB: update business email
+            ES->>POOL: markGood(session)
+            ES->>CB: recordSuccess(domain)
+        else circuit open
+            ES->>POOL: markBad(session)
+            ES->>CB: recordFailure(domain, errorType)
+            Note over CB: adaptive cooldown<br/>(CF/CAPTCHA=5min,<br/>429=1min, default=3min)
+        end
+
+        JQ->>JQ: Mutex.release(domainKey)
+        JQ->>DISP: onJobComplete(progress)
+        DISP->>SP: broadcast progress
+    end
+    deactivate JQ
+
+    DISP->>SP: broadcast final stats
+    SP->>U: completion dialog (reconciled vs DB-truth)

@@ -1,0 +1,298 @@
+# content/gmb/observer.js (1293 LOC)
+
+> **Role:** ISOLATED-world content script class (`DOMObserver`) that watches Google Maps' SPA DOM for business list-cards, deduplicates URLs through an LRU cache, batches them through an IntersectionObserver + debounced queue, and emits a `business_batch`-equivalent stream via the `onNewBusiness` callback (which the loader wires to the SW). On top of the list-card pipeline it operates two enrichment back-channels: an `R-STATE` postMessage bridge that consumes the MAIN-world `maps-state-watcher.js`'s `APP_INITIALIZATION_STATE` decode (CID→phone + full 32-field business catalog), and an `R-DETAIL` SPA URL watcher that extracts deep fields from `[role="main"]` and ships them as `business_enrichment`. It also brokers the `R-DETAIL-FETCH` network-side enrichment (delegated to the MAIN-world `detail-fetcher.js`), forwards the B2-4 kill-switch broadcast from MAIN to SW, and flushes selector telemetry every 60 s.
+> **Hotspot:** 21 commits / 1293 LOC.
+> **World:** ISOLATED (has access to `chrome.runtime`, isolated from page JS — see `manifest.json` `content_scripts[0]` loader, no `world` key ⇒ ISOLATED).
+> **Loaded by:** Not directly declared in `manifest.json`. Loaded as an ES-module via `content/gmb/loader.js` (the only ISOLATED-world content_scripts entry, matches `https://www.google.com/maps/*`, `run_at: document_idle`). Counterpart MAIN-world scripts `maps-state-watcher.js` + `detail-fetcher.js` are declared in `content_scripts[1]` with `world: "MAIN"`, `run_at: document_start`.
+
+## Module-level
+
+### Imports (lines 15–21)
+- `CONFIG, getElements` from `../../lib/config.js` — global config + DOM helper.
+- `logger, debounce, isInViewport, isValidPhone` from `../../lib/utils.js`. (`isInViewport` imported but never referenced in this file.)
+- `SelectorEngine` from `../../lib/SelectorEngine.js` — strategy-based field extraction (used for both list and detail panel).
+- `normalizePhone` from `../../lib/phone-normalizer.js` (BUG #12 fix — centralized).
+- `sanitizeBusinessData` from `../../lib/sanitize.js` (Step 03-03 — XSS scrub before `sendMessage`).
+
+### Constants (static / inline)
+- `DOMObserver.MAX_PROCESSING_QUEUE_SIZE = 50000` (line 57) — BLOCK-3 / MED-009 safety cap.
+- `DOMObserver.PENDING_ELEMENT_TIMEOUT = 60000` ms (line 59) — BLOCK-3 / CRIT-006 orphan cleanup window.
+- LRU dedup size: `CONFIG.limits.LRU_CACHE_SIZE || 10000` (line 67).
+- Mutation handler debounce: **500 ms**, trailing (`debounce(() => this.processQueue(), 500)`, line 71).
+- Per-item processQueue throttle: **10 ms** between extractions (line 982).
+- IntersectionObserver: randomized `rootMargin` 50–500 px and `threshold` 0.05–0.15 per session (lines 132, 137–138) — BUG-013 anti-detection.
+- Pending-element cleanup interval: **30 s** (line 145).
+- Selector-telemetry flush interval: **60 s** (R10, line 150).
+- Detail-panel URL-change debounce: **1200 ms** (line 632).
+- Fallback MAIN-world watcher self-injection probe: **3 s** after start (line 315).
+- State-watcher periodic re-arm: **4 min** (`STATE_REARM_MS = 4 * 60 * 1000`, line 273) — B2-1 fix.
+- Detail-fetcher response wait: **12 000 ms** default (line 512).
+
+### Module-level state (instance fields, lines 62–112)
+- `this.config`, `this.onNewBusiness` — callback the queue feeds.
+- `this.observer` (`MutationObserver`), `this.intersectionObserver` (`IntersectionObserver`).
+- `this.processedUrls` — `LRUCache` instance, primary dedup gate.
+- `this.processingQueue: Array<{element, url}>`, `this.isProcessing: boolean` — async queue.
+- `this.debouncedProcess` — 500 ms-trailing wrapper of `processQueue`.
+- `this.selectorEngine` — `SelectorEngine` instance.
+- `this.elementToUrl: WeakMap<Element, string>` — link element ↔ extracted URL pairing for IO callback.
+- `this._pendingElements: Map<Element, {url, addedAt}>` — CRIT-006 orphan tracking.
+- `this._cleanupInterval`, `this._telemetryFlushInterval` — `setInterval` handles.
+- **R-DETAIL state** (lines 89–91): `_enrichedUrls: Set<string>` (per-session dedup of `business_enrichment` posts), `_lastDetailUrl`, `_detailDebounceTimer`.
+- **R-STATE state** (lines 102–112):
+  - `_stateCidPhoneMap: Map<cidLower, {formatted, canonical}>` + `_stateCidPhoneMapSize` (legacy phone-only).
+  - `_stateBusinessMap: Map<cidLower, FullBizCatalog>` + `_stateBusinessMapSize` (full 32-field catalog).
+  - `_stateMessageListener` — bound `window.message` handler.
+- Lazily created (no initializer in `constructor`):
+  - `_detailFetchFlagFromMain: boolean` (line 192) — MAIN-world feature-flag mirror.
+  - `_detailFetchAttempted: Set<string>` (lazy, line 471) — per-session dedup of R-DETAIL-FETCH calls.
+  - `_stateRearmTimer` (line 274), `_stateFallbackTimer` (line 295), `_detailTrigger` (line 568).
+
+## DOM lifecycle
+- **Start:** caller (loader.js) constructs `new DOMObserver(config, onNewBusiness)` then calls `start()`. `start()` connects the `MutationObserver` to `document.body` with `{childList:true, subtree:true}` (lines 125–128), creates the `IntersectionObserver`, runs `processExistingBusinesses()` against `document.body`, then arms three subsystems: `_cleanupInterval` (30 s), `_telemetryFlushInterval` (60 s), `_setupDetailWatcher()`, `_setupStateMapListener()`.
+- **Stop:** `stop()` disconnects both observers, clears the three intervals, calls `_teardownDetailWatcher()` and `_teardownStateMapListener()`, flushes telemetry once more, and clears the unbounded dedup Sets (`_enrichedUrls`, `_detailFetchAttempted`) — CO-4 fix.
+- **Reset:** `reset()` is a softer recycle — drops `processedUrls`, the queue, and the two dedup Sets, but leaves observers + intervals running.
+- No URL-match guard inside the class — the manifest's `matches` array does that; observer assumes it is only ever instantiated on `https://www.google.com/maps/*`.
+
+## Functions
+
+### `class LRUCache` — line 26
+Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
+- **`constructor(maxSize)`** — line 27. Stores `maxSize`, creates empty `Map`.
+- **`add(key)`** — line 32. Promotes existing key by `delete`+re-set; evicts oldest via `keys().next().value` when full. Side-effect only.
+- **`has(key)`** — line 41. Pure delegate.
+- **`clear()`** — line 45. Delegate; no return.
+- **`get size()`** — line 49. Delegate.
+
+### `class DOMObserver` — line 54
+
+#### `constructor(config, onNewBusiness)` — line 61
+- **Params:** `config` (unused beyond storage), `onNewBusiness: (business) => void`.
+- **Side-effects:** initializes all module-level instance fields (see above).
+- **Calls:** `new LRUCache`, `debounce`, `new SelectorEngine`, `new WeakMap`, `new Map`, `new Set`.
+- **Notes:** Does **not** start observing; `start()` does.
+
+#### `start()` — line 118
+- **Side-effects:** wires `MutationObserver` to `document.body`, creates `IntersectionObserver` with randomized thresholds (BUG-013), kicks off `processExistingBusinesses()`, starts cleanup + telemetry intervals, arms detail + state subsystems.
+- **Calls:** `handleMutations`, `handleIntersection`, `processExistingBusinesses`, `_cleanupOrphanedElements`, `_flushSelectorTelemetry`, `_setupDetailWatcher`, `_setupStateMapListener`.
+- **Returns:** void.
+
+#### `_setupStateMapListener()` — line 171, `@private`
+- **Role:** the heart of the R-STATE bridge. Installs `window.addEventListener('message', …)` to receive messages from the MAIN-world `maps-state-watcher.js`.
+- **Origin filter:** `event.origin && event.origin !== location.origin` rejects cross-origin posts. Comment (lines 173–181) explicitly notes that `event.source === window` is unreliable across the ISOLATED↔MAIN boundary because Chrome wraps the `window` proxy per world, so origin-equality is the load-bearing check.
+- **Messages consumed (data.type ↦ effect):**
+  - `gmp:detail:flag-state` — caches `_detailFetchFlagFromMain` (R-DETAIL-FETCH).
+  - `gmp:detail:kill-switch` — **B2-4 forward**: re-emits as `chrome.runtime.sendMessage({action: 'detail_fetcher_kill_switch', payload: {tripped, consecutiveFails, timestamp}})` so the sidepanel sees the kill state (pre-fix: silent kill, sidepanel showed "scraping in progress" while everything failed).
+  - `gmp:state-map` — repopulates `_stateCidPhoneMap` from `payload.map` and `_stateBusinessMap` from `payload.businesses`. Keys are lowercased CIDs.
+- **Outbound posts (right after listener install):**
+  - `window.postMessage({type:'gmp:state-map-request'}, location.origin)` — immediate refresh.
+  - `window.postMessage({type:'gmp:detail:flag-request'}, location.origin)` — flag-state ask.
+- **`_stateRearmTimer`** (line 275): every 4 min reposts `gmp:state-map-request` — B2-1 fix because the MAIN-world watcher caps polling at 5 min (`MAX_POLL_MS`) and only re-arms on receipt of this request. Watcher dedupes via `lastMapJson`, so spam is cheap.
+- **`_stateFallbackTimer`** (line 295): 3 s after install, if neither map has been populated, self-injects `chrome.runtime.getURL('content/gmb/maps-state-watcher.js')` as a `<script src>` into `<head>`. Survives MV3 race conditions where the manifest's MAIN-world declaration didn't fire (extension reload without page refresh, etc.). This is why `content/gmb/*.js` must be `web_accessible_resources` (CO-8 limited that exposure to Maps origins only).
+- **Throws:** outer `try/catch` swallows all errors to `logger.debug`.
+
+#### `_teardownStateMapListener()` — line 325, `@private`
+- Removes `message` listener, clears `_stateFallbackTimer`, `_stateRearmTimer` (B2-1), clears both maps, resets size counters.
+
+#### `lookupStateBusiness(url)` — line 356, `@public`
+- Resolves a URL → CID via `_cidFromUrl`, returns the cached FullBizCatalog object or `null`.
+- Used by `extractBusinessData` (line 1034) and exposed for external callers wanting richer-than-phone data.
+
+#### `_cidFromUrl(url)` — line 380, `@private`
+- Extracts the canonical lowercase `0xhex:0xhex` CID from three URL shapes (long-form `!1s…`, short-form `?cid=` with raw or `%3A`-encoded colon). Comment block (lines 365–377) explains the third encoded form arises from `lib/urlNormalizer.js` round-trip — fixing this comparison was the bug that caused state-derived CSV columns to come up empty.
+
+#### `_idsFromUrl(url)` — line 402, `@private`
+- Returns `{cid, fid, placeId, lat, lng}` or `null`. Parses the long-form `data=!4m7!3m6!1s…!8m2!3d…!4d…!16s…!19s…` chain. Required for the `/maps/preview/place` call performed in `detail-fetcher.js`.
+
+#### `_maybeFireDetailFetch(business)` — line 448, `@private`
+- **Gating** (4 toggles, priority order — lines 449–462): `CONFIG.detailFetch.enabled`, `localStorage['gmp.detailFetchEnabled'] === '1'`, `this._detailFetchFlagFromMain`, `window.__gmpEnableDetailFetch`.
+- **Skip conditions:** business has phone already; href not parseable to 5 ids; URL in `_detailFetchAttempted`.
+- **Calls:** `fetchDetailViaNetwork(business.googleMapsUrl)`; on success, merges `{phone, website, address, rating}` into a `business_enrichment` chrome.runtime message.
+- Fire-and-forget; promise-chain errors are swallowed (kill-switch in `detail-fetcher.js` handles systemic failures).
+
+#### `fetchDetailViaNetwork(href, {timeoutMs=12000, query='place'}={})` — line 512
+- **Returns:** `Promise<{ok, fields, status, latencyMs, error}>`.
+- **Mechanism:** generates a unique `id`, registers a temporary `window.message` handler matching `data.type === 'gmp:detail:response' && data.id === id`, posts `{type:'gmp:detail:request', id, payload:{cid, fid, placeId, lat, lng, query}}` to MAIN world. Resolves on response or 12 s timeout (cleans up listener either way).
+- **Cross-world contract:** `detail-fetcher.js` (MAIN) performs the actual `fetch('/maps/preview/place?…')`.
+- **Note:** unlike `_setupStateMapListener`, this listener uses `event.source !== window` as filter (line 518) — acceptable here because the response is matched on a session-unique `id`.
+
+#### `_lookupStatePhone(url)` — line 546, `@private`
+- Returns `entry.formatted || entry.canonical || null` from the legacy phone-only map. Used in `extractBusinessData` line 1033.
+
+#### `_setupDetailWatcher()` — line 565, `@private`
+- Monkey-patches `history.pushState` and `history.replaceState` (idempotent across observer cycles via `window.__ghostMapHistoryHooked` guard) to dispatch a custom `ghostmap:locationchange` event. Also listens to native `popstate`. Both events route to `this._detailTrigger` → `_onDetailUrlMaybeChanged`. Fires once immediately to handle pages that already load on `/maps/place/X`.
+
+#### `_teardownDetailWatcher()` — line 601, `@private`
+- Removes the two listeners, clears `_detailDebounceTimer`. Leaves the `history.*` monkey-patches in place (intentional — idempotent on next start).
+
+#### `_onDetailUrlMaybeChanged()` — line 619, `@private`
+- Returns early unless URL contains `/maps/place/`. Computes `_sessionEnrichmentKey(url)` and skips if already in `_enrichedUrls`. Otherwise debounces `_tryEnrichDetail(normalized)` by **1200 ms**.
+
+#### `_tryEnrichDetail(normalizedUrl)` — line 644, `@private`
+- Re-validates URL hasn't changed during debounce.
+- Selects `div[role="main"][aria-label]` (preferred) or `[role="main"]`. Sanity-rejects when `aria-label` is empty or `^google maps$/i`.
+- Calls `selectorEngine.extractDetailFields(main, location.href)` to get the 6 deep fields (placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone).
+- Defers (no send) if all fields look defaulty — panel hasn't finished rendering.
+- Normalizes the detail-panel phone via `isValidPhone` + `normalizePhone`.
+- `sanitizeBusinessData` is applied to string fields only (arrays/objects pass through).
+- **Sends:** `chrome.runtime.sendMessage({action:'business_enrichment', payload:{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone}}})`.
+- Marks URL in `_enrichedUrls` only after callback (best-effort dedup).
+
+#### `_sessionEnrichmentKey(url)` — line 741, `@private`
+- Returns `origin + pathname` (drops query). Coarser than the SW's `urlNormalizer.getCanonicalDbKey` — by design, to fold all `?cid=` shape variations of the same `/maps/place/X` path. Renamed from `_normalizeMapsUrl` in v9.10.
+
+#### `_flushSelectorTelemetry()` — line 756, `@private`
+- Pulls `selectorEngine.getTelemetry()` snapshot; if non-empty sends `{action:'selector_telemetry', payload:{snapshot}}` to SW. On `{ok:true}` ack, calls `selectorEngine.resetTelemetry?.()` so counters aren't double-shipped. Never throws.
+
+#### `stop()` — line 785
+- Disconnects observers, clears intervals, runs teardown helpers, final telemetry flush, clears `_enrichedUrls` + `_detailFetchAttempted` (CO-4 fix — comment lines 816–824 documents the 10 MB+ leak that motivated the fix).
+
+#### `handleMutations(mutations)` — line 836
+- For every `childList` mutation, iterates `addedNodes`; on each `ELEMENT_NODE` calls `checkForBusinesses(node)`. No debouncing here — debouncing happens after queueing.
+
+#### `handleIntersection(entries)` — line 851
+- Per intersecting entry: resolves the URL via `elementToUrl` WeakMap, deduplicates against `processedUrls`, hands off to `addToProcessingQueue`, then `unobserve` + `WeakMap.delete` + `_pendingElements.delete`.
+
+#### `processExistingBusinesses()` — line 871
+- Single call to `checkForBusinesses(document.body)`.
+
+#### `checkForBusinesses(element)` — line 879
+- Two-pass discovery:
+  1. `element.querySelectorAll('a[href*="/maps/place/"]')` — observed by IntersectionObserver (lazy viewport-triggered extraction).
+  2. `getElements(CONFIG.selectors.businessLink, element)` — direct push to processing queue (no IO gate). Fallback for selector-config matches.
+
+#### `extractBusinessUrl(element)` — line 905
+- Reads `href` → `data-value` fallback. Returns `null` unless URL contains `/maps/place/`. Normalizes via `new URL(url, location.href)` and returns `origin + pathname` (intentionally strips query — same coarseness as `_sessionEnrichmentKey`).
+
+#### `addToProcessingQueue(element, url)` — line 928
+- Drops oldest 10 % when queue exceeds `MAX_PROCESSING_QUEUE_SIZE` (MED-009 cap). Pushes `{element, url}`, then calls `this.debouncedProcess()` (500 ms trailing).
+
+#### `processQueue()` async — line 943
+- Re-entry guard via `isProcessing`. Drains queue with `shift()`, dedupes against `processedUrls`, marks each as processed, calls `extractBusinessData`, on truthy result invokes `onNewBusiness(business)` and `_maybeFireDetailFetch(business)`. Sleeps 10 ms between iterations to keep the main thread responsive.
+- **Throws:** caught per-iteration via `try/catch`; observer keeps running.
+
+#### `extractBusinessData(element, url)` async — line 992
+- **Container selection** (CS-001 strategies, lines 1001–1024):
+  1. `closest('[role="article"]')` — semantic.
+  2. `closest('div[jsaction]')`.
+  3. `parentElement?.parentElement` — last resort.
+- Calls `selectorEngine.extractAll(container)` for DOM-side fields.
+- **R-STATE merge** (lines 1028–1093): looks up `_lookupStatePhone(url)` and `lookupStateBusiness(url)`. DOM-extracted values always win; state fills holes. Attaches ~25 extra catalog fields (placeId, knowledgeGraphId, latitude/longitude, postcode, province, countryCode, timezone, adminRegions, categoryNames/Codes, priceRange/Histogram, openStatus*, hoursWeekly, reservationUrl/Domain, primaryPhotoUrl, ownerName/Id, reviewSnippet, serviceOptions, searchResultType).
+- **Phone post-processing** (lines 1099–1112): handles both string and array shapes; deduplicated join with `' / '` separator. Validation via `isValidPhone`; on rejection sets `null`.
+- **Container text fallback** (cached in `containerText`, M1-PERF1): regex phone extraction via `extractPhone(containerText)` if no phone yet.
+- **Italian B2B hours** (lines 1126–1157): four regex patterns covering "Chiuso · Apre …", "Aperto 24 ore", "Orario: …", and a generic `HH:MM-HH:MM` range. Writes `business.openingHours`.
+- **Dev-only `rawText`** (lines 1164–1166): only if `CONFIG.isDevelopment === true` (strict equality — CS-004 fix to prevent leak when undefined).
+- **Sanitize** with `sanitizeBusinessData` (Step 03-03) before returning.
+- **Returns:** `safeBusiness` object or `null` on error/no-container.
+
+#### `forceCollectAll()` — line 1184
+- Turbo-mode escape hatch. Bypasses IntersectionObserver: gets every `a[href*="/maps/place/"]`, queues each new URL directly, then synchronously invokes `processQueue()`.
+- **Returns:** `{found, added, alreadyProcessed}` for caller telemetry.
+
+#### `extractPhone(text)` — line 1219
+- Iterates `CONFIG.extraction.phone.gmbPatterns`. First match that passes `isValidPhone` is normalized via `normalizePhone` and returned. Else `null`.
+
+#### `_cleanupOrphanedElements()` — line 1244, `@private`
+- Iterates `_pendingElements` Map; drops any entry older than `PENDING_ELEMENT_TIMEOUT` (60 s). For each cleaned: `elementToUrl.delete`, `_pendingElements.delete`, `intersectionObserver.unobserve`. Logs count at `debug`.
+
+#### `getStats()` — line 1268
+- Returns `{processed: processedUrls.size, queued: processingQueue.length, isProcessing}`.
+
+#### `reset()` — line 1279
+- Soft recycle: clears `processedUrls`, empties `processingQueue`, clears `_enrichedUrls` + `_detailFetchAttempted` (CO-4). Observers/intervals untouched.
+
+#### `export default DOMObserver` — line 1293
+- Class is also a named export (line 54). Default export is the same class.
+
+## Sub-systems
+
+### MutationObserver pipeline
+- **Selectors:**
+  - Primary: `a[href*="/maps/place/"]` (line 880) — broad anchor sweep.
+  - Fallback: `CONFIG.selectors.businessLink` via `getElements()` (line 893).
+  - Container: `[role="article"]` → `div[jsaction]` → `parentElement²` (CS-001 cascade, lines 1002–1014).
+- **Mutation classification:** only `mutation.type === 'childList'` with non-empty `addedNodes` is processed (lines 837–844). Removed/attribute mutations are ignored — Maps' DOM doesn't surface removals in a useful way.
+- **Debounce strategy:** trailing 500 ms via `lib/utils.debounce` on `processQueue` (line 71). New `addedNodes` aren't debounced (they're queued immediately); only the actual drain is.
+- **LRU dedup:** `processedUrls` LRU (capacity 10 000) is consulted at three points: (a) `checkForBusinesses` before observing, (b) `handleIntersection` before queueing, (c) `processQueue` before extraction. Forms a triple gate against duplicate work.
+
+### R-STATE bridge (ISOLATED ↔ MAIN)
+- Observer listens on `window.message` (line 243). MAIN-world `maps-state-watcher.js` decodes `APP_INITIALIZATION_STATE` JSPB and posts maps via `window.postMessage`.
+- **Security filter:** `event.origin === location.origin` (line 182). Comment explicitly explains why `event.source` is unreliable across worlds.
+- **Inbound payload (`gmp:state-map`):**
+  - `payload.map` — legacy `{cid: {formatted, canonical}}` phone-only map → `_stateCidPhoneMap`.
+  - `payload.businesses` — full `{cid: BizCatalog}` map → `_stateBusinessMap`.
+- **Cache use:** consulted **per list-card extraction** in `extractBusinessData` (lines 1033–1093). DOM wins; state fills holes (phone for pizzerie/pub/restaurants, plus 25 extra catalog fields).
+- **Re-arm (B2-1):** every 4 min the observer reposts `gmp:state-map-request` to keep the watcher's poll alive past its 5 min `MAX_POLL_MS` cap. Watcher dedupes via `lastMapJson` so repeated requests are cheap when nothing changed.
+- **Fallback inject (CO-8 / R-STATE FALLBACK):** if 3 s after start neither map is populated, observer self-injects `chrome.runtime.getURL('content/gmb/maps-state-watcher.js')` as a `<script src>` — requires the script to be in `web_accessible_resources` (now restricted to Google origins per manifest comment).
+
+### R-DETAIL (detail-panel enrichment)
+- **URL-change detection:** monkey-patches `history.pushState`/`replaceState` to dispatch `ghostmap:locationchange`, plus native `popstate` (lines 571–588). Cannot use `chrome.tabs.*` from a content script.
+- **DOM target:** `div[role="main"][aria-label]` (with `[role="main"]` fallback).
+- **Fields extracted** (delegated to `selectorEngine.extractDetailFields`): `placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone`.
+- **Defer-rule:** if every field is default (no placeId, no description, claimStatus `unknown`, no `lastUpdatedByOwner`, empty `reviewThemes`, no `reviewDistribution`, no `phone`), the panel hasn't rendered — skip (the next debounce fire will retry).
+- **Send:** `chrome.runtime.sendMessage({action:'business_enrichment', payload:{googleMapsUrl, fields}})`.
+- **Dedup:** `_enrichedUrls` Set, session-scoped, keyed by `origin+pathname`.
+
+### R-DETAIL-FETCH (network-side enrichment, v9.8)
+- Distinct from R-DETAIL: this path fetches the place via `/maps/preview/place?…` instead of scraping the rendered panel.
+- Observer side parses ids and brokers a postMessage request to `detail-fetcher.js` (MAIN); the actual `fetch()` happens there (MAIN world has page-scoped cookies / xsrf state).
+- **Fire trigger:** `_maybeFireDetailFetch(business)` is called at the end of `processQueue` whenever a discovered business lacks a phone (line 976).
+- **Feature flag (4 toggles, priority order):** see `_maybeFireDetailFetch`.
+- **Result reception:** `fetchDetailViaNetwork` listens for `gmp:detail:response` with matching `id`, 12 s timeout.
+- **Result side-channel:** writes back to the SW via `business_enrichment` with `{phone, website, address, rating}`.
+- **Dedup:** `_detailFetchAttempted: Set<string>` (lazy-init at line 471).
+
+### Kill-switch forwarding (B2-4)
+- The kill-switch lives in the MAIN-world `detail-fetcher.js`. On trip (consecutive failures), it posts `{type:'gmp:detail:kill-switch', tripped, consecutiveFails, timestamp}`.
+- Observer relays it via `chrome.runtime.sendMessage({action:'detail_fetcher_kill_switch', payload:{tripped, consecutiveFails, timestamp}})` (lines 201–215).
+- Pre-fix the kill-switch was silent: sidepanel still showed "scraping in progress" while every R-DETAIL-FETCH failed (B2-4 commit message). Observer is purely the conduit; it does not throttle/queue based on the kill state itself (the MAIN-world fetcher does).
+- **Persisted state:** none in observer. The flag is volatile in MAIN-world memory; observer mirrors only the `_detailFetchFlagFromMain` enable-bit via `gmp:detail:flag-state`.
+
+### Batch send to SW
+- **Note:** Observer does **not** batch `business_batch` itself. Each discovered business is handed to `onNewBusiness(business)` (line 968) individually; the caller (likely `content/gmb/loader.js`) is responsible for batching before sending to the SW. The internal "queue" here is the `processingQueue`, which serializes DOM extraction at 10 ms/item — that's queue-of-work-to-do, not message batching.
+- **business_enrichment** posts (R-DETAIL and R-DETAIL-FETCH) are sent immediately, one per URL, with per-session dedup.
+- **selector_telemetry** is the only batched outbound message: aggregated for 60 s in `selectorEngine`, then flushed in a single `chrome.runtime.sendMessage`.
+
+## Messages
+
+### chrome.runtime.sendMessage (out to SW)
+- `detail_fetcher_kill_switch` (line 203) — payload `{tripped:boolean, consecutiveFails:number, timestamp:number}`. B2-4 forward from MAIN.
+- `business_enrichment` (R-DETAIL, line 711) — payload `{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes:[], reviewDistribution, phone}}`.
+- `business_enrichment` (R-DETAIL-FETCH, line 497) — payload `{googleMapsUrl, fields:{phone?, website?, address?, rating?}}`. Same action, leaner field set.
+- `selector_telemetry` (line 763) — payload `{snapshot}` (engine per-strategy hit/miss counts; flushed every 60 s).
+- **(No direct `business_batch` send from this file — see Batch section.)**
+
+### chrome.runtime.onMessage (in from SW)
+- **None.** Observer does not register any `chrome.runtime.onMessage` listener. All inbound commands arrive via the loader / other content-script modules.
+
+### window.postMessage (ISOLATED ↔ MAIN)
+- **Listens for** (`window.message` event, lines 173–242 and 517–520):
+  - `gmp:state-map` — full state payload from `maps-state-watcher.js`.
+  - `gmp:detail:flag-state` — feature-flag value from `detail-fetcher.js`.
+  - `gmp:detail:kill-switch` — kill-state from `detail-fetcher.js`.
+  - `gmp:detail:response` (scoped per `id`) — `detail-fetcher.js` response to a `gmp:detail:request`.
+- **Sends to MAIN world** (`window.postMessage(…, location.origin)`):
+  - `gmp:state-map-request` (lines 247, 280) — refresh ask; both on install and every 4 min (B2-1 re-arm).
+  - `gmp:detail:flag-request` (line 252) — feature-flag refresh.
+  - `gmp:detail:request` (line 530) — `{id, payload:{cid, fid, placeId, lat, lng, query}}` for an individual place fetch.
+
+## Recent fixes referenced
+- **B2-1** (2026-05-10) — periodic 4 min re-arm of `gmp:state-map-request` to defeat the watcher's 5 min `MAX_POLL_MS` self-stop (lines 254–285, 335–340).
+- **B2-4** (2026-05-10) — kill-switch forwarding from MAIN to SW (lines 195–215). Pre-fix the sidepanel was lied to about scrape status.
+- **CO-4** (2026-05-10) — clear unbounded `_enrichedUrls` + `_detailFetchAttempted` Sets on `stop()` and `reset()` (lines 816–828, 1282–1288). Memory leak measured at ~10 MB per Set per tab on large area-search runs.
+- **CO-7** — referenced in user spec as "dismissed"; no marker found in this file (no occurrence of `CO-7`).
+- **CO-8** (2026-05-10) — referenced via `web_accessible_resources` restriction in `manifest.json` (script-injection oracle); observer's fallback path at line 295–311 is the consumer that requires the now-restricted exposure.
+- **CO-9 / NODE_BUDGET** — **not present in this file** (no occurrence of `NODE_BUDGET` or `CO-9`); per spec, lives in `maps-state-watcher.js`. Confirmed absent here.
+- **R-STATE / R-STATE-FULL** (2026-05-05) — phone-only + full 32-field catalog bridge (lines 93–112, 220–242, 356–361).
+- **R-DETAIL** (2026-05-05) — SPA-aware detail-panel enrichment (lines 83–91, 565–727).
+- **R-DETAIL-FETCH** (v9.8, 2026-05-?) — network-side enrichment via MAIN-world `detail-fetcher.js` (lines 184–214, 391–536, 968–977).
+- **R10** — selector telemetry flush (lines 77–82, 147–150, 756–780).
+- **CS-001** — container-selection strategy cascade with logging (lines 994–1024).
+- **CS-004** — strict `=== true` check on `CONFIG.isDevelopment` to prevent `rawText` leak when undefined (line 1164).
+- **BUG #12** — phone normalization centralized into `lib/phone-normalizer.js` (lines 18–19, 1237).
+- **BUG-012** — LRU cache size from CONFIG instead of literal `10000` (line 67).
+- **BUG-013** — randomized IntersectionObserver `rootMargin` (50–500 px) and `threshold` (0.05–0.15) for anti-detection (lines 130–139).
+- **BLOCK-3 / MED-009** — `MAX_PROCESSING_QUEUE_SIZE = 50000` with 10 % oldest-drop (lines 57, 928–935).
+- **BLOCK-3 / CRIT-006** — `_pendingElements` orphan cleanup, 60 s timeout / 30 s sweep (lines 59, 74–76, 144–145, 1244–1263).
+- **M1-PERF1** — cache `container.innerText` to avoid double reflow (line 1115).
+- **Step 03-03** — `sanitizeBusinessData` on every outbound payload (lines 20–21, 690–696, 1169).

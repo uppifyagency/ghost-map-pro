@@ -1,0 +1,148 @@
+# background/data-exporter.js (480 LOC)
+
+> **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 47 columns (core + R-DETAIL + R-STATE-FULL), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
+> **Loaded by:** `background/index.js` lines 50–54 (`exportData`, `exportEmailsMarkdown`, `exportUrls` imported and rewrapped at index.js lines 2111, 2118, 2125).
+> **Singleton/stateful?** no — pure functions over `getBusinesses()`. No module-level mutable state.
+
+## Module-level
+### Imports
+- `getBusinesses` from `../lib/db.js` (line 12) — full table read.
+- `escapeCsv` from `../lib/utils.js` (line 13) — the formula-injection-safe escaper.
+- `logger` from `../lib/utils.js` (line 14).
+- `normalizePhone`, `formatPhoneForCsv`, `formatPartitaIvaForCsv` from `../lib/phone-normalizer.js` (line 15). **`normalizePhone` is imported but not referenced in this file** (see Flags).
+- `CONFIG` from `../lib/config.js` (line 16).
+
+### Constants
+None at top level. `getEmailBlacklist` (line 19) is a thin arrow accessor returning `CONFIG.extraction.email.blacklist` — the single source of truth (BLOCK-M1 fix), used by both `cleanEmailsForCsv` and `exportEmailsMarkdown`.
+
+### Module-level state
+None.
+
+### Side effects at load time
+None. Pure module: only imports and function declarations.
+
+## Public API
+
+### `exportData()` — line 30
+- exported async, no params. Returns `Promise<{status:'no_data'|'success'|'error', csv?:string, count?:number, error?:string}>`.
+- Calls `getBusinesses()` (line 32), then `generateCSV(businesses)` (line 38). Logs failures via `logger.error` and returns `{status:'error', error: message}` rather than throwing (line 42).
+- Called by: `background/index.js` line ~2111 wrapper.
+
+### `generateCSV(businesses)` — line 232
+- exported sync. Param: `businesses: Array<{title?, category?, phone?, website?, email?, rating?, reviews?, address?, social?:{facebook?,instagram?,twitter?,linkedin?}, googleMapsUrl, scrapedAt?, …}>` (full schema in JSDoc at lines 50).
+- Returns: `string` — CRLF-free CSV with a header row plus one row per business.
+- The **header row** is hand-defined inline (lines 233–294). Comment at line 234 makes the contract explicit: **"DO NOT REORDER, downstream consumers depend on column index"**.
+
+**Full column list (in order):**
+| # | Header | Source |
+|---|---|---|
+| 1 | `Title` | `b.title` via `escapeCsv` |
+| 2 | `Category` | `b.category` via `escapeCsv` |
+| 3 | `Phone` | `formatPhoneForCsv(b.phone)` — Italian-aware normalize+format |
+| 4 | `Website` | `b.website` via `escapeCsv` |
+| 5 | `Email` | `cleanEmailsForCsv(b.email)` then `escapeCsv` |
+| 6 | `Scrape Status` | ternary on `b.emailScraped` / `b.email` → `'success'`/`'no_email'`/`'pending'` (P2-004 fix, line 303) |
+| 7 | `Partita IVA` | `formatPartitaIvaForCsv(b.partitaIva)` — Italian B2B |
+| 8 | `Codice Fiscale` | `formatPartitaIvaForCsv(b.codiceFiscale)` — Italian B2B, same formatter |
+| 9 | `Opening Hours` | `b.openingHours` via `escapeCsv` (legacy DOM hours snippet) |
+| 10 | `Rating` | `b.rating` raw (no escape) |
+| 11 | `Reviews` | `b.reviews` raw |
+| 12 | `Address` | `escapeCsv` |
+| 13–16 | `Facebook`, `Instagram`, `Twitter`, `LinkedIn` | `b.social?.{facebook,instagram,twitter,linkedin}` via `escapeCsv` |
+| 17 | `Google Maps URL` | `escapeCsv` |
+| 18 | `Scraped At` | `new Date(b.scrapedAt).toISOString()` |
+| 19–24 | R-DETAIL block: `Place ID`, `Description`, `Claim Status`, `Last Updated By Owner`, `Review Distribution`, `Review Themes` | last two via `serializeReviewDistribution` / `serializeReviewThemes` |
+| 25 | `Knowledge Graph ID` | R-STATE-FULL identity |
+| 26–32 | `Latitude`, `Longitude`, `Postcode`, `Province`, `Country Code`, `Timezone`, `Admin Regions` | `serializeCoordinate(b.latitude/longitude)`, `serializeAdminRegions(b.adminRegions)` |
+| 33–35 | `Category Names`, `Category Codes`, `Search Result Type` | `serializeCategoryNames`, `serializeCategoryCodes` |
+| 36–37 | `Price Range`, `Price Histogram` | `serializePriceHistogram` |
+| 38–40 | `Open Status (Short)`, `Open Status (Full)`, `Hours Weekly` | `serializeHoursWeekly` |
+| 41–43 | `Reservation URL`, `Reservation Domain`, `Primary Photo URL` | direct escape |
+| 44–46 | `Owner Name`, `Owner ID`, `Owner Photo URL` | direct escape |
+| 47–49 | `Review Snippet`, `Service Options`, `Website Domain` | middle uses `serializeServiceOptions` |
+
+**Total: 49 columns** (`headers.join(',')` at line 360 is what becomes the literal first CSV line). Final assembly at lines 359–362: `[headerRow, ...dataRows].join('\n')` — note newline only (no `\r\n`), consistent with `escapeCsv` stripping `\r\n` from each field at `utils.js:449`.
+
+### `exportEmailsMarkdown()` — line 374
+- exported async, no params. Returns `Promise<{status:'no_data'|'no_emails'|'success', markdown?:string, count?:number}>`.
+- Builds a `Set<string>` from every business's `b.email`, **applying the same `cleanEmailsForCsv` filter** (lines 397–410) to guarantee Markdown output matches CSV exactly. Pre-fix (annotated 18 Dec 2025, lines 388–396) Markdown had its own laxer cleaner and surfaced strings like `info@domain.comwww.website.com`.
+- Lower-cases each address before adding to the set (line 407) → dedup is case-insensitive.
+- Output: sorted alphabetically, one address per line (line 420).
+- Called by: `background/index.js` line ~2118 wrapper.
+
+### `exportUrls()` — line 440
+- exported async, no params. Returns `Promise<{status:'no_data'|'success', urls?:string, count?:number}>`.
+- Builds a `Set<string>` from every business's `b.website`. **No normalization, no case folding** — uses the website string as-stored. Sorted alphabetically, one URL per line.
+- Called by: `background/index.js` line ~2125 wrapper.
+
+## Internal helpers
+
+### `getEmailBlacklist()` — line 19 (private arrow)
+- Returns `CONFIG.extraction.email.blacklist`. Indirection added by BLOCK-M1 to centralize the blacklist.
+
+### `cleanEmailsForCsv(rawEmails)` — line 62 (private)
+- Splits on `,` or `;`, lowercases each candidate, drops:
+  1. Empties / strings missing `@` (line 75).
+  2. Strings with empty local-part or domain (line 80).
+  3. Domains matching any entry in `getEmailBlacklist()` (line 83). Centralized — also catches tracking-noise like Sentry/Wixpress.
+  4. **UUID/hash-like local parts** — `length >= 20 && /^[a-f0-9]+$/` (line 86).
+  5. Truncated local parts `< 2` chars (line 89).
+  6. Generic test patterns `user@domain.com` and `abc@xxx.com` (line 92).
+- Returns a comma-joined cleaned string (note: emails kept in **original case** at line 94, only the comparison is lowercased).
+- Used by both `generateCSV` (line 302) and `exportEmailsMarkdown` (line 400) — single source of truth.
+
+### Serializers (private)
+All take a structured field and produce a `|`-separated string (because `,` and `;` collide with CSV delimiters in some locales):
+- `serializeReviewThemes(themes)` — line 109. `Array<{theme, count}>` → `"theme: count | theme: count | …"`. Filters out malformed entries (`Number.isFinite(t.count)`); replaces literal `|` inside theme names with `/` to avoid breaking the separator.
+- `serializeReviewDistribution(dist)` — line 126. `{5,4,3,2,1}` object → `"5★:953|4★:397|…"`. Always 5 buckets, even zeros preserved (signals rating-only-no-per-bucket data).
+- `serializeCategoryNames(arr)` — line 142. `Array<string>` → `"A | B | …"`. R-STATE-FULL.
+- `serializeCategoryCodes(arr)` — line 151. `Array<{code, display}>` → `"code=Display | code=Display"`. Pipe and `=` stripped from `display` to keep parsing reliable.
+- `serializeAdminRegions(arr)` — line 163. `Array<string>` → `"Italia > Lombardia > Milano"`. Drops continental noise (`Eurasia`, `Europa`), caps at 6 levels.
+- `serializePriceHistogram(arr)` — line 175. Bucket objects → `"10-20€:581(29.4%) | 20-30€:1021(51.6%)*PRIMARY | …"`. Asterisk-prefixed `*PRIMARY` tag marks the bucket Maps surfaces in UI.
+- `serializeHoursWeekly(arr)` — line 192. 7-day-period array → `"lun:12:30-15,19-23 | mar:CLOSED | …"`. 3-letter day abbreviations; missing/empty periods emit `CLOSED`.
+- `serializeServiceOptions(arr)` — line 207. `Array<{category, name, present}>` → `"Servizio:Tavoli all'aperto,Asporto;Accessibilità:Bagno"`. Only `present===true` flags emitted (absent flags add noise). Categories joined with ` ; `, options within a category with `,`. `,`/`;`/`|` stripped from `name`.
+- `serializeCoordinate(n, precision=7)` — line 227. Number → fixed-precision float string; non-finite → empty.
+
+## Formula injection guards (M6-SEC1 / HIGH FIX #7)
+Formula-injection prevention is **not implemented in this file**. It is owned by `lib/utils.js#escapeCsv` (lines 436–495) and applied implicitly to every field this file pipes through `escapeCsv`. The guard set (per `lib/utils.js`):
+
+- **Dangerous leading-char prefixes** (lines 455–467 of `lib/utils.js`): `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, `|`, `%`, `!`, `^`.
+- **DDE attack patterns** (lines 470–476 of `lib/utils.js`):
+  - `/^cmd\|/i`
+  - `/^powershell\|/i`
+  - `/^MSEXCEL\|/i`
+  - `/^\+\s*cmd/i`
+  - `/^=\s*cmd/i`
+- **Mitigation:** if any prefix or DDE pattern matches, the value is left-padded with a `'` character before any quoting (line 488 of `lib/utils.js`).
+- **Quoting:** fields containing `,`, `"`, `\n`, `\r` are wrapped in `"…"` with embedded `"` doubled (lines 491–494 of `lib/utils.js`).
+- **Null-byte / newline scrub** at lines 448–451 of `lib/utils.js`.
+
+**Fields that DO NOT pass through `escapeCsv`** (and therefore rely on their formatter to be safe):
+- Column 3 `Phone` — `formatPhoneForCsv(b.phone)` (from `lib/phone-normalizer.js`). Italian-aware, normalizes to `+39 …` form for CSV; expected to never produce a leading dangerous character because phone strings start with digits or `+`.
+- Column 7 `Partita IVA` and Column 8 `Codice Fiscale` — `formatPartitaIvaForCsv` (same module). Italian VAT IDs / fiscal codes are alphanumeric so no formula-injection vector under normal data, but worth flagging that no defensive escape is layered on top.
+- Columns 10 `Rating`, 11 `Reviews` — raw `b.rating || ''` / `b.reviews || ''` (lines 308–309). Expected to be numeric; would be a vector if a poisoned record stored e.g. `"=SUM(A1)"` as the rating.
+- Column 18 `Scraped At` — ISO string from `Date#toISOString()` (line 315). Safe by construction.
+- Columns 26–27 `Latitude`/`Longitude` — `serializeCoordinate` returns either a float-string or empty (line 230). Safe.
+
+## CSV header-row format
+Single line, comma-joined, no quoting (all header strings are plain ASCII without commas). 49 headers total. Terminator between header and data rows is `\n` only — no `\r\n`, no UTF-8 BOM. Consumers that want Excel-friendly output get newline handling from `escapeCsv`'s `\r\n` strip on each field.
+
+## Persistence touch points
+- IndexedDB (via `lib/db.js`): read-only `getBusinesses()` for all three exports. No writes from this module.
+
+## chrome.* API usage
+None. The download step (Blob construction, `chrome.downloads.download`) is performed in `background/index.js` after these functions return.
+
+## Recent fixes referenced
+- **BLOCK-M1** — centralized blacklist via `getEmailBlacklist()` accessor over `CONFIG.extraction.email.blacklist` (lines 18, 19, 66, 386).
+- **HIGH FIX #7 / M6-SEC1** — formula-injection guards (delegated to `lib/utils.js#escapeCsv`).
+- **P2-004** — `Scrape Status` column added: `pending`/`success`/`no_email` ternary (line 303, comment at line 240).
+- **R-DETAIL** (2026-05-05) — review-distribution / review-themes / claim-status / Place ID / description columns + serializers (lines 109–130, 253–259).
+- **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
+- **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 388–410). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
+
+## Flags (unused/dead-code)
+- **`normalizePhone` is imported but never called** in this file (line 15). Only `formatPhoneForCsv` and `formatPartitaIvaForCsv` are actually used. Either remove from the import or wire it up.
+- **Duplicate `logger` import line.** Lines 13 and 14 both pull from `../lib/utils.js`; the first imports `escapeCsv`, the second imports `logger`. These could be merged into one statement — cosmetic, no functional effect.
+- **Generic test-pattern blacklist is hard-coded** (line 92). The values `user@domain.com` and `abc@xxx.com` are not in `CONFIG.extraction.email.blacklist`; moving them there would complete the BLOCK-M1 centralization.
+- No TODO/FIXME comments found in this file.

@@ -1,0 +1,57 @@
+%% Sequence flow — Area search (turbo mode)
+%% Generated 2026-05-26
+
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant SP as ui/sidepanel.js
+    participant ASM as ui/area-search-modal.js
+    participant DISP as background/index.js
+    participant AS as background/area-search.js
+    participant TSM as TurboStateMachine
+    participant POOL as SessionPool
+    participant CD as CaptchaDetector
+    participant CB as CircuitBreaker
+    participant CS as content/gmb/* (per tab)
+    participant DB as lib/db.js
+
+    U->>ASM: select città + grid params
+    ASM->>SP: confirm
+    SP->>DISP: sendMessage{type:'start_area_search', bounds, gridSize}
+
+    DISP->>AS: start(gridBounds)
+    AS->>TSM: setState('RUNNING')<br/>[Mutex C-002]
+    AS->>AS: geo-grid.generate(bounds)<br/>=> N celle
+
+    loop per ogni cella (concurrency 1-5 da AutoScaler)
+        AS->>POOL: acquireSession()
+        POOL-->>AS: session
+        AS->>AS: chrome.tabs.create(maps URL for cell)
+        Note over AS,CS: content scripts auto-inject<br/>(observer + maps-state-watcher + detail-fetcher)
+
+        CS->>CS: MutationObserver detects list
+        CS->>CS: JSPB decode state (NODE_BUDGET bounded)
+        CS->>DISP: business_batch{businesses[]}
+        DISP->>AS: handleBusinessBatch(...)
+        AS->>AS: enforce strict outer-bound<br/>(fix d4e0a79)
+
+        AS->>CD: detect CAPTCHA in tab
+        alt CAPTCHA detected
+            CD-->>AS: true
+            AS->>CB: recordFailure(captcha)
+            AS->>POOL: retireSession()
+            AS->>TSM: pauseUntil(cooldown)
+        else clean
+            AS->>DB: handleBusinessBatch insert
+            AS->>POOL: markGood(session)
+        end
+
+        AS->>AS: chrome.tabs.remove(tabId)
+        AS->>AS: persist turbo state<br/>[leading-edge debounce BG-9]
+        DISP->>SP: progress update
+    end
+
+    AS->>AS: finishTurbo()
+    AS->>DB: query DB-truth stats
+    AS->>SP: reconciled stats (fix a1c1fd3)
+    SP->>U: completion dialog

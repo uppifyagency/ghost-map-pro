@@ -1,0 +1,25 @@
+%% C4 Level 1 — System Context: GhostMap Pro
+%% Generated 2026-05-26
+
+graph TB
+    User([User<br/>Operatore lead-gen])
+
+    GMP[Ghost Map Pro<br/>Chrome Extension MV3<br/>v9.12.13]
+
+    GoogleMaps[Google Maps<br/>maps.google.com<br/>business listings]
+    BizSites[Business websites<br/>HTTP fetch + JS-render fallback]
+    DevLog[Local Dev Log<br/>localhost:9876]
+    Opportuni[Opportuni PoC<br/>Hono worker + Postgres<br/>non deployato]
+
+    User -->|sidepanel + welcome| GMP
+    GMP -->|content scripts<br/>ISOLATED + MAIN| GoogleMaps
+    GMP -->|fetch + offscreen parse<br/>+ TabScraperFallback| BizSites
+    GMP -.->|fire-and-forget logs<br/>dev only| DevLog
+    GMP -.->|buildSyncPayload<br/>deidentificato| Opportuni
+
+    classDef external fill:#e3f2fd,stroke:#1565c0
+    classDef system fill:#fff3e0,stroke:#e65100,stroke-width:3px
+    classDef poc fill:#f3e5f5,stroke:#6a1b9a,stroke-dasharray: 5 5
+    class GoogleMaps,BizSites external
+    class GMP system
+    class DevLog,Opportuni poc

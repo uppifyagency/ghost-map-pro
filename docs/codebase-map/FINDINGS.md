@@ -1,0 +1,395 @@
+# GhostMap Pro — Findings (waste / race / ottimizzazioni / semplificazioni)
+
+> **Generated:** 2026-05-26 (Wave 1) → **Updated:** 2026-05-26 (Wave 2A/2B/2C)
+> **Source:** mappatura `docs/codebase-map/` (master + 6 layer + 58 file function-level) + hotspot git ultimo anno
+> **Scope:** documento separato dalla mappa, opinionato.
+> **Convenzioni:**
+> - 📊 = fatto osservato dalla mappa, con citazione file:line
+> - 🔍 = ipotesi da verificare
+> - ✅ = ipotesi precedente *confermata* da Wave 2
+> - ❌ = ipotesi precedente *smentita* da Wave 2
+> - 🆕 = smell emerso solo durante Wave 2
+
+> **Disclaimer:** I bug del bug-hunter scan 2026-05-10 sono **tutti chiusi**. Questo documento NON è una riproposizione di quel lavoro — sono findings *strutturali*, *di scala* e *di codice morto* emersi dalla mappa.
+
+---
+
+## Indice
+
+1. [Hotspot ad alto rischio (P0)](#1-hotspot-ad-alto-rischio-p0)
+2. [Smell concreti rilevati da Wave 2 (P0/P1)](#2-smell-concreti-rilevati-da-wave-2-p0p1)
+3. [Dead code / file morti (P1)](#3-dead-code--file-morti-p1)
+4. [Duplicazioni cross-modulo (P1)](#4-duplicazioni-cross-modulo-p1)
+5. [Compute waste — ipotesi da profilare (P1)](#5-compute-waste--ipotesi-da-profilare-p1)
+6. [Race conditions residue — ipotesi + verifiche Wave 2 (P2)](#6-race-conditions-residue--ipotesi--verifiche-wave-2-p2)
+7. [Coverage gap critici (P1)](#7-coverage-gap-critici-p1)
+8. [Frammentazione storage (P2)](#8-frammentazione-storage-p2)
+9. [Semplificazioni architetturali (P2)](#9-semplificazioni-architetturali-p2)
+10. [Quick wins](#10-quick-wins)
+
+---
+
+## 1. Hotspot ad alto rischio (P0)
+
+📊 Top 3 file per churn × LOC.
+
+### 1.1 `background/index.js` — 2.745 LOC, 37 commit/anno
+
+❌ **Ipotesi Wave 1 ridimensionata.** Wave 2 ha documentato che il file è **"thin orchestration shell"** — la maggior parte dei 41 handler delega a moduli `lib/`. Non è un "god object" con logica inline.
+
+Vedi `functions/background/index.md`:
+- 31 funzioni totali (3 BROADCAST_LIMITER + helper privati)
+- 41 action dispatcher catalogate (più delle 30 stimate inizialmente)
+- 8 listener top-level
+- 11-step boot sequence documentato
+
+**Riconsiderazione raccomandazione:** invece di refactor invasivo, è sufficiente:
+- Estrarre il *dispatcher routing* in `background/dispatcher/index.js` (lookup table action→handler invece del `switch` lineare)
+- Mantenere le funzioni handler dove sono (sono già delegate sottili)
+- Beneficio: dispatcher diventa < 200 LOC, le 41 action sono tabella esplicita
+
+**Effort rivisto:** 1 giornata (era stimato 2-3).
+
+---
+
+### 1.2 `background/area-search.js` — 3.287 LOC, 18 commit/anno
+
+📊 Conferma P0. Wave 2 documenta **16 sub-system** identificabili nel file singolo (`functions/background/area-search.md`):
+- 2 namespace (`HumanBehavior`, `CaptchaDetector`)
+- 11 gruppi di costanti
+- 13 module-state entries
+- 17 call site `chrome.tabs.*`/`chrome.windows.*`/`chrome.scripting.*`/`fetch`
+- 24 fix ID referenziati nei commenti
+
+**Raccomandazione invariata:** estrarre `areaSearch/{scheduler,captchaHandler,statsReconciler}.js`.
+
+---
+
+### 1.3 `ui/sidepanel.js` — 2.220 LOC, 14 commit/anno
+
+📊 Conferma P0 con riserva. Wave 2 (`functions/ui/sidepanel.md`):
+- **17 azioni SW** outgoing (non 23 come stimato in overview)
+- ~20 broadcast types incoming, alcuni con alias legacy+nuovi
+- Phase machine **non ha state-transition guards** una volta che `total > 0`
+
+**Smell aggiuntivo:** mancanza di guard nella transizione di fase è una potenziale fonte di bug UX.
+
+---
+
+## 2. Smell concreti rilevati da Wave 2 (P0/P1)
+
+Questi sono **fatti**, non ipotesi. Ogni voce ha citazione `file:line`.
+
+### 2.1 🆕 `data-exporter.js` — 4 colonne bypass formula-injection guard (P0 sicurezza)
+
+📊 In `background/data-exporter.js`, 4 colonne CSV (Phone, P.IVA, Rating, Reviews) **non passano** attraverso `lib/utils.js#escapeCsv` → residual vector per formula injection in Excel/Sheets.
+
+**Mitigazione attuale:** le colonne sono numeriche/formattate, ma utenti malicious potrebbero iniettare via campi GMB se mai vengono refactored.
+
+**Fix:** wrap explicit anche queste 4 colonne in `escapeCsv` (o equivalente number-safe wrapper).
+**Effort:** 30 min.
+
+### 2.2 🆕 `email-scraper-v2.js` — error tag perso nel circuit breaker (P1)
+
+📊 In `background/email-scraper-v2.js`, le classificazioni Cloudflare/429/403 in `fetchWebsiteHTML` chiamano `recordCircuitFailure(domain)` **senza passare il tag d'errore** → la mappa adaptive cooldown (CAPTCHA=5min, 429=1min, default=3min) cade sempre sul default 3min.
+
+**Conseguenza:** il sistema è meno reattivo del previsto sui Cloudflare blocks (3min invece di 5min) e meno paziente sui 429 (3min invece di 1min).
+
+**Fix:** propagare `errorType` da `fetchWebsiteHTML` a `recordCircuitFailure`. Coerenza con `getCooldownForError`.
+**Effort:** 1h + 1 test.
+
+### 2.3 🆕 `jobQueue.js:1380` — `saveQueue` itera Set come Map (P2)
+
+📊 In `background/jobQueue.js:1380`, `saveQueue` itera `activeJobs.values()` ma `activeJobs` è un `Set<string>` di ID. Il branch è **dead code**: la persistenza degli active job è coperta dal separato `_activeJobsPersistKey` (session storage) sul dispatch.
+
+**Fix:** rimuovere il branch dead.
+**Effort:** 15 min.
+
+### 2.4 🆕 `TabScraperFallback.js` — 8 mirror mutabili di ownership state (P1)
+
+📊 `background/TabScraperFallback.js:244-247` ha **commento TODO esplicito** che identifica come anti-pattern gli 8 mirror state. La consolidazione in singolo `_tabRegistry` è la fix raccomandata dal codice stesso.
+
+**Effort:** 1 giornata.
+
+### 2.5 🆕 `CircuitBreaker.js:542` — Map re-exported senza persist gating (P1 race)
+
+📊 In `lib/CircuitBreaker.js:542`, il `circuitBreaker` Map è re-exported direttamente. Qualunque modulo esterno che muta la Map **bypassa** il debounce-flush 100ms (`recordSuccess`/`recordFailure` sono i soli writer che programmano persist).
+
+**Fix:** esporre solo l'API (`isCircuitOpen`, `recordSuccess`, `recordFailure`) e marcare la Map `Object.freeze` o convertirla a `WeakMap` privata.
+**Effort:** 30 min + grep per chiamanti esterni.
+
+### 2.6 🆕 `ExportAPI.js:1365-1372` — webhook actions fuori da `protectedActions` (P1 sicurezza)
+
+📊 In `lib/ExportAPI.js`, le action webhook (registerWebhook/unregisterWebhook) non sono nella lista `protectedActions`. Significa che `message-validator.js` (M2-SEC1) potrebbe non applicare lo stesso gating destructive che applica a `factory_reset` / `clear_data`.
+
+**Da verificare:** che ruolo ha M2-SEC1 qui? Chi è autorizzato a registrare webhook?
+**Effort:** 1h verifica + decisione policy.
+
+### 2.7 🆕 `SitemapDiscovery.js` — UA hard-coded fuori sync con FingerprintGenerator (P2)
+
+📊 `lib/SitemapDiscovery.js` usa UA hard-coded (Chrome 120 / Firefox 121) invece di chiedere a `FingerprintGenerator`. Anti-correlation gap minor.
+
+**Fix:** iniettare UA da FingerprintGenerator o riusare l'header set dell'attuale session.
+**Effort:** 1h.
+
+### 2.8 🆕 `offscreen/parser.js` — duplica EmailExtractor + EmailValidator inline (P0 manutenibilità)
+
+📊 `offscreen/parser.js` ha implementazioni **inline** di Cloudflare XOR-hex decode (R7 TIER A, line 280–294), email regex, validation — **non importa** `lib/EmailExtractor` né `lib/EmailValidator`. Significa due copie da mantenere in sync per ogni bug fix dominio email.
+
+**Verifica:** il file è ~577 LOC. Quanto duplica? Quanto è divergente da lib/EmailExtractor (~950 LOC) e lib/EmailValidator (~278 LOC)?
+
+**Fix consigliato:** importare i lib/ moduli (offscreen document può importare ES modules). Costo iniziale: rimuovere duplicato + test di non-regressione.
+**Effort:** 1-2 giornate (la maggior parte del costo è verificare equivalenza).
+
+### 2.9 🆕 `area-search-modal.js` + `failed-modal.js` — non usano `messaging.sendMessageWithTimeout` (P2 SW-eviction risk)
+
+📊 `ui/messaging.js` espone `sendMessageWithTimeout` (UI-3) come helper SW-eviction-safe. È usato da `sidepanel.js` (7+ chiamate) + `storage-modal.js` (6 chiamate). Ma:
+- `ui/area-search-modal.js` usa raw `sendMessage` per `start_area_search` / `pause_area_search` / `resume_area_search` / `stop_area_search`
+- `ui/failed-modal.js` ha proprio `sendMessageWithRetry` invece di importare da `messaging.js`
+
+**Fix:** migrare i 2 modali al helper centralizzato.
+**Effort:** 2-3h.
+
+### 2.10 🆕 `geo-grid.js` — header dichiara "65+ città" ma sono 61 (P3 cosmetico)
+
+📊 Dimensione: documentazione del file vs lista effettiva. Fix banale (correggere il commento o aggiungere città).
+
+---
+
+## 3. Dead code / file morti (P1)
+
+Questi vanno **rimossi o archiviati** — sono codice non eseguito in produzione.
+
+### 3.1 🆕 `content/gmb/scroller.js` — DEAD CODE (~?LOC)
+
+📊 Conferma agente: header comment dichiara "intentionally kept as a utility stub" (BLOCK-8/LOW-007). Zero import in produzione. `tests/performance.test.js` ha copia inline.
+
+**Azione:** archiviare in `archive/legacy/` o rimuovere.
+
+### 3.2 🆕 `background/email-scraping-controller.js` (~35 LOC) — non consumato in produzione
+
+📊 `background/index.js` inline la logica keepalive direttamente; il modulo è importato solo da test.
+
+**Azione:** rimuovere import dai test (inline-ifare) e cancellare, OPPURE wirarlo se l'intent era riusabilità.
+
+### 3.3 🆕 `ui/sidepanel-reset.js` — non loaded in produzione
+
+📊 Usa `export` ES, ma `sidepanel.html` carica solo classic scripts. Solo `tests/sidepanel.test.js` lo importa. `resetAll()` è inline-duplicato in `sidepanel.js`.
+
+**Azione:** wirarlo come ES module (richiede modifica HTML) o cancellarlo e tenere solo l'inline.
+
+### 3.4 🆕 `ui/animations.js` — `SmartTips`/`smartTips` no-op stubs
+
+📊 Documentati come stub (BLOCK-10 / MED-20). Dead code.
+
+**Azione:** rimuovere.
+
+### 3.5 🆕 `content/gmb/detail-fetcher.js: parseXssiJson` — defined ma mai invocato dal hot path
+
+📊 Funzione XSSI-parser dichiarata, mai usata nel flow principale. Candidate dead.
+
+**Azione:** verificare se mai serve in fallback, altrimenti rimuovere.
+
+### 3.6 🆕 Vari import unused
+
+📊 Identificati da Wave 2:
+- `TabScraperFallback.js`: `sessionPool` (line 88), `EXTRACTION_TIMEOUT`, `BATCH_TIMEOUT`, `MAX_RETRIES_PER_PAGE`
+- `SitemapDiscovery.js`: `CONFIG` import
+- `data-exporter.js`: `normalizePhone`
+- `website-extractor.js`: `WEBSITE_EXTRACTION_CONFIG.batchSize` (unused config)
+
+**Azione:** rimuovere o usare. ESLint `no-unused-vars` regola attiva risolverebbe.
+
+### 3.7 🆕 `storage-modal.js: clearExportedBusinesses` — dead alias backward-compat
+
+📊 Mantenuto per compatibilità retroattiva. Verificare se ancora chiamato da clienti esterni (probabilmente no — è UI interno).
+
+**Azione:** deprecare e poi rimuovere.
+
+### 3.8 ✅ `Trend_ghost/` — 4.398 LOC archive candidate (confermato)
+
+Confermato da Wave 1. **Azione invariata:** archive in `archive/poc-trend/`.
+
+---
+
+## 4. Duplicazioni cross-modulo (P1)
+
+### 4.1 🆕 `offscreen/parser.js` ↔ `lib/EmailExtractor`/`EmailValidator`
+
+Vedi §2.8. Più di 1.500 LOC potenzialmente duplicati tra parser inline e libs.
+
+### 4.2 🆕 `background/website-extractor.js: sleep` ↔ `lib/utils.js#sleep`
+
+📊 Helper `sleep` duplicato. **Fix:** rimuovere il locale, importare da utils.
+
+### 4.3 🆕 `failed-modal.js: sendMessageWithRetry` ↔ `ui/messaging.js`
+
+Vedi §2.9. **Fix:** unificare.
+
+### 4.4 🆕 `ui/sidepanel-reset.js: resetAll` ↔ `ui/sidepanel.js: resetAll` (inline)
+
+Vedi §3.3.
+
+### 4.5 🆕 `background/PerformanceMonitor.js` — metrics-shape literal duplicato in constructor + reset
+
+📊 Stesso oggetto definito due volte. Fix: estrarre `_initialMetrics()`.
+**Effort:** 15 min.
+
+### 4.6 🆕 Due implementazioni di Mutex
+
+📊 `lib/mutex.js` (minimal, usato dai background) e `BatchSaveMutex` interno a `lib/db.js` (con M3-001 timeout + B8-5 default 60s). **Intenzionali** secondo Wave 2 — il secondo aggiunge timeout che il primo non ha.
+
+**Decisione:** non unificare a meno di estendere `lib/mutex.js` con timeout opzionale (allora unificare).
+
+---
+
+## 5. Compute waste — ipotesi da profilare (P1)
+
+🔍 Tutti i punti richiedono verifica nel codice corrente o profiling runtime.
+
+### 5.1 🔍 `maps-state-watcher.js` polling fisso ogni 4s
+
+Confermato dal Wave 2: NODE_BUDGET=200.000 + WeakSet cycle detection. Schema-change failure mode già gestito (warn). Ma il poll è **sempre attivo** finché Maps è aperto.
+
+**Da verificare:** stop su `visibilitychange`? Idle-detect?
+**Profiling:** 1h con DevTools Performance.
+
+### 5.2 🔍 `area-search.js` overhead tab lifecycle per-cell
+
+Conferma: 17 call site `chrome.tabs.*` / `chrome.windows.*` / `chrome.scripting.*`. Cell flow crea finestra dedicata.
+**Mitigazione esistente:** alcune ottimizzazioni `chrome.windows.create({width:200,height:200,focused:false})` (fix 4aa4b8d).
+**Verifica:** profile su area-search 10 celle, durata `tabs.create→first business_batch` vs un ipotetico `tabs.update`.
+
+### 5.3 ❌ Dispatcher switch 30+ action — non un waste reale
+
+Rivisto: 41 action, ma sono delegate sottili a lib/. Costo lookup linear è trascurabile vs lavoro reale.
+
+### 5.4 🔍 `SessionPool` auto-persist ogni 30s
+
+Wave 2 documenta che è intervallo periodico, non debounced. Persist anche se nulla è cambiato.
+**Mitigazione possibile:** dirty-bit check prima del write.
+
+### 5.5 ❌ `devLogger` spam in production — *NON è un problema*
+
+✅ Wave 2 Group 4 ha **confermato gating** double-layer:
+- `background/index.js:109` gated dietro `CONFIG.isDevelopment`
+- `ui/dev-bootstrap.js` gated dietro `!manifest.update_url`
+
+In build Chrome Web Store (con `update_url`), entrambi i bridge sono dead no-op. **Rimuovere dalla lista watcher.**
+
+---
+
+## 6. Race conditions residue — ipotesi + verifiche Wave 2 (P2)
+
+### 6.1 ✅ Persistence multi-layer disallineamento — CONFIRMED + nuova evidenza
+
+L'ipotesi Wave 1 (race tra flush debounced e SW eviction) ha trovato evidenza concreta in Wave 2:
+- CircuitBreaker: re-export Map (§2.5) → mutazioni esterne bypassano il debounce 100ms
+- SessionPool: persist periodico 30s (§5.4) — finestra di 30s di stato non flushato
+
+**Mitigazione possibile:** `chrome.runtime.onSuspend` listener che forza flush sincrono. Verificare se esiste.
+
+### 6.2 🔍 `ServiceContainer.get()` single-flight su async init
+
+Wave 2 Group 5 ha documentato `loading` Map per *cycle detection*, ma **non per single-flight** su `Promise` di init in-flight. Significa: se factory è async e due chiamate `get(name)` avvengono in parallelo prima che la prima completi, può duplicare init.
+
+**Da verificare:** quanti factory sono async in `lib/ServiceContainer.js`? Se nessuno → no problem.
+**Fix se serve:** memoizzare la Promise nel `loading` Map, non solo il marker.
+
+### 6.3 ❌ `detail-fetcher.js` kill-switch propagation tra tab — non è un problema
+
+✅ Wave 2: kill-switch è **in-memory only**, non persistito. Quindi non c'è race cross-tab (ogni tab MAIN-world ha il suo). Documentato.
+
+**Side effect:** kill-switch non sopravvive a reload del tab → ricomincia da 0 fallback. Trade-off accettato dal codice.
+
+---
+
+## 7. Coverage gap critici (P1)
+
+📊 Dalla mappa `tests/`:
+
+| File | LOC | Test count | Risk |
+|---|---|---|---|
+| `background/TabScraperFallback.js` | 1.334 | **0** | 🔴 + Wave 2 ha trovato 4 smell concreti (§2.4) |
+| `background/email-scraper-v2.js` | 2.034 | **3** | 🟠 — Wave 2 ha trovato error-tag drop (§2.2) |
+| `lib/ExportAPI.js` | 1.482 | **1** | 🟠 — Wave 2 ha trovato webhook actions fuori da protected (§2.6) |
+| `lib/SessionPool.js` | 1.029 | 3 | 🟡 |
+| `ui/sidepanel.js` | 2.220 | 5 | 🟡 — phase machine senza guard |
+
+**Priorità rivista (con smell concreti):**
+1. **ExportAPI** — webhook + SSRF + HMAC + API key compare = enorme superficie, test ridicolmente bassi
+2. **TabScraperFallback** — 0 test su 1.334 LOC + 4 smell aperti = bomba a orologeria
+3. **email-scraper-v2** — circuit breaker è il core dell'antiblock
+
+---
+
+## 8. Frammentazione storage (P2)
+
+Vedi versione Wave 1, conferma. Wave 2 aggiunge:
+
+- ✅ Pattern `chrome.storage.session` ripetuto in: `CircuitBreaker`, `SessionPool` (no, local), `TabScraperFallback`, `WebsiteExtractor`, `JobQueue`, `email-scraper-v2`, `detail-fetcher` (no, in-memory). Quindi 5 use site reali + 2 esclusi.
+- Le primitives concorrenti differiscono: `swState` API uniforme (createSessionState pattern) esiste ma non è usata uniformemente — ogni modulo gestisce serialize/deserialize a modo proprio (`Map→Array`/`Set→Array` non centralizzato → fonte del bug fix `9bdc78c SessionPool rehydrate Map fields`).
+
+**Raccomandazione invariata.** Effort: 4-5 giornate.
+
+---
+
+## 9. Semplificazioni architetturali (P2)
+
+### 9.1 Message contract SSoT
+
+Wave 2 conferma: 41 action SW + 17 outgoing UI + ~20 broadcast incoming. Sono accordo implicito.
+**Proposta invariata:** `shared/messageContract.js`.
+
+### 9.2 Pipeline scraping → strategy pattern
+
+Wave 2 conferma: `EmailScraper` decide internamente fallback. Strategy estraibile.
+
+### 9.3 🆕 `content/gmb/index.js` è il vero entry-point (correzione documentazione)
+
+Wave 2 ha scoperto: `content/gmb/index.js` (non `observer.js`) possiede il queue durable B2-7 (`gmp:pending_businesses` localStorage, cap 100, single-flight drain) + il SW message bridge + 5 flush triggers (incluso CO-5 `pagehide`/`beforeunload`).
+
+**Azione:** aggiornare l'overview Wave 1 (`docs/codebase-map/layers/background.md`) — è già fatto, qui solo nota di correzione.
+
+### 9.4 🆕 `loader.js` è solo un 27-line shim — documentare come tale
+
+Sempre da Wave 2. Niente da rifattorizzare: è già minimale. Solo documentare correttamente.
+
+---
+
+## 10. Quick wins
+
+Cose fattibili in < 1 giornata ciascuna, con riferimento agli smell.
+
+| # | Cosa | File | Effort | Smell ref |
+|---|---|---|---|---|
+| QW-1 | Audit con `nw-optimize-tests` per identificare test obsoleti post-fix | `tests/` | 30 min audit | §2.2 |
+| QW-2 | Decidere fate di `Trend_ghost/` | repo root | 1h | §3.8 |
+| QW-3 | Rimuovere dead code: `scroller.js`, `email-scraping-controller.js`, `SmartTips`, `parseXssiJson`, `sidepanel-reset.js`, `clearExportedBusinesses` | vari | 1h | §3.1-3.7 |
+| QW-4 | Rimuovere import unused (6 file) | vari | 30 min | §3.6 |
+| QW-5 | Fix `email-scraper-v2.js` error tag propagation | bg/email-scraper-v2 | 1h + 1 test | §2.2 |
+| QW-6 | Fix `jobQueue.js:1380` dead Set iteration | bg/jobQueue | 15 min | §2.3 |
+| QW-7 | Wrap 4 colonne escapeCsv | bg/data-exporter | 30 min | §2.1 |
+| QW-8 | Migrare `area-search-modal` + `failed-modal` a `messaging.sendMessageWithTimeout` | ui | 2-3h | §2.9 |
+| QW-9 | Estrarre `_initialMetrics()` in `PerformanceMonitor` | bg/PerformanceMonitor | 15 min | §4.5 |
+| QW-10 | Sostituire local `sleep` con `lib/utils.js#sleep` in `website-extractor` | bg/website-extractor | 10 min | §4.2 |
+| QW-11 | Verificare se `chrome.runtime.onSuspend` fa flush sincrono di CB/SessionPool | grep onSuspend | 30 min | §6.1 |
+| QW-12 | Verificare se `ServiceContainer.get()` è single-flight su Promise async | `lib/ServiceContainer.js` | 30 min | §6.2 |
+| QW-13 | Aggiungere phase-transition guards in `sidepanel.js` | ui/sidepanel | 1h | §1.3 |
+| QW-14 | Freeze/incapsulate `circuitBreaker` Map export | lib/CircuitBreaker | 30 min | §2.5 |
+| QW-15 | Decidere policy webhook actions vs protectedActions | lib/ExportAPI | 1h | §2.6 |
+| QW-16 | UA SitemapDiscovery via FingerprintGenerator | lib/SitemapDiscovery | 1h | §2.7 |
+| QW-17 | Correggere conteggio città in `geo-grid.js` header (61 non 65) | lib/geo-grid | 5 min | §2.10 |
+| QW-18 | Profile area-search 10 celle: tabs.create vs tabs.update | runtime | 1h | §5.2 |
+| QW-19 | Inventory `chrome.runtime.sendMessage` orfani (azioni inviate ma mai gestite) | grep | 1h | — |
+
+**Quick wins totali:** ~12h (1.5 giornate). Coprono ~60% degli smell rilevati.
+
+---
+
+## Note metodologiche
+
+- **Non ho riusato `.bug-hunter/triage.json`** — è obsoleto.
+- Wave 2 ha **smentito 2 ipotesi Wave 1** (`devLogger` waste prod, `index.js` god object) e **confermato 1** (persistence multi-layer race).
+- I findings con 📊 hanno citazione `file:line` nei file `functions/<layer>/<file>.md` corrispondenti.
+- Le stime di effort sono per developer single-tasking; aggiungere 50% per integration/review.

@@ -1,0 +1,237 @@
+# content/gmb/detail-fetcher.js — function-level map
+
+## Overview
+**Role:** MAIN-world content script (529 LOC). Reverse-engineered
+`/maps/preview/place` XHR client that pulls full place records (phone,
+website, address, rating, hours) for any known CID/FID/placeId triple
+without the user opening the side panel. Communicates with `observer.js`
+(ISOLATED world) via `window.postMessage` over four channels.
+
+**Manifest decl:** `manifest.json:50–58`, world: `MAIN`,
+`run_at: document_start`, paired with `maps-state-watcher.js`.
+
+**Why MAIN world:** verified empirically 2026-05-06 (comment L9–L10) —
+MAIN-world fetch sends first-party cookies and does NOT require
+SAPISIDHASH that an external/ISOLATED-world fetch would need.
+
+Install-guard IIFE (L27–L31): `window.__ghostMapDetailFetcherInstalled`
+flips to `true` on first run; subsequent re-injection is a no-op.
+
+## Module-level state
+- **postMessage channels** (L33–L40, L75):
+  - `gmp:detail:request` (REQUEST_CHANNEL, L33) — observer → here
+  - `gmp:detail:response` (RESPONSE_CHANNEL, L34) — here → observer
+  - `gmp:detail:flag-state` (FLAG_STATE_CHANNEL, L39) — MAIN→ISOLATED flag
+    broadcast (`window.__gmpEnableDetailFetch` is unreadable from
+    ISOLATED, hence the bridge)
+  - `gmp:detail:flag-request` (FLAG_REQUEST_CHANNEL, L40) — observer asks
+    for a fresh flag broadcast at `start()`
+  - `gmp:detail:kill-switch` (KILL_SWITCH_CHANNEL, L75) — B2-4 broadcast
+    of kill-switch state to ISOLATED → SW → sidepanel
+- **CONFIG** (L62–L70) — `concurrency: 3`, jitter `50–150 ms`,
+  `timeoutMs: 10000`, `maxRetries: 2`, `backoffBaseMs: 2000`
+  (2 s / 4 s / 8 s), `killSwitchAfterFails: 3`.
+- **queue** `[]` and **inflight** `0` (L78–L79) — concurrency limiter.
+- **killSwitchTripped** (L82) — `boolean`, in-memory only (NOT
+  `chrome.storage.session` — per-page-load).
+- **consecutiveFails** (L83) — counter, reset to 0 on any success
+  (L353).
+- **stats** (L86–L93) — `{requested, succeeded, failed, retried,
+  rateLimited, latencyMs: number[]}`. The latency array is bounded to
+  200 entries (L356) to cap memory.
+- **DEBUG** (L51) — verbose-logging toggle. Two enable paths:
+  `localStorage.gmp.detailFetcherDebug === '1'` (persists) or
+  `window.__gmpDetailFetcherDebug = true` (volatile).
+
+## Public API
+None as exports (IIFE, no module system). Surface is:
+- `window.__ghostMapDetailFetcherStats()` (L490–L504) — returns the
+  `stats` object enriched with `inflight`, `queued`, `killSwitch`,
+  `consecutiveFails`, and p50/p95/p99/avg latency.
+- `window.__ghostMapDetailFetcherReset()` (L505–L521) — clears kill
+  switch + counter, broadcasts a `tripped: false` event so the UI
+  banner clears (B2-4, L510–L520).
+- postMessage listeners on `gmp:detail:request` and
+  `gmp:detail:flag-request` (L448, L456).
+
+## Internal helpers
+
+### Feature-flag plumbing (L44–L60, L429–L453)
+- `lsFlag(key)` (L44–L46) — safe localStorage read; returns `false` on
+  exception (private browsing).
+- `isFeatureEnabled()` (L58–L60) — OR of
+  `localStorage.gmp.detailFetchEnabled === '1'` and
+  `window.__gmpEnableDetailFetch`. Re-evaluated on every broadcast so
+  DevTools toggles take effect on the next observer query.
+- `broadcastFlagState()` (L429–L438) — postMessage to ISOLATED world
+  with the current enabled bit. Fired at install (L443) and on
+  `gmp:detail:flag-request` (L448–L453).
+
+### URL construction (L96–L115) — the /maps/preview/place protocol
+- `buildDetailUrl({cid, fid, placeId, lat, lng, locale='it',
+  country='it', query='place'})` — assembles the `pb` parameter, the
+  encoded form of Maps' internal protobuf. Notable structure:
+  - `!1m21` header
+  - `!1s${cidEnc}` — place CID
+  - `!3m9!1m3!1d11022!2d${lng}!3d${lat}!2m0!3m2!1i624!2i744!4f13.1` —
+    viewport block (numbers are pixel sizes + zoom, NOT secret tokens)
+  - `!4m2!3d${lat}!4d${lng}` — duplicate lat/lng
+  - `!15m6!1m5!1s${cidEnc}!4s${fidEnc}!5s${pidSafe}!6s0!7s0` — second
+    CID + FID + placeId
+  - `!6s${querySafe}` — query keyword
+- URL form: `https://www.google.com/maps/preview/place?authuser=0&hl={locale}
+  &gl={country}&pb={pb}&q={query}`.
+- `querySafe` is regex-sanitized to `[a-zA-Z0-9_-]` (L100) to prevent
+  injection into the pb position.
+
+### Response parsing (L121–L283)
+- `parseXssiJson(text)` (L121–L129) — strips the Google XSSI prefix
+  `)]}'\n` and `JSON.parse`. Returns `null` on shape mismatch — caller
+  treats as soft rate-limit. **Defined but not invoked from the hot
+  path** — `extractFieldsFromBody` regex-mines the raw string directly.
+  May be dead code, kept for diagnostic use.
+- `extractFieldsFromBody(text)` (L137–L283) — regex-based field
+  extraction over the raw response text. Five fields:
+  1. **phone** (L140–L147): E.164 first (`+CC ...`), then IT national
+     format (leading `0`, 4+ digits).
+  2. **address** (L165–L179): three-layer cascade.
+     - **Layer 1 (2026-05-08 fix):** ZIP-anchored pb 2-tuple
+       `"<street>","<5digits> <City> <PR>"` — structural, immune to
+       review-prose false positives.
+     - **Layer 2:** full IT/EU street prefix word list (Viale, Vicolo,
+       Via, Piazzale, Piazza, Corso, Largo, Strada, Lungomare, Salita,
+       Vico, Calata, Discesa, Traversa, Galleria, Riva). `\b` anchors
+       to prevent "Vico" matching "Vicolo".
+     - **Layer 3:** italian abbreviated prefixes (Str., V.le, Vle,
+       P.zza, P.za, Pza, C.so, Cso, Vic., L.go, Lgo).
+  3. **website** (L194–L203): scans all `"https?://..."` matches,
+     skips google/gstatic/googleapis/youtube/ggpht/googlemapsurl plus
+     ad/tracking networks (googlesyndication, doubleclick,
+     googleadservices, googletagmanager, google-analytics). First
+     non-excluded URL wins. **2026-05-08 fix:** the prior char class
+     `[^"\\]+` excluded backslashes, but Maps serializes URLs with
+     `=` (`=`) and `&` (`&`) — the regex aborted at the
+     first escape. Fix: drop `\` exclusion (L194 regex is now
+     `"(https?://[^"]+?)"`), then post-decode the two specific
+     escapes (L199). Pre-fix, basically every business website with
+     a query string was silently dropped (Bar Pizzeria Anna fixture
+     scanned 25 URLs, accepted 0).
+  4. **rating** + **reviewCount** (L217–L221): anchor on the structural
+     `null,null,null,<rating>,<reviewCount>` pb pattern. **2026-05-08
+     fix:** prior `\b([1-5][.,]\d)\b` matched `1,4` inside
+     `[null,1,4.9]` (array commas as decimal!) and returned 1.4 for a
+     place actually rated 4.3. Anchored regex eliminates the 6+ false
+     positives that appear before the real rating block.
+  5. **hoursRaw** + **hoursDaysFound** (L241–L280): cluster-detection
+     algorithm. Finds the 600-char window containing the maximum
+     number of distinct day-name keys (mon/tue/.../sun). Required
+     because day names also appear in reviews ("siamo stati un
+     sabato"). Real hours blocks are dense (~82 chars per day on
+     fixture); review mentions are sparse. If cluster contains all 7
+     days, slice `[start, min(end+100, start+1000)]` as `hoursRaw`.
+     Otherwise leave `hoursRaw` undefined and emit `hoursDaysFound` as
+     telemetry. `\b` after `ì` would fail (non-ASCII) — uses
+     `(?![a-zA-Z])` lookahead instead (L250).
+
+### HTTP layer (L289–L336)
+- `jitter()` (L289–L293) — promisified `setTimeout` for
+  50–150 ms. Applied **before** each fetch, not after, to spread the
+  start of bursty parallel calls.
+- `fetchWithTimeout(url, ms)` (L296–L307) — `AbortController` +
+  `setTimeout(() => ctrl.abort(new DOMException(..., 'AbortError')))`.
+  Explicit `'AbortError'` name preserved (OBS-1, L298–L304) so the
+  classifier at L334 can distinguish `timeout` from generic fetch
+  errors.
+- `tryFetchOnce(url)` (L313–L336) — one HTTP attempt. Returns
+  `{ok, status, latencyMs, fields?, bodyKB?, rateLimited?, error?}`.
+  Rate-limit signals:
+  - `r.status === 429 || 503` → `rateLimited: true`
+  - `!ct.includes('application/json') || !text.startsWith(")]}'")` →
+    `rateLimited: true` (soft rate-limit / CAPTCHA), unless 400
+  - 400 with HTML body → `rateLimited: false`, non-retryable
+
+### Retry + kill-switch (L341–L392)
+- `fetchPlaceDetail(payload)` (L341–L392) — top-level retry loop.
+  - Short-circuits with `{ok:false, error:'kill_switch_tripped'}` if
+    killSwitchTripped is set (L342–L344).
+  - Retries up to `CONFIG.maxRetries = 2` (so 3 total attempts).
+    Exponential backoff `backoffBaseMs * 2^(attempt-1)` → 2 s, 4 s, 8 s
+    (L369).
+  - Non-retryable: `status === 400 && !rateLimited` (L360).
+  - On success: `consecutiveFails = 0`, push latency (L353–L357).
+  - On terminal failure: `consecutiveFails++`, when it hits
+    `killSwitchAfterFails = 3` → set `killSwitchTripped = true` and
+    broadcast `KILL_SWITCH_CHANNEL` postMessage (L374–L389, B2-4).
+
+### Concurrency limiter (L395–L418)
+- `dispatch(task)` (L395–L407) — enqueues `task` (with resolve
+  capture), calls `pump()`. Errors inside `task()` are converted to
+  `{ok:false, error}` rather than rejecting — keeps the dispatcher
+  rejection-free.
+- `pump()` (L409–L418) — synchronous loop: while `inflight <
+  concurrency=3` and `queue.length > 0`, pop a task, `inflight++`,
+  invoke; `.finally` decrements and pumps again. Classic worker-pool
+  pattern, **no semaphore primitive** — uses the counter directly.
+
+### Request listener (L456–L484)
+- `window.addEventListener('message', …)` filters `event.source ===
+  window` (same-frame guard, L457), `msg.type === REQUEST_CHANNEL`,
+  validates required fields `cid/fid/placeId/lat/lng` (L462). Missing
+  fields → immediate `{ok:false, error:'missing_fields'}` reply
+  (L463–L470). Otherwise dispatches to the limiter and posts the
+  result on `RESPONSE_CHANNEL` (L472–L483).
+
+## Kill-switch (B2-4) detail
+- **Threshold:** 3 consecutive terminal failures (L374, `CONFIG.
+  killSwitchAfterFails`). Note: each retry-exhausted attempt
+  increments `consecutiveFails` by **1** (L372), not by the number of
+  retries — so 3 distinct enrichment requests must fail to trip it.
+- **State location:** in-memory only (`let killSwitchTripped` at L82).
+  **Not persisted** to `chrome.storage.session` — a content-script
+  reload (page navigation, extension reload) resets it implicitly.
+  Manual reset via `window.__ghostMapDetailFetcherReset()` (L505).
+- **Broadcast:** B2-4 fix (L378–L389, 2026-05-10). Pre-fix the trip
+  was silent — sidepanel kept showing "scraping in progress" while
+  all enrichments returned `kill_switch_tripped`.
+- Reset broadcasts `tripped: false` so the UI banner clears
+  (L510–L520).
+
+## Persistence
+- `localStorage`: read-only of the two debug flags
+  (`gmp.detailFetcherDebug`, `gmp.detailFetchEnabled`) via `lsFlag()`.
+- Window-globals: `__ghostMapDetailFetcherInstalled`,
+  `__ghostMapDetailFetcherStats`, `__ghostMapDetailFetcherReset`.
+- No `chrome.storage.*` (this file runs in MAIN world and has no
+  `chrome.runtime` access).
+
+## Fixes referenced
+- **2026-05-06** (L9–L10): empirical verification that MAIN-world
+  fetch works without SAPISIDHASH.
+- **2026-05-08 (Bar Pizzeria Anna fixture)** — three address/website/
+  rating bugs fixed in one pass:
+  - **Address ZIP-anchor first** (L148–L164): pb-tuple over prefix
+    regex eliminates review-prose matches.
+  - **Website URL escape** (L186–L193): drop `\` exclusion + decode
+    `=` / `&`. Pre-fix all URLs with query strings dropped.
+  - **Rating anchor** (L204–L216): `null,null,null,X.Y,N` instead of
+    bare `[1-5][.,]\d` (which matched array commas as decimals).
+- **B2-4** (2026-05-10, L72–L75, L378–L389, L510–L520): broadcast
+  kill-switch trips to ISOLATED → SW → sidepanel UI.
+- **OBS-1** (2026-05-17, L298–L304): set explicit `'AbortError'` reason
+  on timeout so classifier at L334 can distinguish from other errors.
+
+## Dead code / unused exports
+- `parseXssiJson` (L121–L129) — defined but the hot path
+  (`extractFieldsFromBody`) operates on the raw response text via
+  regex, never invoking the JSON parser. Likely retained for
+  diagnostic / future structured-extraction work. **Candidate for
+  archive or wiring into a future `subjectSubTree` extractor** (TODO
+  at L222–L225 mentions exactly this Wave 2 direction).
+
+## Cross-references
+- Counterpart in ISOLATED world: `content/gmb/observer.js` (the
+  consumer of `gmp:detail:response`, sender of
+  `gmp:detail:request`).
+- Sibling MAIN-world: `content/gmb/maps-state-watcher.js`.
+- Docs: `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md` (referenced at
+  L23–L24).

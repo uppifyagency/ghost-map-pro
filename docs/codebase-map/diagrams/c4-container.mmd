@@ -1,0 +1,100 @@
+%% C4 Level 2 — Container diagram: GhostMap Pro internals
+%% Generated 2026-05-26
+
+graph TB
+    subgraph Chrome["Chrome browser"]
+        subgraph UIctx["UI context (browser pages)"]
+            Sidepanel[ui/sidepanel.js<br/>2220 LOC<br/>main controller]
+            Welcome[ui/welcome.js<br/>onboarding]
+            Modals[3 modal<br/>storage / failed / area-search]
+            Messaging[ui/messaging.js<br/>SW-eviction-safe wrapper]
+        end
+
+        subgraph SWctx["Service Worker (background/)"]
+            Dispatcher[index.js<br/>2745 LOC, 37 commit<br/>30+ message actions]
+            JobQ[jobQueue.js<br/>AutoScaler + CB + Mutex]
+            EmailScraper[email-scraper-v2.js<br/>per-domain CB adattivo]
+            AreaSearch[area-search.js<br/>3287 LOC<br/>turbo mode]
+            TabFallback[TabScraperFallback.js<br/>JS-render fallback]
+            OffscreenMgr[offscreen-manager.js<br/>FIX-001 dual-timeout]
+            DataExp[data-exporter.js<br/>CSV/MD]
+            MsgVal[message-validator.js<br/>M2-SEC1 auth]
+        end
+
+        subgraph Offsc["Offscreen document"]
+            Parser[offscreen/parser.js<br/>R7 CF email decode]
+        end
+
+        subgraph CSctx["Content scripts in Maps tabs"]
+            Observer[observer.js ISOLATED<br/>1293 LOC, MutationObserver]
+            StateW[maps-state-watcher.js MAIN<br/>JSPB decode app-state]
+            DetailF[detail-fetcher.js MAIN<br/>/maps/preview/place reverse-eng]
+        end
+
+        subgraph Libs["lib/ — shared infrastructure"]
+            DB[(db.js<br/>IndexedDB v3)]
+            SessPool[SessionPool<br/>fingerprint+cookie rotation]
+            CB[CircuitBreaker<br/>per-domain adaptive]
+            Stats[Statistics<br/>telemetry+percentile]
+            FP[FingerprintGenerator<br/>50+ profili]
+            ExportAPI[ExportAPI<br/>JSON/CSV/MD + webhook]
+            Mutex[mutex.js]
+            ServCont[ServiceContainer<br/>DI + late-binding]
+        end
+
+        subgraph Storage["Persistent storage"]
+            IDB[(IndexedDB)]
+            ChromeLoc[(chrome.storage.local<br/>SessionPool, API keys, webhooks)]
+            ChromeSes[(chrome.storage.session<br/>SW-eviction-safe state)]
+        end
+    end
+
+    Sidepanel <-->|sendMessage<br/>23 actions| Dispatcher
+    Modals --> Messaging --> Dispatcher
+    Welcome --> Dispatcher
+
+    Dispatcher --> JobQ
+    Dispatcher --> EmailScraper
+    Dispatcher --> AreaSearch
+    Dispatcher --> DataExp
+    MsgVal -.gate.-> Dispatcher
+
+    JobQ --> EmailScraper
+    EmailScraper --> OffscreenMgr
+    EmailScraper -.fallback.-> TabFallback
+    OffscreenMgr --> Parser
+
+    AreaSearch -->|executeScript| CSctx
+    Observer <-.postMessage.-> StateW
+    Observer <-.postMessage.-> DetailF
+    Observer -->|business_batch<br/>business_enrichment| Dispatcher
+    StateW -->|gmp:state-map| Observer
+
+    EmailScraper --> SessPool
+    EmailScraper --> CB
+    AreaSearch --> SessPool
+    AreaSearch --> CB
+    Dispatcher --> ExportAPI
+    SessPool --> FP
+
+    JobQ --> DB
+    EmailScraper --> DB
+    AreaSearch --> DB
+    DataExp --> DB
+    ExportAPI --> DB
+    DB --> IDB
+
+    SessPool --> ChromeLoc
+    ExportAPI --> ChromeLoc
+    CB --> ChromeSes
+    JobQ --> ChromeSes
+    TabFallback --> ChromeSes
+
+    ServCont -.lazy resolve.-> SessPool
+    ServCont -.lazy resolve.-> CB
+    ServCont -.lazy resolve.-> Stats
+
+    classDef hotspot fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef storage fill:#fff9c4,stroke:#f57f17
+    class Dispatcher,AreaSearch,Sidepanel hotspot
+    class IDB,ChromeLoc,ChromeSes storage

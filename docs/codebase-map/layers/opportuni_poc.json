@@ -1,0 +1,411 @@
+{
+  "project": "Opportuni PoC",
+  "purpose": "End-to-end PoC for business snapshot + real estate price correlation (Milano pizzerie + palestre)",
+  "status": "complete",
+  "deployed": false,
+  "test_summary": {
+    "total_tests": 59,
+    "passed": 59,
+    "suites": [
+      {
+        "name": "pytest (schema + ETL)",
+        "tests": 19,
+        "passed": 19
+      },
+      {
+        "name": "worker vitest (sync + diff)",
+        "tests": 31,
+        "passed": 31
+      },
+      {
+        "name": "GMP node",
+        "tests": 9,
+        "passed": 9
+      }
+    ]
+  },
+  "architecture": {
+    "flow": "GMP extension → Worker /api/sync → Postgres+PostGIS+Timescale → Next.js dashboard",
+    "data_sources": [
+      "Milano GeoJSON (CC-BY Comune di Milano)",
+      "OMI prezzi (Sagona API, free tier)",
+      "ISTAT comuni (openpolis, CC-BY)"
+    ]
+  },
+  "stack": {
+    "dashboard": {
+      "framework": "Next.js 15.0.3",
+      "react": "19.0.0-rc",
+      "map": "MapLibre GL 4.7",
+      "styling": "vanilla CSS (no Tailwind)",
+      "runtime": "Node.js"
+    },
+    "worker": {
+      "framework": "Hono 4.6",
+      "runtime": "Node.js 20+ (tsx)",
+      "auth": "Bearer token",
+      "validation": "Zod",
+      "db_driver": "pg (node-postgres)"
+    },
+    "database": {
+      "engine": "Postgres 16",
+      "extensions": [
+        "PostGIS 3.4",
+        "TimescaleDB"
+      ],
+      "deployment": "Docker Compose (local dev)"
+    }
+  },
+  "dashboard": {
+    "path": "opportuni-poc/dashboard/",
+    "entry_point": "app/layout.tsx",
+    "routes": [
+      {
+        "path": "/",
+        "file": "app/page.tsx",
+        "purpose": "choropleth map + KPI grid + zone list",
+        "loc": 56
+      },
+      {
+        "path": "/zone/[id]",
+        "file": "app/zone/[id]/page.tsx",
+        "purpose": "zone detail with OMI prices + business list",
+        "loc": 114
+      },
+      {
+        "path": "/diff",
+        "file": "app/diff/page.tsx",
+        "purpose": "event log (T0->T1 changes)",
+        "loc": 83
+      }
+    ],
+    "components": [
+      {
+        "file": "app/MapView.tsx",
+        "purpose": "MapLibre choropleth (client-side)",
+        "loc": 98
+      },
+      {
+        "file": "app/layout.tsx",
+        "purpose": "root layout with header nav",
+        "loc": 24
+      }
+    ],
+    "api_client": {
+      "file": "lib/api.ts",
+      "loc": 92,
+      "endpoints": [
+        "GET /api/stats",
+        "GET /api/zones",
+        "GET /api/zone/:zona",
+        "GET /api/events"
+      ]
+    }
+  },
+  "worker": {
+    "path": "opportuni-poc/worker/",
+    "entry_point": "src/index.ts",
+    "port": 8787,
+    "auth_header": "Authorization: Bearer <token>",
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/",
+        "purpose": "health/info",
+        "returns": "{name, status}"
+      },
+      {
+        "method": "GET",
+        "path": "/healthz",
+        "purpose": "DB connectivity check",
+        "returns": "{ok: boolean}"
+      },
+      {
+        "method": "POST",
+        "path": "/api/sync",
+        "purpose": "idempotent business ingestion",
+        "auth": true,
+        "returns": "{ok, received, inserted_new, updated_existing, events_emitted}"
+      },
+      {
+        "method": "GET",
+        "path": "/api/stats",
+        "purpose": "dashboard KPIs",
+        "returns": "stats object"
+      },
+      {
+        "method": "GET",
+        "path": "/api/zones",
+        "purpose": "zone GeoJSON collection",
+        "returns": "FeatureCollection"
+      },
+      {
+        "method": "GET",
+        "path": "/api/zone/:zona",
+        "purpose": "zone detail + businesses",
+        "returns": "{zone, prezzi[], businesses[]}"
+      },
+      {
+        "method": "GET",
+        "path": "/api/events",
+        "purpose": "event log",
+        "returns": "{events[]}"
+      }
+    ],
+    "modules": [
+      {
+        "file": "src/index.ts",
+        "purpose": "server entry, route setup, auth",
+        "loc": 101,
+        "exports": ["buildApp()"]
+      },
+      {
+        "file": "src/schema.ts",
+        "purpose": "Zod validation schemas",
+        "loc": 31,
+        "exports": [
+          "LocationSchema",
+          "BusinessSchema",
+          "SyncPayloadSchema"
+        ]
+      },
+      {
+        "file": "src/db.ts",
+        "purpose": "Postgres connection pool",
+        "loc": 26,
+        "exports": ["getPool()", "closePool()"]
+      },
+      {
+        "file": "src/api.ts",
+        "purpose": "read-only dashboard router",
+        "loc": 116,
+        "exports": ["buildApiRouter()"]
+      },
+      {
+        "file": "src/sync.ts",
+        "purpose": "idempotent sync logic + event emission",
+        "loc": 254,
+        "exports": ["processSyncPayload(pool, payload, actor)"],
+        "key_features": [
+          "UPSERT by place_id",
+          "PostGIS spatial join (zone assignment)",
+          "event emission (opened, rating_delta, name_changed, reappeared)",
+          "ACID transaction",
+          "audit_log append"
+        ]
+      },
+      {
+        "file": "src/diff.ts",
+        "purpose": "pure diff engine (unused in sync path)",
+        "loc": 238,
+        "exports": [
+          "computeDiff(previous, current, options)",
+          "fuzzyMatch()",
+          "haversineMeters()",
+          "normalizeName()"
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "file": "test/sync.test.ts",
+        "type": "integration (uses live DB)",
+        "loc": 481,
+        "test_count": 18,
+        "coverage": [
+          "schema validation",
+          "auth (401 on bad token)",
+          "idempotency (100 batch x5 = 1 insert + 500 no-op)",
+          "event emission",
+          "spatial join (OP-1 fix)",
+          "reappeared event (OP-2 fix)"
+        ]
+      },
+      {
+        "file": "test/diff.test.ts",
+        "type": "unit (pure functions)",
+        "loc": 180,
+        "test_count": 19,
+        "coverage": [
+          "normalizeName (case, accents, legal forms)",
+          "haversineMeters",
+          "fuzzyMatch",
+          "computeDiff (opened, closed, name_changed, etc.)"
+        ]
+      }
+    ]
+  },
+  "database": {
+    "engine": "Postgres 16 + PostGIS 3.4 + TimescaleDB",
+    "tables": [
+      {
+        "name": "comuni",
+        "rows": 3,
+        "purpose": "Italian municipalities (Milano F205, Torino L219, Bologna A944)",
+        "has_geometry": true
+      },
+      {
+        "name": "zone_omi",
+        "rows": 41,
+        "purpose": "Milano OMI zones (2022/Q1)",
+        "is_hypertable": true,
+        "hypertable_dimension": "(zona_codice, anno_semestre)",
+        "has_geometry": true,
+        "indexes": ["GIST on geometry"]
+      },
+      {
+        "name": "prezzi_omi",
+        "rows": 1660,
+        "purpose": "regional OMI quotazioni",
+        "is_hypertable": true,
+        "hypertable_dimension": "(rilevazione_at)"
+      },
+      {
+        "name": "businesses_current",
+        "rows": "0 (until first sync)",
+        "purpose": "current business list with spatial location",
+        "has_geometry": true,
+        "geometry_type": "Point",
+        "indexes": ["GIST on location", "UNIQUE on place_id"]
+      },
+      {
+        "name": "snapshots",
+        "purpose": "one row per unique snapshot_id",
+        "fields": ["id", "new_count", "changed_count", "coverage_complete", "completed_at"]
+      },
+      {
+        "name": "business_events",
+        "purpose": "T0->T1 diff events",
+        "event_types": [
+          "opened",
+          "closed",
+          "name_changed",
+          "category_changed",
+          "rating_delta",
+          "reappeared"
+        ]
+      },
+      {
+        "name": "audit_log",
+        "purpose": "append-only operation log",
+        "fields": [
+          "actor_type",
+          "actor_id",
+          "operation",
+          "table_name",
+          "source_ip",
+          "user_agent"
+        ]
+      }
+    ]
+  },
+  "integration": {
+    "gmp_to_worker": {
+      "trigger": "user clicks Sync in GMP sidepanel",
+      "gmp_files_modified": 5,
+      "gmp_changes": [
+        {
+          "file": "lib/config.js",
+          "change": "+24L (opportuni block)"
+        },
+        {
+          "file": "lib/opportuni-auth.js",
+          "change": "NEW (159L de-identification + auth)"
+        },
+        {
+          "file": "background/index.js",
+          "change": "+9L (sync_to_opportuni handler)"
+        },
+        {
+          "file": "ui/sidepanel.html",
+          "change": "+38L (Opportuni tab)"
+        },
+        {
+          "file": "ui/sidepanel.js",
+          "change": "+85L (tab handler + sync button)"
+        }
+      ],
+      "payload_schema": {
+        "snapshot_id": "string",
+        "coverage_complete": "boolean",
+        "businesses": [
+          {
+            "place_id": "string",
+            "name": "string",
+            "raw_category": "string (nullable)",
+            "location": {
+              "lat": "number [-90,90]",
+              "lng": "number [-180,180]"
+            },
+            "rating": "number [0,5] (nullable)",
+            "reviews": "number (nullable)"
+          }
+        ],
+        "region_query": "string (optional)",
+        "ateco_filter": "string[] (optional)"
+      },
+      "de_identification": "GMP strips email, phone, social before sending"
+    },
+    "worker_to_dashboard": {
+      "protocol": "HTTP GET",
+      "client": "dashboard/lib/api.ts",
+      "all_calls_parameterized": true,
+      "cors_enabled": "localhost:3000"
+    }
+  },
+  "data_summary": {
+    "milano_zones": 41,
+    "regional_prezzi": 1660,
+    "comuni": 3,
+    "milano_prezzi_count": 694,
+    "businesses_synced": 0,
+    "events_recorded": 0
+  },
+  "artifacts": {
+    "docs": [
+      "README.md (setup, make targets)",
+      "DECISION_MEMO.md (post-loop analysis, cost, next steps)",
+      "STATUS.md (12 iterations, 75 min wall-clock)"
+    ],
+    "infrastructure": [
+      "docker-compose.yml (Postgres+PostGIS+Timescale)",
+      "migrations/001_init.sql (schema, idempotent)"
+    ],
+    "etl": [
+      "etl/ (Python: milano_zone_omi.py, sagona_prezzi.py, istat_comuni.py)"
+    ]
+  },
+  "notable_fixes": [
+    {
+      "id": "OP-1",
+      "date": "2026-05-10",
+      "issue": "spatial join business->zone never populated comune_catasto/zona_omi; all synced businesses invisible to dashboard",
+      "fix": "UPSERT now includes ST_Contains PostGIS join via CTE"
+    },
+    {
+      "id": "OP-2",
+      "date": "2026-05-10",
+      "issue": "closed_at silently reset to NULL on update; no audit trail for closure->reopen transition",
+      "fix": "emit reappeared event when before.closed_at != NULL"
+    },
+    {
+      "id": "OP-12",
+      "date": "2026-05-11",
+      "issue": "URL parameter injection risk (comune, zona, type not encoded)",
+      "fix": "all api.ts calls now use encodeURIComponent"
+    }
+  ],
+  "loc_summary": {
+    "dashboard": {
+      "tsx": 474,
+      "json": 50,
+      "total": 524
+    },
+    "worker": {
+      "ts_source": 665,
+      "ts_tests": 661,
+      "total": 1326
+    },
+    "grand_total": 1899
+  }
+}

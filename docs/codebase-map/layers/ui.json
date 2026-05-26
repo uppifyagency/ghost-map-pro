@@ -1,0 +1,441 @@
+{
+  "layer": "ui",
+  "description": "UI layer: sidepanel, welcome, modals (storage, failed, area-search), offscreen parser",
+  "directories": [
+    "ui/",
+    "offscreen/"
+  ],
+  "totalLoc": 11697,
+  "files": {
+    "js": [
+      {
+        "path": "ui/sidepanel.js",
+        "loc": 2220,
+        "purpose": "Main sidepanel controller; 3-phase workflow (Discover/Extract/Export) with real-time stats",
+        "loadOrder": "MAIN (last in sidepanel.html)",
+        "publicApi": [
+          "switchPhase(phase)",
+          "startScraping()",
+          "stopScraping()",
+          "startWebsiteExtraction()",
+          "pauseWebsiteExtraction()",
+          "startEmailScraping()",
+          "stopEmailScraping()",
+          "retryFailedBusinesses()",
+          "exportCSV()",
+          "exportMD()",
+          "resetAll()",
+          "toggleLiveStatsBoard()",
+          "openSettings()",
+          "closeSettings()"
+        ],
+        "domManaged": [
+          "phase1Content",
+          "phase2Content",
+          "phase3Content",
+          "heroCard",
+          "emailProgressBar",
+          "websiteProgressBar",
+          "retryFailedBtn",
+          "liveStatsBoard",
+          "settingsModal"
+        ],
+        "msgSendToSW": [
+          "extract_missing_websites",
+          "pause_website_extraction",
+          "resume_website_extraction",
+          "start_email_scraping",
+          "stop_email_scraping",
+          "retry_failed_businesses",
+          "get_stats",
+          "get_queue_status",
+          "export_data",
+          "export_emails_markdown",
+          "factory_reset",
+          "get_live_stats",
+          "get_autoscaler_stats"
+        ],
+        "msgSendToContent": [
+          "start_scraping",
+          "stop_scraping"
+        ],
+        "dependencies": {
+          "internal": [
+            "ui/messaging.js",
+            "ui/storage-modal.js",
+            "ui/failed-modal.js",
+            "ui/area-search-modal.js",
+            "ui/animations.js"
+          ],
+          "external": [
+            "chrome.tabs",
+            "chrome.runtime",
+            "chrome.storage.local"
+          ]
+        }
+      },
+      {
+        "path": "ui/messaging.js",
+        "loc": 50,
+        "purpose": "Shared timeout-safe sendMessage wrapper; prevents SW eviction hangs",
+        "loadOrder": "PRIMO (before sidepanel.js, storage-modal.js, failed-modal.js)",
+        "publicApi": [
+          "window.sendMessageWithTimeout(message, timeoutMs=15000)"
+        ],
+        "domManaged": [],
+        "msgSendToSW": [],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "chrome.runtime.sendMessage",
+            "Promise.race",
+            "setTimeout"
+          ]
+        }
+      },
+      {
+        "path": "ui/storage-modal.js",
+        "loc": 460,
+        "purpose": "Chrome storage breakdown modal; IndexedDB stats, cleanup tools, data location",
+        "loadOrder": "Classic script (before sidepanel.js)",
+        "publicApi": [
+          "window.openStorageModal()",
+          "window.closeStorageModal()",
+          "window.refreshStorageDetails()",
+          "window.clearOldEmailedBusinesses()",
+          "window.clearOldBusinesses()",
+          "window.confirmClearAll()"
+        ],
+        "domManaged": [
+          "storageModal",
+          "detailTotalUsed",
+          "detailQuota",
+          "indexedDBSize",
+          "clearOldEmailedBtn",
+          "clearOldBusinessesBtn",
+          "confirmClearAllBtn"
+        ],
+        "msgSendToSW": [
+          "get_stats",
+          "get_old_emailed_business_ids",
+          "delete_business_batch",
+          "get_old_business_ids",
+          "clear_data"
+        ],
+        "dependencies": {
+          "internal": [
+            "ui/messaging.js (via window.sendMessageWithTimeout)"
+          ],
+          "external": [
+            "chrome.runtime.sendMessage",
+            "navigator.storage.estimate",
+            "confirm()"
+          ]
+        }
+      },
+      {
+        "path": "ui/failed-modal.js",
+        "loc": 779,
+        "purpose": "Failed businesses breakdown modal; 4 categories (no-email, cloudflare, error, no-website)",
+        "loadOrder": "Classic script (before sidepanel.js)",
+        "publicApi": [
+          "window.openFailedModal()",
+          "window.closeFailedModal()",
+          "window.loadFailedBusinesses()",
+          "window.exportFailedBusinesses()"
+        ],
+        "domManaged": [
+          "failedModal",
+          "failedBusinessesList",
+          "noEmailCount",
+          "cloudflareCount",
+          "errorCount",
+          "noWebsiteCount"
+        ],
+        "msgSendToSW": [
+          "get_all_businesses",
+          "retry_failed_businesses"
+        ],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "chrome.runtime.sendMessage",
+            "sendMessageWithRetry (local)"
+          ]
+        }
+      },
+      {
+        "path": "ui/area-search-modal.js",
+        "loc": 750,
+        "purpose": "Regional grid-search modal; turbo mode (parallel tabs), progress tracking, CAPTCHA warning (B12 FIX)",
+        "loadOrder": "Classic script (before sidepanel.js)",
+        "publicApi": [
+          "window.openAreaSearchModal()",
+          "window.showAreaSearchWarning(payload, kind)"
+        ],
+        "domManaged": [
+          "areaSearchModal",
+          "areaSearchConfig",
+          "areaSearchProgress",
+          "progressBar",
+          "areaSearchWarningBanner",
+          "startAreaSearchBtn",
+          "pauseAreaSearchBtn"
+        ],
+        "msgSendToSW": [
+          "get_area_search_status",
+          "start_area_search",
+          "pause_area_search",
+          "resume_area_search",
+          "stop_area_search"
+        ],
+        "msgReceiveFromSW": [
+          "area_search_progress",
+          "area_search_complete",
+          "area_search_warning",
+          "area_search_captcha_detected"
+        ],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "chrome.runtime.sendMessage",
+            "chrome.runtime.onMessage"
+          ]
+        }
+      },
+      {
+        "path": "ui/welcome.js",
+        "loc": 27,
+        "purpose": "Onboarding page; opens Google Maps in new tab",
+        "loadOrder": "Classic script in welcome.html",
+        "publicApi": [
+          "getStarted()"
+        ],
+        "domManaged": [
+          "getStartedBtn"
+        ],
+        "msgSendToSW": [],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "chrome.tabs.create"
+          ]
+        }
+      },
+      {
+        "path": "ui/animations.js",
+        "loc": 466,
+        "purpose": "UI micro-interactions; confetti, sparkles, counters, ripple effects (debounced + concurrent limit)",
+        "loadOrder": "Classic script (early, before sidepanel.js)",
+        "publicApi": [
+          "window.GhostMapAnimations.confetti(options)",
+          "window.GhostMapAnimations.createSparkles(container, count)",
+          "window.GhostMapAnimations.AnimatedCounter",
+          "window.GhostMapAnimations.pulseElement()",
+          "window.GhostMapAnimations.slideIn()",
+          "window.GhostMapAnimations.slideOut()"
+        ],
+        "domManaged": [],
+        "msgSendToSW": [],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "requestAnimationFrame",
+            "setTimeout",
+            "document.createElement"
+          ]
+        }
+      },
+      {
+        "path": "ui/dev-bootstrap.js",
+        "loc": 114,
+        "purpose": "Dev logger bridge; monkey-patches console.* for unpacked extensions (no-op in production)",
+        "loadOrder": "PRIMO (first script in sidepanel.html)",
+        "publicApi": [],
+        "domManaged": [],
+        "msgSendToSW": [
+          "(HTTP POST to http://127.0.0.1:9876/log — not chrome.runtime.sendMessage)"
+        ],
+        "dependencies": {
+          "internal": [],
+          "external": [
+            "chrome.runtime.getManifest",
+            "fetch",
+            "AbortController"
+          ]
+        }
+      },
+      {
+        "path": "ui/sidepanel-reset.js",
+        "loc": 46,
+        "purpose": "Helper module (export) for website extraction state reset in factory reset flow",
+        "loadOrder": "Not currently loaded (module export, intended for future modularization)",
+        "publicApi": [
+          "export function resetWebsiteExtractionState(state, elements)"
+        ],
+        "domManaged": [
+          "websiteProgressSection",
+          "websiteProgressBar",
+          "missingWebsiteBadge"
+        ],
+        "msgSendToSW": [],
+        "dependencies": {
+          "internal": [],
+          "external": []
+        }
+      },
+      {
+        "path": "offscreen/parser.js",
+        "loc": 577,
+        "purpose": "Offscreen document parser; HTML extraction (emails, socials, tax codes), Cloudflare decoding (R7 TIER A)",
+        "loadOrder": "ES module in offscreen/index.html",
+        "publicApi": [
+          "parseHTML(html, url)",
+          "extractEmails(doc)",
+          "extractSocialLinks(doc)",
+          "extractItalianTaxCodes(doc)",
+          "decodeCloudflareHex(hex)",
+          "cleanTLD(email)"
+        ],
+        "domManaged": [],
+        "msgReceiveFromSW": [
+          "parse_html (with target='offscreen')",
+          "ping"
+        ],
+        "dependencies": {
+          "internal": [
+            "lib/config.js (import)"
+          ],
+          "external": [
+            "chrome.runtime.onMessage",
+            "DOMParser",
+            "RegExp"
+          ]
+        }
+      }
+    ],
+    "html": [
+      {
+        "path": "ui/sidepanel.html",
+        "loc": 723,
+        "purpose": "Main extension sidepanel UI root",
+        "scriptsLoaded": [
+          "sidepanel.css (link)",
+          "design-system.css (link)",
+          "dev-bootstrap.js",
+          "messaging.js",
+          "animations.js",
+          "storage-modal.js",
+          "failed-modal.js",
+          "area-search-modal.js",
+          "sidepanel.js (MAIN)"
+        ],
+        "topLevelContainers": [
+          "app-container",
+          "header",
+          "phase-nav",
+          "hero-card",
+          "main (with phase1Content, phase2Content, phase3Content)",
+          "toastContainer (injected)",
+          "settingsModal (injected by sidepanel.js)",
+          "storageModal (injected by storage-modal.js)",
+          "failedModal (injected by failed-modal.js)",
+          "areaSearchModal (injected by area-search-modal.js)"
+        ]
+      },
+      {
+        "path": "ui/welcome.html",
+        "loc": 133,
+        "purpose": "First-run onboarding page",
+        "scriptsLoaded": [
+          "welcome.css (link)",
+          "welcome.js"
+        ],
+        "topLevelContainers": [
+          "app-container",
+          "welcome-content",
+          "features-card",
+          "steps-card"
+        ]
+      },
+      {
+        "path": "offscreen/index.html",
+        "loc": 10,
+        "purpose": "Minimal offscreen document; loads parser.js as ES module",
+        "scriptsLoaded": [
+          "parser.js (module)"
+        ],
+        "topLevelContainers": []
+      }
+    ],
+    "css": [
+      {
+        "path": "ui/sidepanel.css",
+        "loc": 2582,
+        "purpose": "Main sidepanel theme; glassmorphism, dark mode, animations, component styles",
+        "scope": ".app-container, header, .phase-nav, .hero-card, .action-card, .progress-*, .modal-*, .btn variants, color vars (--slate-*, --primary-*), keyframe animations"
+      },
+      {
+        "path": "ui/design-system.css",
+        "loc": 647,
+        "purpose": "Global design tokens, component library, utility classes, typography scale",
+        "scope": "CSS custom properties (--color-*, --bg-*, --border-*), font-family, form styles, utility classes (.badge, .alert-box, .loading-spinner)"
+      },
+      {
+        "path": "ui/welcome.css",
+        "loc": 299,
+        "purpose": "Welcome page theme; centered card layout, feature grid, step list",
+        "scope": ".welcome-content, .logo-section, .features-card, .steps-card, .warning-box, .btn-cta"
+      }
+    ]
+  },
+  "messageCatalog": {
+    "uiToSW": [
+      "extract_missing_websites",
+      "pause_website_extraction",
+      "resume_website_extraction",
+      "start_email_scraping",
+      "stop_email_scraping",
+      "retry_failed_businesses",
+      "get_stats",
+      "get_queue_status",
+      "export_data",
+      "export_emails_markdown",
+      "factory_reset",
+      "get_live_stats",
+      "get_autoscaler_stats",
+      "get_old_emailed_business_ids",
+      "delete_business_batch",
+      "get_old_business_ids",
+      "clear_data",
+      "get_all_businesses",
+      "get_area_search_status",
+      "start_area_search",
+      "pause_area_search",
+      "resume_area_search",
+      "stop_area_search"
+    ],
+    "uiToContentScript": [
+      "start_scraping",
+      "stop_scraping"
+    ],
+    "swToUI": [
+      "stats_update",
+      "area_search_progress",
+      "area_search_complete",
+      "area_search_warning",
+      "area_search_captcha_detected"
+    ],
+    "swToOffscreen": [
+      "parse_html",
+      "ping"
+    ]
+  },
+  "keyPatterns": {
+    "messageTimeout": "All UI→SW messages use window.sendMessageWithTimeout(msg, timeoutMs) for SW-eviction safety (default 15s, tunable for long ops)",
+    "modalInjection": "storage-modal.js, failed-modal.js, area-search-modal.js inject HTML + bind listeners via DOMContentLoaded addEventListener (not inline onclick, MV3 CSP compliant)",
+    "stateSynchronization": "sidepanel.js periodically polls SW for stats (3s refresh), renders to DOM; area-search, failed-modal fetch business lists on demand",
+    "contentScriptMessaging": "sidepanel.js sends to content script (not SW) for start/stop monitoring; target tab tracked in state.currentTabId",
+    "offscreenParsing": "offscreen/parser.js parses HTML in isolated context; caller (SW) races with 15s timeout in case DOMParser blocks"
+  }
+}

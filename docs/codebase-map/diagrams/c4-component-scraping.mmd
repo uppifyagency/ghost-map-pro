@@ -1,0 +1,72 @@
+%% C4 Level 3 — Component: scraping pipeline
+%% Generated 2026-05-26
+
+graph LR
+    subgraph SW["Service Worker"]
+        Disp[Dispatcher<br/>index.js]
+        JQ[JobQueue]
+        ES[EmailScraper v2]
+        WE[WebsiteExtractor]
+        AS[AreaSearch]
+        TF[TabScraperFallback]
+        OM[OffscreenManager]
+    end
+
+    subgraph Anti["Anti-detection layer"]
+        SP[SessionPool<br/>1029 LOC]
+        FP[FingerprintGenerator<br/>894 LOC]
+        BV[browser-versions.js]
+    end
+
+    subgraph Concur["Concurrency primitives"]
+        Mx[Mutex]
+        ASC[AutoScaler]
+        CB[CircuitBreaker<br/>adaptive cooldown]
+        TR[TimerRegistry<br/>auto-clear 5 err]
+    end
+
+    subgraph Domain["Domain extraction"]
+        SE[SelectorEngine<br/>1035 LOC, R10 telemetry]
+        EE[EmailExtractor<br/>R7 CF decode<br/>OBS-3 IT stripping]
+        EV[EmailValidator]
+        PN[phone-normalizer<br/>M6-FLAW2 06/07 IT/FR]
+        UN[urlNormalizer<br/>SSoT IDB keys]
+        SAN[sanitize<br/>P.IVA Luhn DM 23/12/1976]
+        ST[Statistics<br/>p50..p99]
+    end
+
+    subgraph Offs["Offscreen document"]
+        PARSE[parser.js<br/>DOMParser + CF decode]
+    end
+
+    subgraph CSC["Content scripts"]
+        OBS[observer ISOLATED]
+        MSW[maps-state-watcher MAIN]
+        DF[detail-fetcher MAIN]
+    end
+
+    Disp --> JQ --> ES
+    ES --> OM --> PARSE
+    ES -.fallback.-> TF
+    ES --> SP --> FP --> BV
+    ES --> CB
+    JQ --> Mx
+    JQ --> ASC
+
+    Disp --> AS --> SP
+    AS --> CB
+    AS --> CSC
+
+    PARSE --> EE --> EV
+    PARSE --> SE
+    EE --> SAN
+    Disp --> PN
+    Disp --> UN
+    OBS -.gmp:state-map.-> MSW
+    OBS --> DF
+    OBS -->|business_batch / business_enrichment| Disp
+
+    CB --> TR
+    SE --> ST
+    SP -.persist 30s.-> Stor[(chrome.storage.local)]
+    CB -.debounced 100ms.-> Stor2[(chrome.storage.session)]

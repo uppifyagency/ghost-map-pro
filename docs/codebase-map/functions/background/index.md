@@ -1,0 +1,687 @@
+# background/index.js (2745 LOC)
+
+> **Role:** Service Worker entry point for GhostMap Pro. Hosts the central `chrome.runtime.onMessage` dispatcher (~30 actions), boots all singletons (DB, SessionPool, AutoScaler, SystemMonitor, JobQueue, Statistics), owns the email-scraping progress counters, brokers business-found / business-enrichment writes, and manages SW-lifetime concerns (keepalive alarm, suspend persistence, init gate, broadcast rate-limiter, phase-2 heartbeat).
+> **Hotspot:** 37 commits / 2745 LOC. Most-modified file in repo.
+
+## Module-level
+
+### Imports
+- `CONFIG` from `../lib/config.js` — central config (selectors, blacklist, rateLimits, db, isDevelopment).
+- `initDB, saveBusiness, getBusiness, getBusinesses, getBusinessesForEmailScraping, getBusinessesWithoutWebsite, getFailedBusinesses, updateBusiness, getStats, clearAllBusinesses, deleteBusiness, getOldEmailedBusinessIds, getOldBusinessIds` from `../lib/db.js` — IndexedDB CRUD.
+- `sitemapDiscovery` from `../lib/SitemapDiscovery.js` — imported but not directly used in this file (kept for side-effect / future reference).
+- `normalizeGoogleMapsUrl, getCanonicalDbKey` from `../lib/urlNormalizer.js` — URL canonicalisation for DB keys.
+- `enrichmentRetryQueue` from `../lib/enrichmentRetryQueue.js` — race-window buffer for enrichment-before-found.
+- `syncToOpportuni` from `../lib/opportuni-auth.js` — optional cloud sync.
+- `logger, retry, sleep, escapeCsv, getDomain` from `../lib/utils.js` — utilities.
+- `JobQueue` from `./jobQueue.js` — class, instantiated as singleton `jobQueue`.
+- `PerformanceMonitor` from `./PerformanceMonitor.js` — class, instantiated as `performanceMonitor`.
+- `isValidScrapableUrl, scrapeEmailForBusiness as scrapeEmailForBusinessModule, fetchWebsiteHTML, parseHTMLInOffscreen as parseHTMLInOffscreenModule` from `./email-scraper-v2.js` — phase-2 worker fns.
+- `exportData as exportDataModule, exportEmailsMarkdown as exportEmailsMarkdownModule, exportUrls as exportUrlsModule` from `./data-exporter.js` — export pipelines (wrapped at module bottom).
+- `setupOffscreenDocument as setupOffscreenDocumentModule, ensureOffscreenReady as ensureOffscreenReadyModule` from `./offscreen-manager.js` — offscreen-doc lifecycle.
+- `AreaSearch` default from `./area-search.js` — Tile-search controller (singleton class).
+- `extractMissingWebsites, pauseWebsiteExtraction, resumeWebsiteExtraction, stopWebsiteExtraction, getWebsiteExtractionStatus` from `./website-extractor.js`.
+- `ExportAPI, API_MESSAGE_TYPES` from `../lib/ExportAPI.js` — REST-style external API surface.
+- `resetStatistics, getStatistics, setSessionPoolForStats` from `../lib/Statistics.js` — telemetry singleton.
+- `resetSessionPool, initializeSessionPool, shutdownSessionPool` from `../lib/SessionPool.js`.
+- `initializeSystemMonitor, stopSystemMonitor, getSystemMonitor` from `../lib/SystemMonitor.js`.
+- `getAutoScaler` from `../lib/AutoScaler.js`.
+- `container` from `../lib/ServiceContainer.js` — DI registry.
+- `robotsCompliance` from `../lib/RobotsCompliance.js`.
+- `validateMessageSender` from `./message-validator.js` — defense-in-depth M2-SEC1 origin check.
+- `safeMerge` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03).
+- `shutdownInfrastructure` from `../lib/infrastructure.js` — Step 03-04 coordinated shutdown.
+- `stopCleanupTimer as stopCircuitBreakerTimer` from `../lib/CircuitBreaker.js`.
+- `createSessionState` from `../lib/swState.js` — chrome.storage.session-backed state cells.
+- `installDevLogger` from `../lib/devLogger.js` — forwards SW console output to local dev server (dev-only).
+
+### Constants & configuration
+- `enrichmentTelemetry` (line 80) — `{hoursFound, hoursMissing, hoursDaysFoundSum}`. Mutable singleton, surfaced via `getEnrichmentTelemetry()`.
+- `SUSPEND_BUDGET_MS = 4000` (line 2696) — Self-imposed budget for `onSuspend` shutdown race; 1s under Chrome's ~5s ceiling.
+- `OFFSCREEN_TIMEOUT = 15000` (line 1866, function-scoped in `parseHTMLInOffscreen`) — Promise.race timeout.
+- `BROADCAST_LIMITER` (line 2449) — Object with rate-limit + circuit-breaker state (`minIntervalMs:100`, `maxFailures:5`, `circuitCooldownMs:30000`).
+- `PHASE2_HEARTBEAT_INTERVAL_MS = 2000` (line 2505).
+- `BATCH_SIZE = 10` (line 1679, function-scoped in `addJobsInBatches`).
+- `MAX_MESSAGE_SIZE = 64 * 1024` (line 2559, function-scoped in `broadcastMessage`).
+- `SETTINGS_LIMITS` (line 944, handler-scoped) — clamp ranges for `update_settings`.
+
+### Module-level state
+- `jobQueue` (const, line 174) — `JobQueue` instance. Reset by `factoryReset` (`stop`+`clear`+`isPaused=false`).
+- `performanceMonitor` (const, line 175) — `PerformanceMonitor` instance.
+- `offscreenCreating` (let, line 209) — Tracking handle for offscreen-doc creation (declared but not assigned in this file post-refactor; offscreen-manager module owns it).
+- `_emailProgressState` (const, line 219) — `createSessionState('email_progress.v1', {total,completed})` backing for SW-eviction-safe counters (BG-4).
+- `_emailProgressPersistTimer` (let, line 220) — Debounce timer handle for persist.
+- `_emailProgressRestored` (let, line 221) — One-shot restore guard.
+- `totalEmailJobs` (let, line 259) — In-memory total of phase-2 jobs in current batch.
+- `completedEmailJobs` (let, line 260) — In-memory completed count.
+- `_activeBusinessNames` (const Map, line 278) — `url → name` of in-flight scrape workers (BG-5; replaced shared scalar overwritten by concurrent workers).
+- `currentBusinessName` (let, line 298) — Legacy alias kept for downstream readers of the string.
+- `_initialized` (let, line 483) — Init-complete flag (B1-2).
+- `_initializePromise` (let, line 484) — Promise tracked so `_waitForInit` can await.
+- `_phase2HeartbeatId` (let, line 2504) — `setInterval` handle for UX-1 heartbeat.
+
+### Listeners registered at load
+- `self.addEventListener('error', ...)` (line 141) — Global SW error handler, special-cases `onUpdated` errors with diagnostics.
+- `self.addEventListener('unhandledrejection', ...)` (line 162) — Global promise-rejection logger.
+- `chrome.alarms?.onAlarm?.addListener(...)` (line 438) — B1-3: handles `'gmp-init-retry'` alarm to re-attempt `initialize()` after eviction-safe delay.
+- `chrome.runtime?.onStartup?.addListener(...)` (line 452) — B1-4: pre-warm hook on browser launch (currently log-only).
+- `chrome.runtime.onInstalled.addListener(...)` (line 615) — Disables navigation preload (perf warning suppression) and opens `ui/welcome.html` on install / logs version on update.
+- `chrome.runtime.onMessage.addListener(...)` (line 657) — **Main dispatcher.** Wraps `handleMessage` with 25s timeout guard and double-send prevention (P0-002). Returns `true` to keep channel open.
+- `chrome.alarms.onAlarm.addListener(...)` (line 2666) — Keepalive: on each `'keepalive'` tick calls `chrome.runtime.getPlatformInfo()` to reset SW idle timer (B1-1; documented pattern vs former undocumented self-ping).
+- `chrome.runtime.onSuspend?.addListener?.(...)` (line 2697) — Graceful shutdown; races `shutdownInfrastructure` against `SUSPEND_BUDGET_MS`.
+
+### Module-level side effects at load
+- `installDevLogger('SW')` (line 110) — only if `CONFIG.isDevelopment`.
+- `jobQueue.registerJobType('email_scrape', factory)` (line 194) — Registers typed persistable job factory that re-fetches business from DB by canonical key on restore (2026-05-15 fix replacing closure jobs).
+- `_restoreEmailProgressOnce()` (line 265) — Fired at load to rehydrate progress counters from `chrome.storage.session`.
+- `_initializePromise = initialize().then(...)` (line 520) — Boots all singletons; no top-level await (Chrome rejects MV3 SW with top-level await).
+- `AreaSearch.setSaveHandler(handleBusinessBatch)` (line 530) — DI injection so AreaSearch can persist tiles via this module's batch path.
+
+## Message dispatcher
+
+`chrome.runtime.onMessage.addListener` → `handleMessage(message, sender)` (line 724).
+
+Dispatch contract:
+1. Destructures `{action}`, defaults `payload = message.payload || {}` (D.1 audit fix).
+2. Runs `validateMessageSender(sender, action, chrome.runtime.id)` (M2-SEC1). Rejects on disallowed.
+3. Init gate (B1-2): if `!_initialized` and action not `ping`/`heartbeat`, awaits `_waitForInit(10000)`. Returns `init_pending` on timeout.
+4. `switch(action)` over ~30 cases. Default → `{error: 'Unknown action', status: 'error'}`.
+5. Outer try/catch serialises errors → `{error, status:'error', action}`.
+
+### Message action handlers
+
+#### `ping`
+- **Handler:** inline (line 760).
+- **Sender expectations:** any context (health probe).
+- **Payload:** none.
+- **Validation:** sender validated; bypasses init gate.
+- **Side effects:** none.
+- **Response:** `{status:'alive', timestamp}`.
+
+#### `heartbeat`
+- **Handler:** inline (line 763).
+- **Side effects:** none. Bypasses init gate.
+- **Response:** `{status:'alive', type:'heartbeat', timestamp}`.
+
+#### `business_found`
+- **Handler:** `handleBusinessFound(payload)` (line 767 → 1358).
+- **Sender:** content script (`content/gmb/observer.js`).
+- **Payload:** business object with `googleMapsUrl`, `title`, `website`, …
+- **Side effects:** IndexedDB `saveBusiness`; drains `enrichmentRetryQueue` for this key.
+- **Response:** `{status:'saved'|'duplicate', id}`. Throws on save error.
+
+#### `business_enrichment`
+- **Handler:** `handleBusinessEnrichment(payload)` (line 770 → 1439).
+- **Sender:** content script detail-fetcher.
+- **Payload:** `{googleMapsUrl, fields: {placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone, address, website, rating, reviewCount, hoursRaw, hoursDaysFound, …}}`.
+- **Side effects:** Merges fields into existing business via `_doEnrichmentMerge` → `saveBusiness`; or enqueues into `enrichmentRetryQueue` if business not yet saved (race window).
+- **Response:** `{status: 'enriched'|'queued'|'rejected'|'error', id?, error?}`.
+
+#### `selector_telemetry`
+- **Handler:** inline (line 779).
+- **Sender:** content script.
+- **Payload:** `{snapshot: Array<{strategy, hits, misses, ...}>}`.
+- **Validation:** `Array.isArray(snapshot) && snapshot.length > 0`.
+- **Side effects:** `getStatistics().recordSelectorTelemetry(snapshot, {deltaMode:false})`.
+- **Response:** `{ok:true}` or `{ok:false, error}`.
+
+#### `save_business_batch`
+- **Handler:** `handleBusinessBatch(payload.businesses)` (line 801 → 1553).
+- **Sender:** area-search / content scripts.
+- **Payload:** `{businesses: Array<businessObj>}`.
+- **Side effects:** Iterates and calls `handleBusinessFound` per item.
+- **Response:** `{saved, duplicates, errors}`.
+
+#### `import_url_batch`
+- **Handler:** `handleUrlImport(payload.urls)` (line 805 → 1287).
+- **Sender:** UI (IO7).
+- **Payload:** `{urls: string[]}`.
+- **Side effects:** Maps URLs → synthetic business objects with deterministic FNV-1a hash key (BG-15); calls `handleBusinessBatch`.
+- **Response:** `{success, saved, duplicates, errors}`.
+
+#### `update_config` *(@deprecated 2026-05-07)*
+- **Handler:** inline (line 812).
+- **Payload:** `{settings?, config?: {selectors}}`.
+- **Side effects:** Mutates `jobQueue.maxConcurrent`, `jobQueue.meanDelayMs`, `jobQueue.jitterStdDev`; `safeMerge(CONFIG.selectors, ...)` (M2-SEC2 prototype-pollution guard).
+- **Response:** falls through to `break` → undefined → outer try returns nothing explicit (effectively undefined).
+
+#### `start_email_scraping`
+- **Handler:** `startEmailScraping()` (line 831 → 1585).
+- **Side effects:** Queries DB; sets up offscreen; starts keepalive + phase-2 heartbeat; queues jobs via `addJobsInBatches`.
+- **Response:** `{status:'started'|'already_running'|'no_targets', count, …}`.
+
+#### `stop_email_scraping`
+- **Handler:** `stopEmailScraping()` (line 834 → 1766).
+- **Side effects:** `jobQueue.requestCancellation()` + `pause()`; stop keepalive + heartbeat.
+- **Response:** `{status:'paused'}`.
+
+#### `resume_email_scraping`
+- **Handler:** inline (line 837).
+- **Side effects:** `jobQueue.resume()`.
+- **Response:** `{status:'resumed', pending, active}`.
+
+#### `retry_failed_businesses`
+- **Handler:** inline (line 849, P3-002 FIX).
+- **Side effects:** Fetches `getFailedBusinesses`; resets `emailScraped=false, scrapeError=null` via `updateBusiness`; re-queues via `jobQueue.addTypedJob('email_scrape', ...)`; starts queue if idle.
+- **Response:** `{success:true, count}` or `{noFailed:true, message}` or `{success:false, error}`.
+
+#### `export_data`
+- **Handler:** `exportData()` (wrapper of `exportDataModule`, line 906/2113).
+- **Response:** from data-exporter module (CSV blob/url).
+
+#### `export_emails_markdown`
+- **Handler:** `exportEmailsMarkdown()` (line 909/2120).
+
+#### `export_urls` *(@deprecated 2026-05-07)*
+- **Handler:** `exportUrls()` (line 914/2127).
+
+#### `get_stats`
+- **Handler:** `getStatsWithQueue()` (line 917 → 2134).
+- **Response:** `{...dbStats, queue, active, queueStats}`.
+
+#### `get_live_stats`
+- **Handler:** inline (line 921).
+- **Side effects:** `getStatistics().getStats()`.
+- **Response:** Statistics snapshot or `{error}`.
+
+#### `get_autoscaler_stats`
+- **Handler:** inline (line 930).
+- **Response:** `{autoscaler: getAutoScaler().getStats(), system: getSystemMonitor().getStatus()}`.
+
+#### `update_settings`
+- **Handler:** inline (line 942, P1-002).
+- **Payload:** `message.settings = {maxConcurrent?, rateLimit?, timeout?}`.
+- **Side effects:** Clamps each to `SETTINGS_LIMITS`; mutates `jobQueue.maxConcurrent`, `meanDelayMs`, `jitterStdDev`; `CONFIG.rateLimits.emailScraping.timeout`; calls `loadSettings()`.
+- **Response:** `{status:'updated', applied:true}`.
+
+#### `clear_data`
+- **Handler:** `clearAllData()` (line 997 → 2154).
+- **Response:** `{status:'cleared'}`.
+
+#### `delete_business`
+- **Handler:** inline (line 1000).
+- **Payload:** `message.url: string`.
+- **Side effects:** `deleteBusiness(url)`.
+- **Response:** `{success, error?}`.
+
+#### `delete_business_batch`
+- **Handler:** inline (line 1015, UI-003).
+- **Payload:** `message.urls: string[]`.
+- **Side effects:** Loop `deleteBusiness` per URL.
+- **Response:** `{success, deleted, errors, total}`.
+
+#### `factory_reset`
+- **Handler:** `factoryReset()` (line 1039 → 2240).
+- **Side effects:** Stops queue; clears DB, chrome.storage.local/sync/session; deletes IndexedDB; resets Statistics/SessionPool/AutoScaler; clears SystemMonitor; re-initialises DB; broadcasts `reset_complete`.
+- **Response:** `{status:'success'|'error', message?|error?}`.
+
+#### `get_queue_status`
+- **Handler:** inline (line 1044). Returns `jobQueue.getStatus()`.
+
+#### `get_failed_jobs` *(@deprecated)*
+- **Handler:** inline (line 1049). Returns `{failed, count}` from `jobQueue.getFailedJobs()`.
+
+#### `retry_failed_jobs` *(@deprecated)*
+- **Handler:** inline (line 1059). `jobQueue.retryFailedJobs()`.
+
+#### `get_failed_businesses_count` *(@deprecated)*
+- **Handler:** `getFailedBusinessesCount()` (line 1066 → 2201).
+- **Response:** `{count, categories: {noEmail, cloudflare, timeout, error}}`.
+
+#### `start_area_search`
+- **Handler:** `AreaSearch.start(payload)` (line 1074).
+- **Side effects:** `startKeepAlive()` first.
+
+#### `pause_area_search`
+- **Handler:** `AreaSearch.pause()` (line 1079).
+
+#### `resume_area_search`
+- **Handler:** `AreaSearch.resume()` (line 1082).
+
+#### `stop_area_search`
+- **Handler:** `AreaSearch.stop()` (line 1085).
+- **Side effects:** `stopKeepAlive()` first.
+
+#### `get_area_search_status`
+- **Handler:** `AreaSearch.status()` (line 1090).
+
+#### `extract_missing_websites`
+- **Handler:** `extractMissingWebsites()` from website-extractor module (line 1095).
+
+#### `pause_website_extraction`
+- **Handler:** `pauseWebsiteExtraction()` (line 1098). Async (B5-1: state in chrome.storage.session).
+
+#### `resume_website_extraction`
+- **Handler:** `resumeWebsiteExtraction()` (line 1102).
+
+#### `stop_website_extraction` *(@deprecated)*
+- **Handler:** `stopWebsiteExtraction()` (line 1107).
+
+#### `get_website_extraction_status` *(@deprecated)*
+- **Handler:** `getWebsiteExtractionStatus()` (line 1111).
+
+#### `get_businesses_without_website` *(@deprecated)*
+- **Handler:** inline (line 1116). Returns `{status, count, businesses}`.
+
+#### `get_performance_stats` *(@deprecated)*
+- **Handler:** inline (line 1126). Returns `{status, stats: performanceMonitor.getStats(), queue: jobQueue.getStatus()}`.
+
+#### `get_all_businesses`
+- **Handler:** inline (line 1133). Returns `{status, businesses, count}` from `getBusinesses()`.
+
+#### `get_old_emailed_business_ids`
+- **Handler:** inline (line 1157, B10-3).
+- **Payload:** `{daysAgo?: number}` (default 7).
+- **Side effects:** `getOldEmailedBusinessIds(cutoffMs)` (cursor-based DB filter).
+- **Response:** `{status, urls, count}`.
+
+#### `get_old_business_ids`
+- **Handler:** inline (line 1171). Same pattern, default 30 days.
+
+#### `log_message`
+- **Handler:** inline (line 1185). Ignored (returns `null`). UI-bound, not for SW.
+
+#### Export-API actions (IO6)
+Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMessage(message, sender)`:
+- `API_GET_BUSINESSES`
+- `API_GET_BUSINESS`
+- `API_GET_STATS`
+- `API_EXPORT_JSON`
+- `API_EXPORT_CSV`
+- `API_EXPORT_MARKDOWN`
+- `API_REGISTER_WEBHOOK`
+- `API_UNREGISTER_WEBHOOK`
+- `API_LIST_WEBHOOKS`
+- `API_GET_VERSION`
+- `API_HEALTH_CHECK`
+
+#### `api_get_key`
+- **Handler:** inline (line 1205). Returns `{success, apiKey}` from `ExportAPI.getOrCreateApiKey()`.
+
+#### `api_regenerate_key`
+- **Handler:** inline (line 1210). Returns `{success, apiKey}`.
+
+#### `sync_to_opportuni`
+- **Handler:** inline (line 1215).
+- **Payload:** `{businesses?, snapshotId?, coverageComplete?}`.
+- **Side effects:** Falls back to `getBusinesses()` slice(0,1000) sorted by timestamp desc if no batch; calls `syncToOpportuni(...)`.
+- **Response:** `{success, batch_size, ...result}`.
+
+#### `detail_fetcher_kill_switch`
+- **Handler:** inline (line 1248, B2-4).
+- **Payload:** `{tripped: boolean, consecutiveFails: number}`.
+- **Side effects:** Log only; the runtime message itself auto-broadcasts to all listeners.
+- **Response:** `{ok:true, status:'forwarded'}`.
+
+## Functions
+
+### `getEnrichmentTelemetry()` — line 85
+- **Visibility:** exported.
+- **Async:** no.
+- **Returns:** shallow clone of `enrichmentTelemetry` object.
+- **Side effects:** none.
+- **Called by:** smoke-run/inspection tooling outside this file.
+
+### `_schedulePersistEmailProgress()` — line 223
+- **Visibility:** module-private.
+- **Async:** no (schedules async setTimeout).
+- **Side effects:** Debounced (200ms) write of `{total, completed}` to chrome.storage.session via `_emailProgressState.set(...)`.
+- **Calls:** `_emailProgressState.set`.
+- **Called by:** `setupQueueCallbacks` (onJobComplete), `startEmailScraping`, `factoryReset`.
+- **Notes:** BG-4. Eviction-during-debounce loses one update — acceptable for display field.
+
+### `_restoreEmailProgressOnce()` — line 242
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** void.
+- **Side effects:** Reads `_emailProgressState`; mutates `totalEmailJobs`, `completedEmailJobs` if valid snapshot.
+- **Called by:** module load (line 265).
+- **Notes:** Idempotent via `_emailProgressRestored` guard.
+
+### `_setCurrentBusinessName(url, name)` — line 279
+- **Visibility:** module-private.
+- **Side effects:** `_activeBusinessNames.set(url, name)`.
+- **Called by:** `scrapeEmailForBusiness`.
+- **Notes:** BG-5; no-op on falsy url.
+
+### `_clearCurrentBusinessName(url)` — line 283
+- **Visibility:** module-private.
+- **Side effects:** `_activeBusinessNames.delete(url)`.
+- **Called by:** `scrapeEmailForBusiness` (finally).
+
+### `_currentBusinessNamesDisplay()` — line 287
+- **Visibility:** module-private.
+- **Returns:** string — formatted display ("", `"name"`, `"a + 1 more"`, `"a + N-1 more"`).
+- **Called by:** `setupQueueCallbacks` (onJobComplete), `_emitPhase2Heartbeat`.
+
+### `initialize()` — line 303
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** `initDB`, `loadSettings`, `initializeSessionPool` (DI register), `getStatistics` + `setSessionPoolForStats` (DI register), `initializeSystemMonitor`, `getAutoScaler`, `jobQueue.initialize`, auto-resume restored jobs, `setupQueueCallbacks`, container registers (jobQueue, performanceMonitor, autoScaler, systemMonitor, robotsCompliance).
+- **Calls:** `loadSettings`, `setupQueueCallbacks`.
+- **Called by:** module-load `_initializePromise = initialize()`; alarm `gmp-init-retry`.
+- **Throws:** caught internally; on failure schedules `chrome.alarms.create('gmp-init-retry')` (B1-3) with `setTimeout` fallback.
+
+### `_waitForInit(timeoutMs = 10000)` — line 494
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** `Promise<boolean>` — true if init completed in time.
+- **Calls:** races `_initializePromise` against timeout.
+- **Called by:** `handleMessage` init-gate.
+- **Notes:** B1-2 defense-in-depth.
+
+### `loadSettings()` — line 535
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** Reads `chrome.storage.local.get(['userSettings'])`; mutates `jobQueue.maxConcurrent / meanDelayMs / jitterStdDev`.
+- **Called by:** `initialize`, `update_settings` handler.
+
+### `setupQueueCallbacks()` — line 563
+- **Visibility:** module-private.
+- **Side effects:** Assigns `jobQueue.onQueueEmpty`, `onJobComplete`, `onJobFailed`.
+  - `onQueueEmpty`: stops keepalive + heartbeat; broadcasts `email_scraping_finished`.
+  - `onJobComplete`: records retry success + perf duration; increments `completedEmailJobs`; persists; broadcasts `scraping_progress`.
+  - `onJobFailed`: records perf failure + error.
+- **Called by:** `initialize`.
+
+### `handleMessage(message, sender)` — line 724
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** action-dependent response object.
+- **Side effects:** see dispatcher table above.
+- **Called by:** `chrome.runtime.onMessage` listener.
+- **Throws:** caught, serialised → `{error, status:'error', action}`.
+
+### `handleUrlImport(urls)` — line 1287
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Params:** `urls: string[]`.
+- **Returns:** `{success, saved, duplicates, errors}` or `{success:false, error, ...}`.
+- **Side effects:** Builds synthetic businesses with deterministic FNV-1a key (`import://<hostname>/<hash>`); delegates to `handleBusinessBatch`.
+- **Notes:** BG-15 (deterministic hash replacing nondeterministic Date.now()+random).
+
+### `handleBusinessFound(business)` — line 1358
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Params:** `business: {googleMapsUrl, title, website, ...}`.
+- **Returns:** `{status:'saved'|'duplicate', id}`.
+- **Side effects:** Canonicalises `googleMapsUrl` via `getCanonicalDbKey`; `getBusiness` (dedup); `saveBusiness`; drains `enrichmentRetryQueue.takeIfReady(dbKey)` → `_doEnrichmentMerge`.
+- **Throws:** Re-throws save errors.
+- **Notes:** Auto-scrape on discovery disabled (Phase 4 commented out, lines 1402-1407).
+
+### `handleBusinessEnrichment(payload)` — line 1439
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Params:** `payload: {googleMapsUrl, fields}`.
+- **Returns:** `{status:'enriched'|'queued'|'rejected'|'error', id?, error?}`.
+- **Side effects:** `getBusiness(dbKey)`; on miss tries `normalizeGoogleMapsUrl` legacy-shape fallback; on still-miss enqueues into `enrichmentRetryQueue`; on hit calls `_doEnrichmentMerge`.
+- **Notes:** v9.10 race-window queue. TODO-2026-05-21 to remove legacy-shape fallback.
+
+### `_doEnrichmentMerge(existing, fields, dbKey)` — line 1496
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** Strict "fill the holes" merge of 12+ fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`); writes via `saveBusiness`; updates `enrichmentTelemetry`.
+- **Called by:** `handleBusinessFound` (drain), `handleBusinessEnrichment`, `enrichmentRetryQueue` callback.
+
+### `handleBusinessBatch(businesses)` — line 1553
+- **Visibility:** module-private (exported via `AreaSearch.setSaveHandler`).
+- **Async:** yes.
+- **Params:** `businesses: Array<businessObj>`.
+- **Returns:** `{saved, duplicates, errors}`.
+- **Calls:** `handleBusinessFound` per item.
+- **Called by:** `save_business_batch` dispatcher case; `AreaSearch` via injected save handler; `handleUrlImport`.
+
+### `startEmailScraping()` — line 1585
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** `{status, count, message?, reason?, hint?}`.
+- **Side effects:** Checks `jobQueue.getStatus()`; queries DB; filters via `isValidScrapableUrl`; resets progress counters; broadcasts `scraping_progress` initial; `startKeepAlive`; `setupOffscreenDocument`; calls `addJobsInBatches` (NOT awaited); `_startPhase2Heartbeat`.
+
+### `addJobsInBatches(validTargets, invalidTargets)` — line 1678
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** `jobQueue.resetCancellation`; iterates in `BATCH_SIZE=10` chunks; calls `addEmailJob` per valid target; `updateBusiness` (`emailScraped:true, scrapedFrom:'skipped_invalid_url'`) for invalids; broadcasts `queue_progress` and finally `queue_ready`; yields via `yieldToMainThread` between batches.
+- **Notes:** M2-RACE1 cancellation-token checks between batches.
+
+### `yieldToMainThread()` — line 1759
+- **Visibility:** module-private.
+- **Returns:** Promise resolved via `setTimeout(0)`.
+
+### `stopEmailScraping()` — line 1766
+- **Visibility:** module-private.
+- **Async:** no.
+- **Returns:** `{status:'paused'}`.
+- **Side effects:** `jobQueue.requestCancellation`, `pause`; `stopKeepAlive`; `_stopPhase2Heartbeat`.
+
+### `addEmailJob(business)` — line 1780
+- **Visibility:** module-private.
+- **Async:** no.
+- **Side effects:** Prepends `https://` if missing; computes `canonicalUrl = getCanonicalDbKey(business.googleMapsUrl)`; `jobQueue.addTypedJob('email_scrape', {canonicalUrl, url}, {priority})`.
+- **Notes:** 2026-05-15 typed-persistable refactor (closure → typed job).
+
+### `scrapeEmailForBusiness(business)` — line 1805
+- **Visibility:** module-private (referenced from `email_scrape` factory line 205).
+- **Async:** yes.
+- **Side effects:** `_setCurrentBusinessName` (try) + `_clearCurrentBusinessName` (finally); calls `scrapeEmailForBusinessModule(business, name, parseWrapper)`.
+- **Calls:** `_scrapeEmailForBusinessHandleResult`.
+
+### `_scrapeEmailForBusinessHandleResult(result, business, url)` — line 1833
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** Broadcasts `email_found` if any emails.
+- **Returns:** `result` unchanged.
+
+### `parseHTMLInOffscreen(html, url)` — line 1856
+- **Visibility:** module-private. Passed as `parseWrapper` into `scrapeEmailForBusinessModule`.
+- **Async:** yes.
+- **Side effects:** Ensures offscreen doc; `chrome.runtime.sendMessage({action:'parse_html', target:'offscreen', requestId, payload})`; races against 15s timeout; falls back to `parseHTMLDirect`.
+- **Notes:** P1-001 (requestId correlation), BG-3 (timeout cleared in finally), PATCH #7 (15s timeout).
+
+### `parseHTMLDirect(html, url)` — line 1936
+- **Visibility:** module-private (fallback).
+- **Async:** no.
+- **Returns:** `{url, emails:string[], socialLinks:{facebook,instagram,twitter,linkedin}, italianTaxCodes:{partitaIva,codiceFiscale}, title:''}`.
+- **Side effects:** none (pure parsing).
+- **Notes:** FIX-003 (blacklist), FIX-004 (TLD cleaning, unicode prefix), FIX-005 (phone/text prefix), FIX-006 (TLD ordered LENGTH DESC), FIX-007 (multi-extension over-capture trim), BG-13 (extended TLD list), BLOCK-5/MED-001 (centralised CONFIG blacklist), Italian P.IVA + C.F. extraction (4 P.IVA patterns + 1 C.F. pattern).
+
+### `setupOffscreenDocument()` — line 2099
+- **Visibility:** module-private wrapper.
+- **Async:** yes. Delegates to `setupOffscreenDocumentModule()`.
+
+### `ensureOffscreenReady()` — line 2106
+- **Visibility:** module-private wrapper. Delegates to `ensureOffscreenReadyModule()`.
+
+### `exportData()` — line 2113
+- **Visibility:** module-private wrapper. Delegates to `exportDataModule()`.
+
+### `exportEmailsMarkdown()` — line 2120
+- **Visibility:** module-private wrapper. Delegates to `exportEmailsMarkdownModule()`.
+
+### `exportUrls()` — line 2127
+- **Visibility:** module-private wrapper. Delegates to `exportUrlsModule()`.
+
+### `getStatsWithQueue()` — line 2134
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** `{...dbStats, queue, active, queueStats}`.
+
+### `clearAllData()` — line 2154
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** `clearAllBusinesses()`; `jobQueue.clear()`.
+- **Returns:** `{status:'cleared'}`.
+
+### `getFailedBusinessesFromDB()` — line 2177
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** array of business rows where `emailScraped===true && !email && website && scrapedFrom!=='skipped_invalid_url'`.
+
+### `getFailedBusinessesCount()` — line 2201
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Returns:** `{count, categories}`.
+
+### `categorizeFailures(businesses)` — line 2212
+- **Visibility:** module-private.
+- **Returns:** `{noEmail, cloudflare, timeout, error}` counts.
+
+### `factoryReset()` — line 2240
+- **Visibility:** module-private.
+- **Async:** yes.
+- **Side effects:** 8-step wipe (see `factory_reset` action above). Dynamic import `../lib/AutoScaler.js` for `resetAutoScaler`; dynamic import `../lib/utils.js` for `serializeError` on error path. Broadcasts `reset_complete`.
+- **Notes:** C3-002 (await stop()), BUG-016, ARCH-002, P1-3.
+
+### `deleteIndexedDB()` — line 2377
+- **Visibility:** module-private.
+- **Returns:** Promise (resolves when all `indexedDB.deleteDatabase` attempts settle or 1s timeout).
+- **Side effects:** Attempts to delete a list of possible DB names (`GhostMapDB`, `GhostMapDB_Dev`, `GhostMapPro`, `ghost_map_pro`, `CONFIG.db?.name`, plus `AppDataStore_<dbId>` / `GhostMapDB_<dbId>` from `chrome.storage.local.dbId`).
+
+### `BROADCAST_LIMITER.shouldSend(action)` — line 2458 (method)
+- **Returns:** boolean.
+- **Side effects:** Updates `lastSendTime` Map; checks/resets circuit breaker after cooldown.
+
+### `BROADCAST_LIMITER.recordFailure()` — line 2479 (method)
+- **Side effects:** Increments `consecutiveFailures`; opens circuit on threshold.
+
+### `BROADCAST_LIMITER.recordSuccess()` — line 2488 (method)
+- **Side effects:** Resets `consecutiveFailures = 0`.
+
+### `_emitPhase2Heartbeat()` — line 2507
+- **Visibility:** module-private.
+- **Side effects:** Broadcasts `phase2_heartbeat` with `{processed, total, active, pending, failed, isPaused, circuitOpen, autoScalerConcurrency, activeNames, timestamp}`.
+
+### `_startPhase2Heartbeat()` — line 2530
+- **Visibility:** module-private.
+- **Side effects:** Idempotent setInterval (`PHASE2_HEARTBEAT_INTERVAL_MS=2000`); also emits once immediately.
+
+### `_stopPhase2Heartbeat()` — line 2537
+- **Visibility:** module-private.
+- **Side effects:** `clearInterval(_phase2HeartbeatId); _phase2HeartbeatId = null`.
+
+### `broadcastMessage(message)` — line 2550
+- **Visibility:** module-private.
+- **Side effects:** Gate via `BROADCAST_LIMITER.shouldSend(action)`; checks `MAX_MESSAGE_SIZE=64KB` and truncates `payload.businesses` if too large; `chrome.runtime.sendMessage(message)`; classifies errors (benign no-listener, context-invalidated, message-too-large, unknown) and calls `recordSuccess`/`recordFailure`.
+- **Notes:** ARCH-004, BUG-003.
+
+### `startKeepAlive()` — line 2643
+- **Visibility:** module-private.
+- **Side effects:** `chrome.alarms.create('keepalive', {delayInMinutes:0.5, periodInMinutes:0.5})`; immediate `chrome.runtime.getPlatformInfo()`.
+- **Notes:** B1-1 fix; 0.5min minimum (Chrome clamp) made explicit.
+
+### `stopKeepAlive()` — line 2658
+- **Visibility:** module-private.
+- **Side effects:** `chrome.alarms.clear('keepalive')`.
+
+## Cross-cutting concerns
+
+### Persistence touch points
+
+**IndexedDB (via lib/db.js helpers):**
+- `saveBusiness` — in `handleBusinessFound`, `_doEnrichmentMerge`.
+- `updateBusiness` — in `retry_failed_businesses` handler, `addJobsInBatches` (invalid-URL marking).
+- `deleteBusiness` — in `delete_business`, `delete_business_batch` handlers.
+- `clearAllBusinesses` — in `clearAllData`, `factoryReset`.
+- `initDB` — in `initialize`, `factoryReset`.
+
+**Direct `indexedDB.deleteDatabase`:**
+- `deleteIndexedDB()` (line 2401) — tries multiple DB-name variants.
+
+**chrome.storage.local:**
+- `chrome.storage.local.get(['userSettings'])` — `loadSettings` (line 537).
+- `chrome.storage.local.get('dbId', ...)` — `deleteIndexedDB` (line 2389).
+- `chrome.storage.local.clear()` — `factoryReset` step 4 (line 2279).
+
+**chrome.storage.sync:**
+- `chrome.storage.sync.clear()` — `factoryReset` step 5 (line 2284).
+
+**chrome.storage.session:**
+- `chrome.storage.session.clear()` — `factoryReset` step 6 (line 2293).
+- Via `_emailProgressState = createSessionState('email_progress.v1', ...)` — `_schedulePersistEmailProgress` writes; `_restoreEmailProgressOnce` reads.
+
+### Init choreography
+
+On SW wake (module load):
+1. Defensive `chrome.tabs` check (line 128).
+2. Global `error` + `unhandledrejection` listeners installed (lines 141, 162).
+3. `jobQueue` + `performanceMonitor` instantiated (lines 174-175).
+4. `jobQueue.registerJobType('email_scrape', factory)` (line 194) — registered BEFORE init, so restored jobs at `jobQueue.initialize()` can resolve their factory.
+5. `_restoreEmailProgressOnce()` fired async (line 265) — TDZ-safe; restores `totalEmailJobs`/`completedEmailJobs` from session state.
+6. Top-level listeners registered (B1-3 alarm, B1-4 onStartup, onInstalled, onMessage, alarms.onAlarm for keepalive, onSuspend) — at module load, before `initialize()` resolves.
+7. `_initializePromise = initialize()` (line 520) — fire-and-forget; revert from earlier top-level-await form that broke MV3 SW registration.
+8. Inside `initialize()`:
+   - `initDB`
+   - `loadSettings`
+   - `initializeSessionPool(...)` → `container.register('sessionPool', ...)`
+   - `getStatistics({logIntervalSecs:120})` + `setSessionPoolForStats(pool)` → `container.register('statistics', ...)`
+   - `initializeSystemMonitor({snapshotIntervalMs:5000, memoryWarningRatio:0.8, memoryCriticalRatio:0.9, onWarning, onCritical})`
+   - `getAutoScaler({minConcurrency:1, maxConcurrency:CONFIG.rateLimits.emailScraping.maxConcurrent||5, desiredConcurrency:3, successRateThresholdUp:0.85, successRateThresholdDown:0.6})`
+   - `jobQueue.initialize({autoSaveIntervalMs:10000, loadFromStorage:true})` → returns `_restoredJobCount`.
+   - If `_restoredJobCount > 0`: `jobQueue.start()` auto-resume (2026-05-15 fix).
+   - `setupQueueCallbacks()`
+   - `container.register` for jobQueue, performanceMonitor, autoScaler, systemMonitor, robotsCompliance.
+9. `_initialized = true` set in `.then` of `_initializePromise`; failure logs error but doesn't reject (modulo must still load).
+10. `AreaSearch.setSaveHandler(handleBusinessBatch)` (line 530) — sync DI injection AFTER `_initializePromise` fired-and-forgot.
+11. On init failure: `chrome.alarms.create('gmp-init-retry', {delayInMinutes:0.5})` (B1-3) — eviction-safe retry alarm.
+
+### Broadcast catalog
+
+All via `broadcastMessage(...)` (line 2550, rate-limited + size-checked):
+- `email_scraping_finished` — `{stats: jobQueue.getStatus()}` or `{count:0, message}` — onQueueEmpty / no-targets path in `startEmailScraping`.
+- `scraping_progress` — `{current, total, currentItem}` — onJobComplete (per worker) + initial in `startEmailScraping`.
+- `queue_progress` — `{queued, total, message}` — per-batch in `addJobsInBatches`.
+- `queue_ready` — `{count, message}` — after all jobs queued.
+- `email_found` — `{id, email, source}` — `_scrapeEmailForBusinessHandleResult`.
+- `phase2_heartbeat` — `{processed, total, active, pending, failed, isPaused, circuitOpen, autoScalerConcurrency, activeNames, timestamp}` — `_emitPhase2Heartbeat` (every 2s during phase-2).
+- `reset_complete` — `{timestamp}` — `factoryReset`.
+
+Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
+- `parseHTMLInOffscreen` (line 1880) — `{action:'parse_html', target:'offscreen', requestId, payload:{html, url}}` — request to offscreen doc, awaited.
+
+## Recent fixes referenced
+
+- **P0-002** (line 658, 661) — Timeout guard on onMessage to prevent double-send / closed-channel sendResponse. 25s timeout returns `{status:'timeout'}`.
+- **P1-001** (line 1870, 1897) — Unique `requestId` for parseHTML offscreen correlation; rejects misattributed responses.
+- **P1-002** (line 943-995) — `update_settings` validation/clamping (`SETTINGS_LIMITS`).
+- **P1-3** (line 2364) — `serializeError` from utils for factory-reset error response (preserves stack in dev).
+- **P3-002** (line 21, 848-904) — Retry-failed-businesses handler using `getFailedBusinesses` from DB.
+- **D.1 audit** (line 736) — `payload = message.payload || {}` defensive default.
+- **R-DETAIL** (line 770, 1418-1481) — Detail-panel enrichment merge (6+ CSV-only fields), list-first model.
+- **R10** (line 779-799) — Selector telemetry ingest from content scripts (TIER A).
+- **B1-1** (lines 2620-2655) — Keepalive alarm clamping (0.5min minimum, `delayInMinutes` first-fire race fix), platform-info instead of self-ping hack.
+- **B1-2** (lines 458-527, 745-756) — Init gate via `_waitForInit`; revert of top-level await (MV3 SW disallows it).
+- **B1-3** (lines 420-444) — chrome.alarms-driven init retry that survives SW eviction.
+- **B1-4** (line 446-456) — `chrome.runtime.onStartup` pre-warm hook.
+- **B2-4** (line 1241-1257) — `detail_fetcher_kill_switch` forwarding from observer/main-world.
+- **B4-1** (line 333-339) — Statistics container wiring after SessionPool.
+- **B5-1** (line 1099) — `pauseWebsiteExtraction` now async (state in chrome.storage.session).
+- **B6-1 / BG-7 / B6-3** (lines 372-404) — JobQueue persistence + 10s autosave + auto-resume after eviction.
+- **B10-3** (lines 1151-1183, plus import line 27) — Server-side filter for old-businesses cleanup (`getOldEmailedBusinessIds`, `getOldBusinessIds`).
+- **B11-6 #3** (line 322-329) — SessionPool `autoPersistIntervalMs: 30000` (was 60000) to tighten eviction loss window.
+- **B12-3** (line 890-898) — Removed orphan `email_scraping_started` broadcast (no listener).
+- **BG-3** (lines 1872-1921) — `parseHTMLInOffscreen` clears racing timeout via `finally{clearTimeout}` (was leaking 100s of 15s timers).
+- **BG-4** (lines 211-265, 587, 1623, 2304) — `_emailProgressState` SW-eviction-safe email-progress counters.
+- **BG-5** (lines 267-298, 1806-1828) — `_activeBusinessNames` Map (replaced shared scalar overwritten by concurrent workers).
+- **BG-6** (lines 2676-2737) — `onSuspend` shutdown race against 4s budget (Chrome doesn't await async listener).
+- **BG-13** (line 1948-1961) — Extended `validTLDs` list in `parseHTMLDirect`.
+- **BG-15** (lines 1295-1339) — Deterministic FNV-1a URL hash for synthetic import keys (replaced nondeterministic Date.now()+random).
+- **BUG-003** (line 2546, 2558-2598) — `broadcastMessage` size check (64KB) + error classification.
+- **BUG-016** (lines 71-75, 2306-2319) — Factory-reset resets Statistics + SessionPool + AutoScaler singletons.
+- **C3-002** (line 2244-2262) — `factoryReset` awaits `jobQueue.stop()`.
+- **ARCH-002** (lines 2321-2339) — Factory-reset resets AutoScaler + clears SystemMonitor history.
+- **ARCH-004** (lines 2445-2491, 2551-2556) — `BROADCAST_LIMITER` rate-limit + circuit breaker.
+- **M2-SEC1** (line 738-743) — `validateMessageSender` defense-in-depth sender origin check.
+- **M2-SEC2 / Step 03-03** (line 95-96, 825-828) — `safeMerge` for `CONFIG.selectors` to prevent prototype pollution.
+- **M2-RACE1** (lines 1681-1692, 1720-1724, 1767) — Cancellation token between batch-add iterations.
+- **M8-CONFLICT** (lines 311-369) — Centralised authoritative SessionPool + AutoScaler configs (single source of truth).
+- **UX-1** (lines 2493-2542, 1655, 1771) — Phase-2 progress heartbeat (2s interval) to prevent UI "stalled" perception.
+- **UI-003** (line 1015-1037) — `delete_business_batch` to reduce O(n) IPC calls.
+- **BLOCK-5 / MED-001** (line 1939) — Centralised `CONFIG.extraction.email.blacklist` in `parseHTMLDirect`.
+- **FIX-002** (lines 1854-1864) — `setupOffscreenDocument` before `chrome.runtime.sendMessage` in offscreen path.
+- **FIX-003/004/005/006/007** (lines 1979-2000) — Email-cleaning rules in `parseHTMLDirect` (blacklist, unicode prefix, phone prefix, TLD ordering, multi-extension trim).
+- **AUDIT FIX #2/#4/#6/#10** — Offscreen target routing; keepalive interval; URL normalisation in `business_found`; `get_failed_jobs` exposure.
+- **PHASE 3 FIX #24** (lines 211, 585-599, 1779) — Progress tracking + per-job business-name metadata.
+- **PHASE 4 FIX** (lines 1399-1407) — Auto-scrape-on-discovery commented out (Batch Mode requirement).
+- **PATCH #7** (line 1866, 1887) — 15s offscreen-parse timeout.
+- **v9.10** (lines 1359-1397, 1444-1474) — Canonical DB key via single `getCanonicalDbKey` helper; race-window retry queue for enrichment-before-found.
+- **v9.12 Wave 1 / 1.1** (lines 76-87, 1525-1542) — Enrichment telemetry + `reviewCount`/`hoursRaw`/`hoursDaysFound` merge.
+- **2026-05-15** (lines 176-206, 386-403, 511-527, 869-882, 1786-1799) — Multiple fixes shipped same day: typed-persistable job factory (closure → typed), auto-resume after eviction, top-level-await revert, retry-failed typed-job conversion, addEmailJob typed-job conversion.
+- **TODO-2026-05-21** (line 1451) — Remove legacy-shape fallback after 2 weeks clean logs.
