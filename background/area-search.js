@@ -3123,15 +3123,25 @@ function generateGrid(lat, lon, radiusKm, spacingKm) {
         for (let x = -radiusKm; x <= radiusKm; x += optimalSpacing) {
             const px = x + xOffset;
 
-            // Only include points within circle
-            if (px * px + y * y <= radiusKm * radiusKm) {
+            // STRICT OUTER BOUNDS: the entire tile (center + ~4 km radius)
+            // must fit inside the user-selected disc. Prevents perimeter overflow.
+            const dist = Math.sqrt(px * px + y * y);
+            const tileRadius = GRID_OPTIMIZER.GOOGLE_EFFECTIVE_RADIUS_KM;
+            if (dist + tileRadius <= radiusKm) {
                 const point = destPoint(lat, lon,
                     Math.atan2(px, y) * 180 / Math.PI,
-                    Math.sqrt(px * px + y * y)
+                    dist
                 );
                 points.push(point);
             }
         }
+    }
+
+    // Failsafe: if strict bounds rejected every candidate (e.g. spacing too
+    // coarse for the radius), emit the origin so the search still runs.
+    if (points.length === 0) {
+        console.warn(`[GRID_OPTIMIZER] No valid centers for r=${radiusKm}, s=${spacingKm}, tile=${GRID_OPTIMIZER.GOOGLE_EFFECTIVE_RADIUS_KM}. Emitting origin.`);
+        points.push(destPoint(lat, lon, 0, 0));
     }
 
     // Calculate comparison with old algorithm for logging
