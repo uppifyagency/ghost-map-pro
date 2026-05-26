@@ -2,6 +2,7 @@
 # Sibling PoC projects — have their own git
 opportuni-poc/
 autoresearch-poc/
+scrapling-poc/
 
 # Operational logs (track manually, do not commit)
 .merge-train-log
@@ -25,6 +26,9 @@ Thumbs.db
 node_modules/
 package-lock.json
 npm-debug.log*
+
+# bug-hunter scan artifacts (reports, findings, threat models)
+.bug-hunter/
 
 # Test scratch / local artifacts
 test-*.html
