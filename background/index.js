@@ -96,7 +96,7 @@ import { validateMessageSender } from './message-validator.js';
 import { safeMerge } from '../lib/sanitize.js';
 // Step 03-04: Coordinated infrastructure shutdown
 import { shutdownInfrastructure } from '../lib/infrastructure.js';
-import { stopCleanupTimer as stopCircuitBreakerTimer } from '../lib/CircuitBreaker.js';
+import * as circuitBreakerModule from '../lib/CircuitBreaker.js';
 import { createSessionState } from '../lib/swState.js';
 
 // 2026-05-15: dev log bridge. When loaded as unpacked (CONFIG.isDevelopment
@@ -2711,7 +2711,13 @@ chrome.runtime.onSuspend?.addListener?.(() => {
                     jobQueue,
                     systemMonitor: getSystemMonitor(),
                     autoScaler: getAutoScaler(),
-                    circuitBreaker: { stopCleanupTimer: stopCircuitBreakerTimer },
+                    // BUG-3: pass the module namespace explicitly. The namespace
+                    // satisfies the { stopCleanupTimer } contract expected by
+                    // shutdownInfrastructure without the indirection of a wrapper
+                    // object. Avoids the latent API trap where the exported
+                    // `circuitBreaker` Map (same name) could be passed by mistake.
+                    // See lib/infrastructure.js JSDoc.
+                    circuitBreaker: circuitBreakerModule,
                     sessionPool: { shutdown: shutdownSessionPool }
                 });
                 return { kind: 'completed' };
