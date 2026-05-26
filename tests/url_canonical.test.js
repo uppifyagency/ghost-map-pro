@@ -128,3 +128,37 @@ describe('getCanonicalDbKey vs legacy 2-step pipeline — equivalence proof', ()
         });
     });
 });
+
+describe('getCanonicalDbKey — CID regex strictness (BUG-2 / LIB-10 backport)', () => {
+
+    test('CID con `x` letterale nel secondo gruppo `!1s` → fallback, regex rifiuta del tutto', () => {
+        const url = 'https://www.google.com/maps/place/X/data=!4m2!1s0xdeadbeef:0xfooxbar';
+        const key = getCanonicalDbKey(url);
+        // Pre-fix: la classe `[0-9a-fA-Fx]+` accetta `x` literal MA non `o`,
+        // quindi greedy-match si ferma a `0xf` e la chiave contiene il CID
+        // troncato `?cid=0xdeadbeef%3A0xf` (corruzione silente).
+        // Post-fix: la regex rifiuta interamente il match → fallback
+        // placeIdentifier-only, nessun `?cid=` nella chiave canonica.
+        expect(key).not.toContain('?cid=');
+    });
+
+    test('CID con `x` letterale gibberish nel `?cid=` → NON estrae cid contaminato', () => {
+        const url = 'https://www.google.com/maps/place/X?cid=0xABCDEF:0xxxxxxxxxx';
+        const key = getCanonicalDbKey(url);
+        expect(key).not.toContain('xxxxxxxxxx');
+    });
+
+    test('CID con prefisso `0x` mancante nel secondo gruppo `!1s` → NON estrae', () => {
+        const url = 'https://www.google.com/maps/place/X/data=!4m2!1s0xdeadbeef:cafebabe';
+        const key = getCanonicalDbKey(url);
+        // Forma canonica Google Maps è `0xHEX:0xHEX`; senza il secondo `0x`
+        // il CID è malformato → fallback placeIdentifier.
+        expect(key).not.toContain('?cid=0xdeadbeef%3Acafebabe');
+    });
+
+    test('CID valido continua a estrarre correttamente (backward compat)', () => {
+        const url = 'https://www.google.com/maps/place/X/data=!4m2!1s0xdeadbeef:0xcafebabe';
+        const key = getCanonicalDbKey(url);
+        expect(key).toContain('?cid=0xdeadbeef%3A0xcafebabe');
+    });
+});
