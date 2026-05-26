@@ -1124,7 +1124,10 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             _getPool().markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for hook-detected blocks
-            await recordCircuitFailure(domain);
+            // BUG-5 Step 1: propagate blockReason from NavigationHooks so the
+            // adaptive cooldown table picks the correct band (e.g.
+            // CLOUDFLARE_PROTECTED → 5min vs DEFAULT 3min).
+            await recordCircuitFailure(domain, postResult.blockReason);
 
             _getStats().recordRequest({
                 duration,
@@ -1148,7 +1151,10 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             _getPool().markBad(sessionId, domain);
 
             // P1-002 FIX: Record circuit breaker failure for Cloudflare blocks
-            await recordCircuitFailure(domain);
+            // BUG-5 Step 1: hard-code CLOUDFLARE_PROTECTED — same constant
+            // already used 2 lines below for stats (line 1157) and throw
+            // (line 1159). Cooldown 5min (anti-ban) vs DEFAULT 3min.
+            await recordCircuitFailure(domain, 'CLOUDFLARE_PROTECTED');
 
             _getStats().recordRequest({
                 duration,
