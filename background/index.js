@@ -1927,6 +1927,41 @@ async function parseHTMLInOffscreen(html, url) {
  */
 
 /**
+ * LAST-SYNCED: 2026-05-26 with lib/EmailExtractor.js:_stripIdentifierPrefix
+ * (commit 3ce8b1d, 2026-05-17 — OBS-3 fix).
+ *
+ * Tactical duplication (Option B of BUG-4 RCA). The strategic fix (import
+ * lib/EmailExtractor here) is tracked as DEBT-1 — requires making
+ * EmailExtractor portable to offscreen context (currently has logger,
+ * obfuscation-decoder, cloudflare-decoder deps assuming SW environment).
+ *
+ * Until DEBT-1 is resolved, any change to lib/EmailExtractor.js
+ * :_stripIdentifierPrefix MUST be mirrored here AND in
+ * offscreen/parser.js:_stripIdentifierPrefix.
+ */
+function _stripIdentifierPrefix(email) {
+    if (typeof email !== 'string') return email;
+    const atIdx = email.indexOf('@');
+    if (atIdx <= 0) return email;
+    const local = email.slice(0, atIdx);
+    const rest = email.slice(atIdx); // includes the @
+
+    // 1. Italian Codice Fiscale: 6 letters, 2 digits, 1 letter, 2 digits,
+    //    1 letter, 3 digits, 1 letter — 16 chars total.
+    const cf = /^[A-Za-z]{6}\d{2}[A-Za-z]\d{2}[A-Za-z]\d{3}[A-Za-z]/;
+    if (cf.test(local) && local.length > 16) {
+        return local.slice(16) + rest;
+    }
+
+    // 2. Italian P.IVA: 11 consecutive digits at start.
+    if (/^\d{11}/.test(local) && local.length > 11) {
+        return local.slice(11) + rest;
+    }
+
+    return email;
+}
+
+/**
  * Fallback: Parse HTML directly in background (when offscreen unavailable)
  * Uses simplified user-provided regex with deobfuscation
  * CRITICAL FIX: Now includes Italian tax code extraction (P.IVA, C.F.)
@@ -1974,6 +2009,13 @@ function parseHTMLDirect(html, url) {
 
     matches.forEach(rawEmail => {
         let clean = rawEmail.toLowerCase().trim();
+
+        // BUG-4 / OBS-3 backport: strip Italian CF (16-char) or P.IVA
+        // (11-digit) prefix that DOM-text concatenation may have fused
+        // into the local-part. Must run BEFORE phone-prefix cleanup
+        // because phone cleanup is leading-digit only and would skip
+        // CF (which starts with letters).
+        clean = _stripIdentifierPrefix(clean);
 
         // FIX-004: Remove unicode escape prefixes (u003e = >)
         clean = clean.replace(/^u003[ce]/gi, '');
