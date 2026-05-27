@@ -217,3 +217,4 @@ Visualizzazione in IDE: aprire `.mmd` con un Mermaid preview extension (VS Code:
 - Wave 2 ha **smentito 2 ipotesi Wave 1** e **scoperto file non noti** (`content/gmb/loader.js`, `content/gmb/index.js`, `content/gmb/scroller.js`).
 - I file `.json` machine-readable esistono solo per `ui/` e `opportuni-poc/` (gli unici prodotti dagli agenti Wave 1 che potevano scrivere).
 - Documentazione granulare in `functions/` è esaustiva su 58 file produzione; **non copre** test files, Trend_ghost, opportuni-poc (overview-level in `layers/` è sufficiente per quelli).
+- **`background/sw.js`** (intenzionalmente non documentato): wrapper di 2 righe — `import './index.js'` + console.log. Non ha logica auditable; il contenuto reale è in `background/index.js` (documentato). Coverage gap audit 2026-05-27 conferma: zero file produzione con logica reale fuori dalla mappa.
