@@ -139,14 +139,32 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 #### `generateWebhookId()` — line 909
 - Private, sync. 4 bytes from `crypto.getRandomValues` → 8-char hex. Used for both the webhook id AND the `X-GhostMap-Delivery` header (per-delivery unique).
 
-#### `isPrivateOrSpecialAddr(hostname)` — line 935 — **LIB-2 SSRF defense**
+#### `isPrivateOrSpecialAddr(hostname)` — line 935 — **LIB-2 SSRF defense + BUG-1 IPv6 hardening (CRITICAL CWE-918)**
 - Private, sync, returns `true` when hostname must be rejected.
-- **Strips IPv6 brackets** (line 938), lowercases.
-- **Rejects (LIB-2 list):**
-  - Literal `localhost` (line 941).
-  - **IPv4** (lines 944–957): malformed octets > 255; `127.0.0.0/8` (loopback); `10.0.0.0/8`, `192.168.0.0/16`, `172.16.0.0/12` (RFC 1918); `169.254.0.0/16` (link-local + AWS metadata at 169.254.169.254); `0.0.0.0/8`; `100.64.0.0/10` (CGNAT); `224+` (multicast/reserved).
-  - **IPv6** (lines 960–966): `::1` (loopback); `::` / `0::` (unspecified); `fe80::/10` link-local (regex `^fe[89ab][0-9a-f]?:`); `fc00::/7` ULA (regex `^f[cd][0-9a-f]{2}:`).
+- **BUG-1 fix (PR #73, commit `c34c93c`, 2026-05-27):** rewritten from string-prefix blocklist to **parser+bitmask flow** (Option B of RCA). String-match was structurally incomplete for IPv6 (multiple equivalent representations: compressed, expanded, mixed v4/v6, dotted-quad embedded). New flow:
+  1. Strip IPv6 brackets, lowercase.
+  2. Literal `localhost` → reject.
+  3. IPv4 dotted-quad regex → delegate to extracted `isBannedIPv4(a,b,c,d)` helper.
+  4. IPv6 (colon-bearing) → `parseIPv6ToGroups(h)` → if null (malformed) → reject (**fail-closed**); else `isBannedIPv6(g)`.
+- **NEW helpers (BUG-1):**
+  - `parseIPv6ToGroups(h)` — normalizes any IPv6 form (compressed `::`, expanded `0:0:0:0:`, dotted-quad embedded `::ffff:127.0.0.1`) to `uint16[8]`. Returns `null` on invalid input (caller fail-closes).
+  - `isBannedIPv6(g)` — bitmask matching for ALL banned ranges: `::1`, `::`, `fe80::/10`, `fc00::/7`, `ff00::/8` multicast, `::ffff:0:0/96` IPv4-mapped (recurses to `isBannedIPv4` — closes the LIB-2 bypass), `::/96` v4-compat (deprecated, reject defensively), `64:ff9b::/96` NAT64 (recurses), `64:ff9b:1::/48` NAT64 local-use (RFC 8215), `100::/64` discard-only (RFC 6666), `2001:db8::/32` documentation (RFC 3849). **NEW-1 post-audit extension (commit `bbc5eab`, 2026-05-27):** added `2002::/16` 6to4 (RFC 3056 — recurses to `isBannedIPv4` on embedded octets; closes a SECOND bypass to AWS metadata via `2002:a9fe:a9fe::1` analogous to `::ffff:` but different syntax), `2001::/32` Teredo (RFC 4380 — entire /32 blocked, embedded IPv4 is XOR-obfuscated), `fec0::/10` site-local deprecated (RFC 3879), `2001:2::/48` benchmarking (RFC 5180).
+  - `isBannedIPv4(a,b,c,d)` — extracted DRY helper, same logic that was inline before (127/8, 10/8, 192.168/16, 172.16-31/12, 169.254/16, 0/8, 100.64-127/10, 224+).
+- **Pre-fix bypass closed:** `https://[::ffff:127.0.0.1]/admin` was accepted (IPv4-mapped IPv6 bypassed the LIB-2 IPv4 list); now `parseIPv6ToGroups` decodes to `[0,0,0,0,0,0xffff,0x7f00,0x0001]`, `isBannedIPv6` recurses to `isBannedIPv4(127,0,0,1)` → rejected.
 - **Known limitation (documented at lines 928–931):** DNS rebinding is NOT defended — a hostname that passes this check and later resolves to a private IP would slip through. A full fix requires pre-resolving and pinning the IP, out of scope for an extension.
+- **Exported for testing (BUG-1):** `export { isPrivateOrSpecialAddr };` added near line 970 to enable `tests/run-export-api-ssrf-ipv6-node.mjs` direct testing of the guard.
+- **Test coverage post-fix:** **43/43 + 19/19 GREEN** = 62 total assertions. 43 in `tests/run-export-api-ssrf-ipv6-node.mjs` (31 BUG-1 + 12 NEW-1) + 19 in `tests/run-export-api-webhook-revalidation-node.mjs` (NEW-2 two-layer defense). Pre-BUG-1 fix the guard had **zero unit tests** (Root Cause B of RCA).
+
+#### `_filterValidWebhooks(webhooks)` — line 1182 (NEW-2, post-audit) — pure partition helper
+- Private (exported as `_filterValidWebhooks_for_tests`). Takes an array of webhook records, returns `{valid: Array, removed: Array}` partitioned by current `isValidWebhookUrl`. No I/O, no logging — safe in hot path.
+- Defensive: non-array input → `{valid: [], removed: []}`.
+
+#### `cleanupInvalidWebhooks()` — line 1208 (NEW-2, post-audit) — Layer 1 retroactive cleanup
+- Exported, async. Called once at SW init from `background/index.js:312` (initialize()).
+- **Why needed:** webhooks registered under the pre-BUG-1 weaker `isPrivateOrSpecialAddr` (that accepted `::ffff:127.0.0.1`, NAT64, 6to4, Teredo, etc.) remain armed in `chrome.storage.local` across SW evictions and survive the fix deploy. Without this, the BUG-1 fix only protects NEW registrations.
+- Reads webhooks → `_filterValidWebhooks` → if removed.length > 0, persists `valid` back via `saveWebhooks` and structured-logs each removal at WARN (`removed id=X host=Y (failed isValidWebhookUrl post-guard-update)`).
+- Idempotent: second call after cleanup returns `{removed: 0, kept: N}`.
+- Returns `{removed: number, kept: number}` for caller observability.
 
 #### `isValidWebhookUrl(url)` — line 976
 - Private, sync. Composes the LIB-2 defense + protocol pin:
@@ -172,8 +190,9 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 - Private, async, returns hex string.
 - **HMAC-SHA256:** imports `secret` via `crypto.subtle.importKey(raw, ..., {name:'HMAC', hash:'SHA-256'}, false, ['sign'])`, then `crypto.subtle.sign('HMAC', key, encoder.encode(payload))`. Result rendered as lowercase hex.
 
-#### `triggerWebhooks(event, data)` — line 1213
+#### `triggerWebhooks(event, data)` — line 1471 (renumbered after NEW-2 insertion; was 1213)
 - Exported, async, returns `{triggered, success, failed, details}`.
+- **NEW-2 Layer 2 fire-time guard (line 1487, post-audit 2026-05-27):** before fetch, filters relevant webhooks through `_filterValidWebhooks` and skips any that no longer pass `isValidWebhookUrl`. Defense-in-depth complement to `cleanupInvalidWebhooks()` at SW init: handles the race window between cleanup tick and registerWebhook overlap, and webhooks that mutated post-registration. Hot path cost ~1µs per webhook × MAX_WEBHOOKS=10 = ~10µs worst case per event. Skipped webhooks logged at WARN with structured `host=` field.
 - **Webhook contract / payload shape:**
   - Body (JSON): `{event, timestamp: ISO8601, apiVersion: '1.0.0', data}`.
   - Headers always set: `Content-Type: application/json`, `X-GhostMap-Event: <event>`, `X-GhostMap-Delivery: <8-char hex>`.

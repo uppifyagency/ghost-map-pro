@@ -66,6 +66,7 @@ import {
 } from './website-extractor.js';
 import {
     ExportAPI,
+    cleanupInvalidWebhooks,
     API_MESSAGE_TYPES
 } from '../lib/ExportAPI.js';
 // BUG-016 FIX: Import reset functions for factory reset
@@ -307,6 +308,24 @@ async function initialize() {
 
         await loadSettings();
         logger.info('Settings loaded successfully');
+
+        // BUG-1 NEW-2 (PR #73): retroactive cleanup of webhooks registered
+        // under the pre-fix isPrivateOrSpecialAddr that allowed IPv4-mapped
+        // IPv6 SSRF (::ffff:127.0.0.1, NAT64, 6to4, Teredo, etc.). Webhooks
+        // persisted in chrome.storage.local remain armed across SW evictions
+        // and survive the deploy of the fix. cleanupInvalidWebhooks() filters
+        // stored webhooks through the current (hardened) isValidWebhookUrl
+        // and removes any that no longer pass. Idempotent — safe to run at
+        // every SW init. Layer 2 (fire-time guard in triggerWebhooks)
+        // remains as defense-in-depth.
+        try {
+            const result = await cleanupInvalidWebhooks();
+            if (result && result.removed && result.removed.length > 0) {
+                logger.warn(`[BUG-1 NEW-2] Cleaned up ${result.removed.length} pre-fix webhook(s) (kept ${result.kept})`);
+            }
+        } catch (e) {
+            logger.error('[BUG-1 NEW-2] cleanupInvalidWebhooks failed:', e);
+        }
 
         // M8-CONFLICT FIX: Centralized authoritative SessionPool config
         // This is the SINGLE SOURCE OF TRUTH for SessionPool configuration.
