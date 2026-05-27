@@ -482,7 +482,8 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Purpose:** strip Italian CF (16-char letter+digit pattern) or P.IVA (11-digit) prefix accidentally fused with email local-part via DOM-text adjacency (e.g. `GVNRRT64P54A944Oinfo@architetto.it` → `info@architetto.it`).
 - **Source-of-truth:** byte-identical copy of `lib/EmailExtractor.js:_stripIdentifierPrefix` (commit `3ce8b1d` OBS-3 fix). Comment block marks `LAST-SYNCED: 2026-05-26 with lib/EmailExtractor.js`.
 - **Why duplicated (tactical):** `lib/EmailExtractor` is not portable to MV3 contexts that lack `chrome.*` (here: SW dispatcher). Strategic fix (import lib/EmailExtractor) tracked as **DEBT-1** in commit body.
-- **Mirror site:** identical helper also added to `offscreen/parser.js` (primary path, 99% of scrapes). The pattern is duplicated in 2 runtime extractors + lib/EmailExtractor — any future modification to one MUST be mirrored.
+- **Mirror sites (4 copies post-NEW-3):** identical helper in `offscreen/parser.js` (primary path, 99% of scrapes), `lib/EmailExtractor.js` (canonical), and `background/TabScraperFallback.js:extractEmailsFromDOM` (nested, NEW-3 PR #70 commit `52ed9a3`). Any future modification to one MUST be mirrored.
+- **NEW-5 CI parity gate** (PR #76, 2026-05-27, `tests/run-strip-identifier-parity-ci.mjs`): extracts all 4 bodies via regex, eval-wraps, runs a 25-fixture grid against each. 100/100 parity checks GREEN; exits non-zero on drift. Wire into pre-commit / CI to prevent silent semantic divergence until DEBT-1 lands.
 
 ### `parseHTMLDirect(html, url)` — line 1936
 - **Visibility:** module-private (fallback).

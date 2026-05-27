@@ -161,7 +161,11 @@ module-internal.
      `GVNRRT64P54A944Oinfo@architetto.it` → `info@architetto.it`).
      Standalone function defined at L296+ (NEW), byte-identical to
      `lib/EmailExtractor.js:_stripIdentifierPrefix` with LAST-SYNCED
-     marker. Then continues with: strip unicode-escape prefixes
+     marker. **NEW-5 4-way parity gate** (PR #76,
+     `tests/run-strip-identifier-parity-ci.mjs`, 100/100 GREEN) extracts
+     this body via regex + eval and asserts behavioral parity against
+     the canonical `lib/EmailExtractor.js` copy on a 25-fixture grid;
+     CI exit non-zero on drift. Then continues with: strip unicode-escape prefixes
      (`u003e`/`u003c`, L340), URL-encoded `%20` (L343), phone-number
      prefixes `02-66106053info@` → `info@` (L346), Italian text-label
      prefixes `informazioni`/`italia`/etc (L349), leading dots (L352).
