@@ -140,6 +140,9 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 - Private, sync. 4 bytes from `crypto.getRandomValues` → 8-char hex. Used for both the webhook id AND the `X-GhostMap-Delivery` header (per-delivery unique).
 
 #### `isPrivateOrSpecialAddr(hostname)` — line 935 — **LIB-2 SSRF defense + BUG-1 IPv6 hardening (CRITICAL CWE-918)**
+
+> **⚠️ Before modifying this function — read `docs/security-audit.md` Appendix A (DEBT-4 procedural gate).** The RFC enumeration checklist there codifies the discipline that catches gaps like the original BUG-1 (4 RFC categories → 28 attack vectors enumerated). Any new prefix needs a reproducer test + happy-path control + RFC citation; any removal needs an explicit threat model in the commit body.
+
 - Private, sync, returns `true` when hostname must be rejected.
 - **BUG-1 fix (PR #73, commit `c34c93c`, 2026-05-27):** rewritten from string-prefix blocklist to **parser+bitmask flow** (Option B of RCA). String-match was structurally incomplete for IPv6 (multiple equivalent representations: compressed, expanded, mixed v4/v6, dotted-quad embedded). New flow:
   1. Strip IPv6 brackets, lowercase.
