@@ -1063,19 +1063,23 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
         // New logic: Find FIRST valid TLD from left, cut everything after it
         // ═══════════════════════════════════════════════════════════════════════════════
 
-        // Scan segments from left to right, looking for the FIRST valid TLD
+        // OF-1 / BG-13 FIX (2026-05-27): the pre-fix version trimmed at the
+        // FIRST valid TLD found left-to-right, corrupting both legitimate
+        // subdomain chains like info@app.dev.example.com (→ info@app.dev)
+        // and uncommon last-segment TLDs like ceo@tech.app.foo.xyz
+        // (→ ceo@tech.app). This logic is the page-context twin of the
+        // offscreen/parser.js cleanTLD — same fix applied here. Exact-match
+        // branch preserves the email unconditionally; true garbage like
+        // "comwww" or "ittel" is still caught by the starts-with branch
+        // below, which is unambiguous regardless of last-segment shape.
         for (let i = 1; i < domainSegments.length; i++) {
             const segment = domainSegments[i].toLowerCase();
 
-            // Check if this segment is a valid TLD
+            // Exact valid TLD match → preserve the email (see OF-1 / BG-13
+            // FIX above). We cannot safely distinguish "garbage subdomain
+            // with TLD-mid" from "uncommon TLD at end" without a full
+            // Public Suffix List, so the conservative choice is preserve.
             if (VALID_TLDS.includes(segment)) {
-                // Found valid TLD! Cut everything after this point
-                if (i < domainSegments.length - 1) {
-                    // There's garbage after the valid TLD
-                    const cleanSegments = domainSegments.slice(0, i + 1);
-                    return `${localPart}@${cleanSegments.join('.')}`;
-                }
-                // Valid TLD is already at the end, email is clean
                 return email;
             }
 

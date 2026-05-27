@@ -154,3 +154,26 @@
 - **CRITICAL 2025-12-18** — `cleanTLD` left-to-right scan replacing last-segment-only check.
 - **BGW-M5** — `deobfuscateText` expanded patterns.
 - **SL-011** — intentional overlap between TIER1 and TIER2 in `isValidEmail`.
+
+## Bug-Hunter follow-up — OF-1 / BG-13 (2026-05-27 PM)
+
+`cleanTLD` (L498+) aveva DUE punti vulnerabili (entrambi fixati):
+
+1. **STEP 0 preprocessing regex (L503)** — il trailing character class
+   pre-fix includeva il punto, quindi il regex consumava interi
+   subdomain chain. `info@app.dev.example.com` matchava `info@app.dev`
+   come captured group e veniva trimmato (BG-13 / OF-1 corruption).
+   Post-fix: trailing pattern usa un literal-dot esplicito seguito da
+   `[\-\w]+` (no further dots) — STEP 0 fires solo per single-segment
+   garbage tipo `.tatsu`, `.iva`, `.tel`. Loss: il pattern raro
+   multi-dot `.com.tatsu-X-Y.tatsu` non più catturato.
+2. **Main loop exact-match branch (L541)** — pre-fix trimmava al primo
+   TLD valido scan left-to-right (stesso pattern del bug parser.js /
+   TabScraperFallback). Post-fix: preserve unconditionally; il branch
+   starts-with cattura ancora il garbage `comwww` / `ittel`.
+
+Test: `tests/run-of1-bg13-emailextractor-cleantld-node.mjs` (16/16).
+Test pre-esistenti `run-email-validator-tier1-node.mjs` (22/22) e
+`run-email-circuit-breaker-persistence-node.mjs` (18/18) verdi.
+
+Vedi `docs/codebase-map/FINDINGS.md` Appendix C, sezione "Extra findings".

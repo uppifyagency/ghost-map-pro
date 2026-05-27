@@ -470,15 +470,19 @@ Eseguito 2026-05-27 alle ~13:00Z: **357/358 GREEN** su 12 test runner. L'unico f
 | **CT-3** | falso positivo | Commento `findJspbPayload` a riga 154-161 descrive lo stato PRE-FIX (`Pre-fix the depth-20 cap…`), seguito dal `Now: total-work cap (NODE_BUDGET)` a riga 162. Il bug-hunter ha letto solo metà del commento. Codice + commento corretti. |
 | **BG-19** | known-tradeoff | Stop command race è scelta semantica esplicita (hard-stop vs graceful shutdown). `_executeJob` è bounded a job duration via `stop()` await. Già etichettato NEEDS_REVIEW + Skeptic/Referee concordi. |
 
-## Extra findings emersi durante OF-1 (deferred — separate PR)
+## Extra findings emersi durante OF-1 — RESOLVED (2026-05-27 PM)
 
-`cleanTLD` esiste in **3 copie divergenti** nel codebase:
+`cleanTLD` esisteva in **3 copie divergenti** nel codebase. Tutte e 3 ora fixate:
 
-1. ✅ **`offscreen/parser.js:218`** — fixato in questa pass (OF-1)
-2. ⏳ **`background/TabScraperFallback.js:1005`** — versione pre-CO-11. VULNERABILE a BG-13 (`info@app.dev.example.com` → `info@app.dev`). Non-fixata in questa pass per disciplina di scope.
-3. ⏳ **`lib/EmailExtractor.js:498`** — versione con preprocessing regex multi-ext + loop tipo TabScraperFallback. Da verificare se ha lo stesso pattern di bug.
+1. ✅ **`offscreen/parser.js:218`** — fixato in OF-1 pass (commit 39ac301)
+2. ✅ **`background/TabScraperFallback.js:1005`** — fixato in follow-up PR (questo branch). Era versione pre-CO-11, VULNERABILE a BG-13 + OF-1.
+3. ✅ **`lib/EmailExtractor.js:498`** — fixato in follow-up PR (questo branch). Aveva DUE punti vulnerabili: STEP 0 preprocessing regex (trailing class includeva il dot → eat subdomain chains) + main loop (exact-match trim). Entrambi corretti.
 
-**Effort stimato**: 1-2 ore. **Risk**: MEDIUM (3 file produzione, comportamento subtly diverso). **Recommendation**: PR separata che unifica le 3 in un singolo modulo importabile (parallelo a DEBT-1 per `_stripIdentifierPrefix`).
+**EmailExtractor.cleanTLD STEP 0 trade-off**: il preprocessing era stato disegnato per catturare `.com.tatsu`-style template-builder garbage. Il fix lo stringe a single-segment trailing garbage (`.tatsu` ✓, `.tatsu-X-Y.tatsu` ✗). Pattern multi-dot raro per target italian-B2B; safety win per BG-13 / OF-1 prevale.
+
+**Test totali**: 31/31 nuovi (TabScraperFallback 15/15 + EmailExtractor 16/16) + regression sweep 109/109 (email-validator, email-circuit-breaker, obs3-strip-identifier, tab-fallback-storage, bg16-orphan, of1-parser).
+
+**DEBT-1 unification (cleanTLD)**: aggiunto come P2 strategic. Le 3 copie divergono per ragioni runtime (TabScraperFallback gira in page context via executeScript, drop module closures). Unification richiede portare `cleanTLD` come pure-function importabile in tutti e 3 i context (parallelo a `_stripIdentifierPrefix` DEBT-1).
 
 ## Severity reassessment summary
 
