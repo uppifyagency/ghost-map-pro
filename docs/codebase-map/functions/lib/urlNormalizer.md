@@ -24,11 +24,15 @@
   2. **IO7 passthrough:** if URL starts with `import://`, return unchanged.
   3. `new URL(url)`. Require pathname `/maps/place/`.
   4. Extract place identifier via `/\/maps\/place\/([^\/\?#@]+)/`.
-  5. **BUG-URL-Idempotency-Cid (D.3 audit, 2026-05-09):** Look for place CID in TWO equivalent forms and accept either:
-     - SERP data-param shape: `!1s(0x[0-9a-fA-F]+:[0-9a-fA-Fx]+)`
-     - Query-param form this function ITSELF emits as canonical: `[?&]cid=(0x[0-9a-fA-F]+(?::|%3A)0x[0-9a-fA-Fx]+)/i`
+  5. **BUG-URL-Idempotency-Cid (D.3 audit, 2026-05-09) + BUG-2 hardening (PR #69, commit `80f3f68`, 2026-05-26):** Look for place CID in TWO equivalent forms and accept either:
+     - SERP data-param shape: `/!1s(0x[0-9a-fA-F]+:0x[0-9a-fA-F]+)(?=[!&/?#]|$)/`
+     - Query-param form this function ITSELF emits as canonical: `/[?&]cid=(0x[0-9a-fA-F]+(?::|%3A)0x[0-9a-fA-F]+)(?=[!&/?#]|$)/i`
      - Capture group normalized `%3A → :` (raw form). The downstream URL parse in `getCanonicalDbKey` re-encodes back to `%3A`.
      - **Why this matters:** pre-fix only `!1s` was matched, so a second call on an already-canonical URL fell through to the placeIdentifier-only fallback and silently DROPPED the cid → produced a different DB key → caused the v9.8.1 80+ enrichments-dropped bug (commit `eb60ab4`).
+     - **BUG-2 hardening (3 sub-fixes in one PR):**
+       - (a) `[0-9a-fA-Fx]+` → `[0-9a-fA-F]+` — removes literal `x` from hex class (LIB-10 backport from `opportuni-auth.js` commit `ad41f1e`, never propagated here until 2026-05-26).
+       - (b) Line-67 second group missed `0x` literal prefix (asymmetric vs line-68) — added for canonical `0xHEX:0xHEX` form.
+       - (c) Positive-lookahead `(?=[!&/?#]|$)` requires CID to be terminated by a canonical Maps URL delimiter or end-of-string — rejects greedy-truncated matches (e.g. `0xdeadbeef:0xfooxbar` was being truncated to `0xdeadbeef:0xf`).
      - Returns `https://www.google.com/maps/place/<placeIdentifier>?cid=<placeId>`.
   6. **Fallback (no CID):** `encodeURIComponent(decodeURIComponent(placeIdentifier))` for consistency; return `https://www.google.com/maps/place/<normalizedIdentifier>`.
   7. **Final fallback (no `/maps/place/` regex match):** strip `search`+`hash`, strip trailing slashes, return `https://www.google.com<pathname>`.
