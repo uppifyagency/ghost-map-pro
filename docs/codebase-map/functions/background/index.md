@@ -476,12 +476,20 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Side effects:** Ensures offscreen doc; `chrome.runtime.sendMessage({action:'parse_html', target:'offscreen', requestId, payload})`; races against 15s timeout; falls back to `parseHTMLDirect`.
 - **Notes:** P1-001 (requestId correlation), BG-3 (timeout cleared in finally), PATCH #7 (15s timeout).
 
+### `_stripIdentifierPrefix(email)` — line 1930 (NEW, BUG-4)
+- **Visibility:** module-private helper.
+- **Added by:** BUG-4 fix (PR #70, commit `40a9368`, 2026-05-27).
+- **Purpose:** strip Italian CF (16-char letter+digit pattern) or P.IVA (11-digit) prefix accidentally fused with email local-part via DOM-text adjacency (e.g. `GVNRRT64P54A944Oinfo@architetto.it` → `info@architetto.it`).
+- **Source-of-truth:** byte-identical copy of `lib/EmailExtractor.js:_stripIdentifierPrefix` (commit `3ce8b1d` OBS-3 fix). Comment block marks `LAST-SYNCED: 2026-05-26 with lib/EmailExtractor.js`.
+- **Why duplicated (tactical):** `lib/EmailExtractor` is not portable to MV3 contexts that lack `chrome.*` (here: SW dispatcher). Strategic fix (import lib/EmailExtractor) tracked as **DEBT-1** in commit body.
+- **Mirror site:** identical helper also added to `offscreen/parser.js` (primary path, 99% of scrapes). The pattern is duplicated in 2 runtime extractors + lib/EmailExtractor — any future modification to one MUST be mirrored.
+
 ### `parseHTMLDirect(html, url)` — line 1936
 - **Visibility:** module-private (fallback).
 - **Async:** no.
 - **Returns:** `{url, emails:string[], socialLinks:{facebook,instagram,twitter,linkedin}, italianTaxCodes:{partitaIva,codiceFiscale}, title:''}`.
 - **Side effects:** none (pure parsing).
-- **Notes:** FIX-003 (blacklist), FIX-004 (TLD cleaning, unicode prefix), FIX-005 (phone/text prefix), FIX-006 (TLD ordered LENGTH DESC), FIX-007 (multi-extension over-capture trim), BG-13 (extended TLD list), BLOCK-5/MED-001 (centralised CONFIG blacklist), Italian P.IVA + C.F. extraction (4 P.IVA patterns + 1 C.F. pattern).
+- **Notes:** FIX-003 (blacklist), FIX-004 (TLD cleaning, unicode prefix), FIX-005 (phone/text prefix), FIX-006 (TLD ordered LENGTH DESC), FIX-007 (multi-extension over-capture trim), BG-13 (extended TLD list), BLOCK-5/MED-001 (centralised CONFIG blacklist), Italian P.IVA + C.F. extraction (4 P.IVA patterns + 1 C.F. pattern). **BUG-4 (2026-05-27):** invokes `_stripIdentifierPrefix(clean)` at line 2013 (BEFORE the phone-prefix cleanup) to strip CF/P.IVA fused prefix from each extracted email — closes OBS-3 in the fallback path (was previously dead in production).
 
 ### `setupOffscreenDocument()` — line 2099
 - **Visibility:** module-private wrapper.

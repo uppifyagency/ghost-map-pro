@@ -152,16 +152,18 @@ Five separate mirrors of "is this tab ours?" — the comment at lines 244–247 
 #### `extractEmailsFromDOM(emailPatternSource, blacklist)` — line 956 (serialized, runs in PAGE context)
 - Private, sync, **executes inside the target tab** (no closure access to module — receives only its two args).
 - **Local `VALID_TLDS` array** (line 962, sorted long-first to prevent `.com → .co` truncation).
-- **Inner `cleanTLD(email)` function** (lines 972–1019, NSA-Level fix 18 Dec 2025) — scans domain segments LEFT-TO-RIGHT, stops at first valid TLD or first segment that STARTS with a valid TLD (handles concatenated garbage like `comwww`). Examples in docblock.
+- **Nested `_stripIdentifierPrefix(email)` function** (lines 980–996, **NEW-3 post-audit fix 2026-05-27**) — strips Italian Codice Fiscale (16-char shape `[A-Z]{6}[0-9]{2}[A-Z][0-9]{2}[A-Z][0-9]{3}[A-Z]`) or P.IVA (11-digit prefix, only when local-part length > 11) accidentally fused into the email local-part via DOM adjacency. Byte-identical to `lib/EmailExtractor.js:_stripIdentifierPrefix` (OBS-3 commit `3ce8b1d`). **MUST be nested** because the whole function is serialized via `Function.prototype.toString` and injected via `chrome.scripting.executeScript` — closures from the outer module scope are dropped during the cross-isolated-world serialization. **LAST-SYNCED marker** in the doc comment: any change to `lib/EmailExtractor.js:_stripIdentifierPrefix` MUST be mirrored here AND in `offscreen/parser.js` AND `background/index.js` until DEBT-1 unifies via portable import.
+- **Inner `cleanTLD(email)` function** (lines 1006–1053, NSA-Level fix 18 Dec 2025) — scans domain segments LEFT-TO-RIGHT, stops at first valid TLD or first segment that STARTS with a valid TLD (handles concatenated garbage like `comwww`). Examples in docblock.
 - **Extraction sources:**
-  1. `a[href^="mailto:"]` (highest confidence) — lines 1028–1041.
-  2. `document.body.innerText` regex match (lines 1046–1058) with CSS-pattern filtering (no `..`, no leading/trailing `.`).
-  3. `[data-email], [data-mail], input[type="hidden"]` attribute scan (lines 1063–1077).
-  4. Social patterns on `document.body.innerHTML` (lines 1082–1096) — Facebook / Instagram / Twitter|X / LinkedIn `(company|in)`.
-  5. **Italian P.IVA** (lines 1104–1120) — 4 regex variants including `\bPI[:\s]+(\d{11})\b` for footer-short form. Resets `lastIndex = 0` per pattern to be safe under `gi`.
-  6. **Codice Fiscale** (lines 1123–1129) — single strict regex `[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z]` against `fullText.toUpperCase()`.
+  1. `a[href^="mailto:"]` (highest confidence) — lines 1062–1076. **NEW-3:** invokes `_stripIdentifierPrefix(email)` BEFORE `cleanTLD(email)` so DOM-fused CF/P.IVA prefixes are stripped before TLD heuristics run.
+  2. `document.body.innerText` regex match (lines 1081–1093) with CSS-pattern filtering (no `..`, no leading/trailing `.`). **NEW-3:** same `_stripIdentifierPrefix` → `cleanTLD` order.
+  3. `[data-email], [data-mail], input[type="hidden"]` attribute scan (lines 1098–1113). **NEW-3:** same order.
+  4. Social patterns on `document.body.innerHTML` (lines 1116–1131) — Facebook / Instagram / Twitter|X / LinkedIn `(company|in)`.
+  5. **Italian P.IVA** (lines 1138–1154) — 4 regex variants including `\bPI[:\s]+(\d{11})\b` for footer-short form. Resets `lastIndex = 0` per pattern to be safe under `gi`.
+  6. **Codice Fiscale** (lines 1157–1163) — single strict regex `[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z]` against `fullText.toUpperCase()`.
 - **Returns:** `{emails: Array.from(Set), socialLinks, italianTaxCodes}`.
 - **Side-effects in page:** `console.log('[Ghost Map Tab] ✓ Found P.IVA: …')` and `console.log('[Ghost Map Tab] ✓ Found C.F.: …')` — visible in page DevTools.
+- **NEW-3 (BUG-4 post-audit) — 4th runtime extractor parity:** prior to this patch, `extractEmailsFromDOM` was the 4th runtime email extractor (after `offscreen/parser.js:extractEmails`, `background/index.js:parseHTMLDirect`, `lib/EmailExtractor.js:extractClean`) and the ONLY one missing the OBS-3 strip-identifier pass. Tab-fallback path (offscreen+direct fail → popup window injection) was silently saving Italian leads as `gvnrrt64p54a944oinfo@architetto.it` etc. Test parity now 4-way GREEN in `tests/run-obs3-strip-identifier-prefix-node.mjs` (28/28).
 
 #### `cleanupTab(tabId)` — line 1163
 - Private, async, returns `Promise<void>`. Idempotent against double-call and concurrent races.

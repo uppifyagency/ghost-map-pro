@@ -961,6 +961,39 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
     // FIX: Valid TLDs sorted by length descending to prevent truncation (e.g., .com → .co)
     const VALID_TLDS = ['info', 'name', 'tech', 'shop', 'site', 'com', 'org', 'net', 'biz', 'pro', 'app', 'dev', 'it', 'de', 'fr', 'es', 'uk', 'eu', 'io', 'co', 'me', 'tv'];
 
+    // ─── NEW-3 (BUG-4 post-audit, 2026-05-27): nested _stripIdentifierPrefix ──
+    // LAST-SYNCED with lib/EmailExtractor.js:_stripIdentifierPrefix
+    // (commit 3ce8b1d, 2026-05-17 OBS-3 fix; backported to
+    // offscreen/parser.js + background/index.js in commit 40a9368 BUG-4).
+    //
+    // This function is serialized by Function.prototype.toString and
+    // injected into the page context via chrome.scripting.executeScript at
+    // TabScraperFallback.js:928 (extractEmailsFromTab → ScriptInjection).
+    // The page context has no access to module imports — closures from the
+    // outer scope are dropped during serialization. The helper MUST be a
+    // nested function so it survives the serialize→inject round-trip.
+    //
+    // Any change to lib/EmailExtractor.js:_stripIdentifierPrefix MUST be
+    // mirrored here, in offscreen/parser.js:_stripIdentifierPrefix, AND in
+    // background/index.js:_stripIdentifierPrefix. Strategic fix (single
+    // source of truth) is tracked as DEBT-1 next sprint.
+    function _stripIdentifierPrefix(email) {
+        if (typeof email !== 'string') return email;
+        const at = email.indexOf('@');
+        if (at <= 0) return email;
+        const local = email.slice(0, at);
+        const domain = email.slice(at);
+        // Italian Codice Fiscale: 16 chars, [A-Z]{6}[0-9]{2}[A-Z][0-9]{2}[A-Z][0-9]{3}[A-Z]
+        const cfMatch = local.match(/^([A-Z]{6}[0-9]{2}[A-Z][0-9]{2}[A-Z][0-9]{3}[A-Z])(.+)$/i);
+        if (cfMatch) return cfMatch[2] + domain;
+        // Italian P.IVA: 11 digits. Only strip if local-part length > 11
+        // (so "01234567890@example.it" — pure P.IVA local-part — is preserved).
+        if (local.length > 11 && /^\d{11}/.test(local)) {
+            return local.slice(11) + domain;
+        }
+        return email;
+    }
+
     /**
      * Clean email by removing concatenated URLs, P.IVA, and other garbage
      * CRITICAL FIX (18 Dec 2025 - NSA Level): Scan ALL segments LEFT-TO-RIGHT
@@ -1030,6 +1063,7 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
             const href = link.getAttribute('href');
             if (href) {
                 let email = href.replace('mailto:', '').split('?')[0].toLowerCase().trim();
+                email = _stripIdentifierPrefix(email);  // NEW-3 BUG-4 backport: strip CF/P.IVA prefix before TLD cleanup
                 email = cleanTLD(email);  // FIX: Apply TLD cleaning
                 if (email && email.includes('@') && !email.includes(' ')) {
                     const domain = email.split('@')[1];
@@ -1047,6 +1081,7 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
         const textMatches = bodyText.match(emailPattern) || [];
         textMatches.forEach(email => {
             let clean = email.toLowerCase().trim();
+            clean = _stripIdentifierPrefix(clean);  // NEW-3 BUG-4 backport: strip CF/P.IVA prefix before TLD cleanup
             clean = cleanTLD(clean);  // FIX: Apply TLD cleaning
             const domain = clean.split('@')[1];
             if (domain && !blacklist.some(bl => domain.includes(bl))) {
@@ -1068,6 +1103,7 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
             const matches = value.match(emailPattern) || [];
             matches.forEach(email => {
                 let clean = email.toLowerCase().trim();
+                clean = _stripIdentifierPrefix(clean);  // NEW-3 BUG-4 backport: strip CF/P.IVA prefix before TLD cleanup
                 clean = cleanTLD(clean);  // FIX: Apply TLD cleaning
                 const domain = clean.split('@')[1];
                 if (domain && !blacklist.some(bl => domain.includes(bl))) {
