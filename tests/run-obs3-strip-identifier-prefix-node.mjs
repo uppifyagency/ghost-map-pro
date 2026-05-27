@@ -313,6 +313,75 @@ check(
     EXPECTED
 );
 
+// ========================================================================
+// NEW-3 (BUG-4 post-audit, 2026-05-27): 4th runtime extractor parity.
+//
+// Red Hat senior audit identified that BUG-4 missed a 4th runtime
+// extractor: `extractEmailsFromDOM` inside background/TabScraperFallback.js
+// (line 956). This function is SERIALIZED via Function.prototype.toString
+// and INJECTED into the page context by chrome.scripting.executeScript
+// (call site at TabScraperFallback.js:923 extractEmailsFromTab → line 668
+// tab fallback path). It runs when the offscreen + direct-fetch parsers
+// fail and we open a Chrome popup to render the page with JS.
+//
+// Because the function is serialized for injection, `_stripIdentifierPrefix`
+// must be a NESTED function inside extractEmailsFromDOM (closures from the
+// outer module scope are NOT serialized — chrome.scripting drops them).
+//
+// Source-presence assertions verify both:
+//   (a) extractEmailsFromDOM body contains a nested
+//       `function _stripIdentifierPrefix` definition
+//   (b) it INVOKES that helper at least once inside its body
+// plus a behavioral simulation of the mailto cleanup chain.
+// ========================================================================
+
+console.log('\n━━━ NEW-3 (post-audit): 4th extractor parity (TabScraperFallback) ━━━');
+
+const tabScraperSrc = readFileSync(resolve(repoRoot, 'background/TabScraperFallback.js'), 'utf-8');
+const extractEmailsFromDOMBody = sliceFunctionBody(
+    tabScraperSrc,
+    /function\s+extractEmailsFromDOM\s*\([^)]*\)\s*\{/
+);
+
+check(
+    'TabScraperFallback.js:extractEmailsFromDOM body is non-empty (signature found)',
+    extractEmailsFromDOMBody.length > 0,
+    true
+);
+check(
+    'TabScraperFallback.js:extractEmailsFromDOM DEFINES nested _stripIdentifierPrefix',
+    /function\s+_stripIdentifierPrefix\s*\(/.test(extractEmailsFromDOMBody),
+    true
+);
+check(
+    'TabScraperFallback.js:extractEmailsFromDOM INVOKES _stripIdentifierPrefix at least once',
+    /_stripIdentifierPrefix\s*\(/.test(extractEmailsFromDOMBody),
+    true
+);
+
+// Extractor #4 behavioral simulation: extractEmailsFromDOM mailto + text path.
+// Replica of lines 1029-1058 of TabScraperFallback.js — must apply
+// _stripIdentifierPrefix before cleanTLD for parity with extractors 1-3.
+function simulateExtractorTabScraper(text) {
+    const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+    const matches = text.match(emailRegex) || [];
+    const out = [];
+    for (let email of matches) {
+        let clean = email.toLowerCase().trim();
+        // NEW-3 (BUG-4 backport): strip CF/P.IVA before TLD cleanup.
+        clean = _stripIdentifierPrefix(clean);
+        // cleanTLD identity here — fixture has no TLD garbage.
+        out.push(clean);
+    }
+    return out;
+}
+
+check(
+    'Extractor #4 (TabScraperFallback extractEmailsFromDOM) returns clean email on CF fixture',
+    simulateExtractorTabScraper(FUSED_TEXT)[0],
+    EXPECTED
+);
+
 console.log(`\n━━━ Summary ━━━`);
 console.log(`  ✅ Passed: ${passed}`);
 console.log(`  ${failed === 0 ? '✅' : '❌'} Failed: ${failed}`);
