@@ -159,6 +159,53 @@ check('M2: ::1::2 → double :: (rejected, fail-closed)',
 check('M3: 1:2:3:4:5:6:7:8:9 → too many groups (rejected, fail-closed)',
     isPrivateOrSpecialAddr('1:2:3:4:5:6:7:8:9'), true);
 
+// ═══════════════════════════════════════════════════════════════════════
+// POST-AUDIT EXTENSION (NEW-1, 2026-05-27) — RFC enumeration completeness.
+//
+// Red Hat senior audit identified 6 IPv6 special-purpose prefixes that
+// embed-or-tunnel IPv4 payloads (6to4, NAT64-already-covered, Teredo) or
+// are reserved namespaces (site-local-deprecated, benchmarking). These
+// weren't a regression — pre-fix code also let them through — but if the
+// strategy is RFC enumeration, enumerate completely.
+//
+// References:
+//   - RFC 3056 (6to4) — 2002::/16 encapsulates IPv4 in bits 16-47.
+//     2002:7f00:1::, 2002:a00:1::, 2002:a9fe:a9fe:: route via 6to4 relay.
+//   - RFC 4380 (Teredo) — 2001::/32 tunnel for IPv6-over-UDP-over-IPv4.
+//   - RFC 3879 (site-local deprecation) — fec0::/10 still routed by some
+//     legacy stacks; block entire /10 conservatively.
+//   - RFC 5180 (benchmarking) — 2001:2::/48; not production-routable.
+// ═══════════════════════════════════════════════════════════════════════
+console.log('\n━━━ NEW-1 (post-audit): RFC enumeration completeness ━━━');
+
+check('N1: 2002:7f00:1::1 → 6to4 → 127.0.0.1 (rejected) ★',
+    isPrivateOrSpecialAddr('2002:7f00:1::1'), true);
+check('N2: 2002:a00:1::1 → 6to4 → 10.0.0.1 (rejected) ★',
+    isPrivateOrSpecialAddr('2002:a00:1::1'), true);
+check('N3: 2002:a9fe:a9fe::1 → 6to4 → 169.254.169.254 AWS metadata (rejected) ★★CRITICAL',
+    isPrivateOrSpecialAddr('2002:a9fe:a9fe::1'), true);
+check('N4: 2002:0001:0001::1 → 6to4 → 0.1.0.1 reserved 0/8 (rejected)',
+    isPrivateOrSpecialAddr('2002:0001:0001::1'), true);
+check('N5: 2002:0808:0808::1 → 6to4 → 8.8.8.8 public (ALLOWED — control)',
+    isPrivateOrSpecialAddr('2002:0808:0808::1'), false);  // public 8.8.8.8 → 6to4 to it is allowed
+check('N6: 2001:0000::1 → Teredo prefix /32 (rejected)',
+    isPrivateOrSpecialAddr('2001:0000::1'), true);
+check('N7: 2001:0:53aa:64c:1c70:7e7:a9fe:a9fe → Teredo with AWS metadata payload (rejected)',
+    isPrivateOrSpecialAddr('2001:0:53aa:64c:1c70:7e7:a9fe:a9fe'), true);
+check('N8: fec0::1 → RFC 3879 deprecated site-local (rejected)',
+    isPrivateOrSpecialAddr('fec0::1'), true);
+check('N9: fec0:ffff::1 → site-local high range (rejected)',
+    isPrivateOrSpecialAddr('fec0:ffff::1'), true);
+check('N10: 2001:2::1 → RFC 5180 benchmarking (rejected)',
+    isPrivateOrSpecialAddr('2001:2::1'), true);
+
+// Control: 2001:db8::/32 documentation still rejected (no overlap with new rules)
+check('N11: 2001:db8::1 → documentation still rejected (no regression)',
+    isPrivateOrSpecialAddr('2001:db8::1'), true);
+// Control: legitimate 2001 public addresses NOT in special prefixes are still allowed
+check('N12: 2001:4860:4860::8888 → Google DNS over IPv6 (allowed — control)',
+    isPrivateOrSpecialAddr('2001:4860:4860::8888'), false);
+
 console.log(`\n━━━ Summary ━━━`);
 console.log(`  ✅ Passed: ${passed}`);
 console.log(`  ${failed === 0 ? '✅' : '❌'} Failed: ${failed}`);
