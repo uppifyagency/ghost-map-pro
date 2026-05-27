@@ -111,12 +111,13 @@
 
 ## Internal helpers
 
-### `_stripIdentifierPrefix(email)` — line 65 (OBS-3, 2026-05-17)
+### `_stripIdentifierPrefix(email)` — line 65 (OBS-3, 2026-05-17) — **canonical source of 4 copies**
 - **Purpose:** strip Italian identifier prefixes that DOM-text concatenation fuses with email local-parts. Examples observed: `GVNRRT64P54A944Oinfo@robertagiovanardi.it` (CF + info), `33912345678info@x.it` (P.IVA / phone + info).
 - **Algorithm:** Split at `@`. Two heuristics on local part:
   1. **Codice Fiscale prefix:** `^[A-Za-z]{6}\d{2}[A-Za-z]\d{2}[A-Za-z]\d{3}[A-Za-z]` (16 chars). When matched and `local.length > 16`, strip 16 chars.
   2. **P.IVA prefix:** `^\d{11}` (11 digits). When `local.length > 11`, strip 11 chars.
-- **Trade-offs (documented in source):** rejects synthetic legit cases where the entire local-part shaped exactly like a CF or 11-digit P.IVA — judged statistically negligible.
+- **Trade-offs (documented in source):** rejects synthetic legit cases where the entire local-part shaped exactly like a CF or 11-digit P.IVA — judged statistically negligible. Also: any 16-char string matching the CF SHAPE will be stripped even when the 16th char is actually the suffix's first letter (e.g. `GVNRRT64P54A944info` → `nfo`). This accepted over-greedy match is documented in `tests/run-strip-identifier-parity-ci.mjs` fixtures.
+- **NEW-3 + NEW-5 4-way duplication:** after the OBS-3 fix, BUG-4 (commit `40a9368`) backported this helper to 2 runtime extractors (`offscreen/parser.js`, `background/index.js`), and NEW-3 (commit `52ed9a3`, PR #70) added a 4th copy nested inside `background/TabScraperFallback.js:extractEmailsFromDOM` (serialized for page-context injection). **NEW-5 CI parity gate** (PR #76, 2026-05-27, `tests/run-strip-identifier-parity-ci.mjs`) extracts each of the 4 bodies via regex, eval-wraps them, and asserts behavioral parity across a 25-fixture grid (100 parity checks). Exits non-zero on ANY drift — wire into pre-commit / CI to prevent silent semantic divergence until DEBT-1 (strategic: portable `lib/EmailExtractor` import) unifies the 4 copies.
 
 ## Domain-specific knowledge captured
 
