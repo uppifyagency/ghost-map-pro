@@ -28,6 +28,7 @@ None — pure stateless function.
   - `sessionPool` — `SessionPool` MODULE namespace with `.shutdown()` (async).
 - Each `if (component)` guard makes every component OPTIONAL — partial shutdown supported (e.g. tests stop only what they constructed).
 - Each `typeof xxx.<method> === 'function'` guard tolerates passing a placeholder/mock.
+- **BUG-3 Step 1 hardening (PR #72, commit `8e814b5`, 2026-05-27):** each of the 5 phases now has an `else` branch that emits `logger.warn('[INFRASTRUCTURE] <component> missing <method>() method — skipped (likely mis-wired)')`. Previously the `typeof` guard silently absorbed any mis-wiring (e.g. passing the exported `circuitBreaker` Map symbol instead of the module namespace). Production was correct (the wrapper at `background/index.js:2714` compensates), but the trap was latent. Now it's loud.
 - Opens with `logger.info('[INFRASTRUCTURE] Starting coordinated shutdown...')` (line 37).
 - Closes with `logger.info('[INFRASTRUCTURE] Coordinated shutdown complete')` (line 99).
 
