@@ -1,0 +1,87 @@
+{
+  "roadmap": {
+    "project_id": "fix-ipv6-ssrf-bypass",
+    "created_at": "2026-05-27T00:00:00Z",
+    "total_steps": 2,
+    "scope": "bug-fix",
+    "rca_reference": "docs/feature/fix-ipv6-ssrf-bypass/deliver/rca.md",
+    "severity": "CRITICAL",
+    "cwe": "CWE-918",
+    "cvss": 8.5,
+    "paradigm": "OOP",
+    "selected_crafter": "nw-software-crafter",
+    "tdd_phases": ["RED", "GREEN", "COMMIT"]
+  },
+  "phases": [
+    {
+      "id": "01",
+      "name": "Fix IPv6 SSRF bypass (parser+bitmask)",
+      "steps": [
+        {
+          "id": "01-01",
+          "name": "Regression test (RED) — 28 cases for IPv6 SSRF guard",
+          "phase_target": "RED",
+          "criteria": [
+            "Test file tests/run-export-api-ssrf-ipv6-node.mjs created",
+            "16 attack vectors assert isPrivateOrSpecialAddr(hostname) === true (IPv4-mapped, NAT64, expanded forms, documentation, discard-only, multicast, IPv4-compatible deprecated)",
+            "4 happy-path controls assert false (Cloudflare/Google public IPv6, DNS hostnames)",
+            "8 LIB-2 regression cases continue asserting true (existing coverage)",
+            "On PRE-FIX code: 16 attack tests FAIL (RED), 4 happy + 8 regression PASS",
+            "Test runnable via: node tests/run-export-api-ssrf-ipv6-node.mjs"
+          ],
+          "test_file": "tests/run-export-api-ssrf-ipv6-node.mjs",
+          "scenario_name": "IPv6 SSRF bypass — 28 adversarial cases",
+          "files_to_modify": [
+            "tests/run-export-api-ssrf-ipv6-node.mjs (NEW)"
+          ],
+          "implementation_notes": "Pure Node smoke runner (no chrome.* dependencies). Import isPrivateOrSpecialAddr via dynamic ESM import of lib/ExportAPI.js. If chrome.* globals required, stub minimally before import. Use same check() helper pattern as tests/run-obs3-strip-identifier-prefix-node.mjs.",
+          "deps": [],
+          "estimated_effort_minutes": 60
+        },
+        {
+          "id": "01-02",
+          "name": "Fix implementation (GREEN) — Option B parser+bitmask",
+          "phase_target": "GREEN",
+          "criteria": [
+            "Add parseIPv6ToGroups(h) helper in lib/ExportAPI.js — returns uint16[8] or null",
+            "Add isBannedIPv6(g) helper — bitmask matching for: ::1, ::, fe80::/10, fc00::/7, ff00::/8, ::ffff:0:0/96 (recurses to isBannedIPv4), ::/96 IPv4-compat, 64:ff9b::/96 NAT64 (recurses), 64:ff9b:1::/48 NAT64-local, 100::/64 discard, 2001:db8::/32 documentation",
+            "Extract isBannedIPv4(a,b,c,d) helper from inline logic (DRY)",
+            "Rewrite isPrivateOrSpecialAddr to use parser+bitmask flow",
+            "Fail-closed: parseIPv6ToGroups returns null → isPrivateOrSpecialAddr returns true (reject)",
+            "All 28 tests from 01-01 PASS",
+            "No regression on other ExportAPI tests if exist (verify)",
+            "Commit message follows conventional format: fix(export-api): ..."
+          ],
+          "test_file": "tests/run-export-api-ssrf-ipv6-node.mjs",
+          "scenario_name": "Same 28 cases — all GREEN post-fix",
+          "files_to_modify": [
+            "lib/ExportAPI.js (rewrite isPrivateOrSpecialAddr + add 3 helpers, ~80 LOC)"
+          ],
+          "implementation_notes": "Reference rca.md §4 Option B for exact pseudocode. parseIPv6ToGroups handles: compressed (::), expanded (0:0:0:0:), dotted-quad embedded (::ffff:127.0.0.1). isBannedIPv6 handles all 10+ banned ranges via bitmask. isBannedIPv4 deduplicates IPv4 reject logic (shared with v4-mapped recursion).",
+          "deps": ["01-01"],
+          "estimated_effort_minutes": 120
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "status": "approved",
+    "approved_by": "user (Phase 2 review)",
+    "approved_at": "2026-05-27T00:00:00Z",
+    "approval_method": "AskUserQuestion -> Option B + nw-deliver formal",
+    "skipped_architect_dispatch": true,
+    "reason": "Bug-fix scope with complete RCA + explicit fix proposal. Solution-architect dispatch would replicate the RCA's Section 4 Option B without adding value. User explicitly approved this scope."
+  },
+  "phases_in_scope": [
+    "Step 3 — Execute (01-01 RED, 01-02 GREEN)",
+    "Step 6 — Integrity verification (des-verify-integrity)",
+    "Step 7 — Finalize (commit on branch, no push)"
+  ],
+  "phases_skipped": [
+    "Step 3.5 — Post-merge integration gate (no acceptance suite for bug-fix)",
+    "Step 4 — Adversarial review (rigor.review_enabled=false for bug-fix scope)",
+    "Step 5 — Mutation testing (rigor.mutation_enabled=false for 80-LOC bug-fix)",
+    "Step 8 — Retrospective (skip if clean execution)",
+    "Step 9 — Report (replaced by in-line user communication)"
+  ]
+}
