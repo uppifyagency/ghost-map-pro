@@ -20,7 +20,7 @@
 - `setupOffscreenDocument as setupOffscreenDocumentModule, ensureOffscreenReady as ensureOffscreenReadyModule` from `./offscreen-manager.js` — offscreen-doc lifecycle.
 - `AreaSearch` default from `./area-search.js` — Tile-search controller (singleton class).
 - `extractMissingWebsites, pauseWebsiteExtraction, resumeWebsiteExtraction, stopWebsiteExtraction, getWebsiteExtractionStatus` from `./website-extractor.js`.
-- `ExportAPI, API_MESSAGE_TYPES` from `../lib/ExportAPI.js` — REST-style external API surface.
+- `ExportAPI, cleanupInvalidWebhooks, API_MESSAGE_TYPES` from `../lib/ExportAPI.js` — REST-style external API surface. **BUG-1 NEW-2 (commit `bbc5eab+`, 2026-05-27):** added `cleanupInvalidWebhooks` import for retroactive webhook re-validation at SW init (closes the gap where webhooks registered under the pre-fix `isPrivateOrSpecialAddr` remain armed in `chrome.storage.local` across SW evictions).
 - `resetStatistics, getStatistics, setSessionPoolForStats` from `../lib/Statistics.js` — telemetry singleton.
 - `resetSessionPool, initializeSessionPool, shutdownSessionPool` from `../lib/SessionPool.js`.
 - `initializeSystemMonitor, stopSystemMonitor, getSystemMonitor` from `../lib/SystemMonitor.js`.
