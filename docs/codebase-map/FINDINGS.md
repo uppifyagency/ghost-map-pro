@@ -444,3 +444,58 @@ Eseguito 2026-05-27 alle ~13:00Z: **357/358 GREEN** su 12 test runner. L'unico f
 - **PRIMA di toccare un SSRF guard** (qualunque file che chiami `fetch()` con hostname user-derived) consultare `docs/security-audit.md` Appendix A (RFC enumeration checklist, DEBT-4).
 - **PRIMA di modificare `_stripIdentifierPrefix`** in QUALUNQUE delle 4 copie, eseguire `node tests/run-strip-identifier-parity-ci.mjs` — exit non-zero on drift.
 - **PRIMA di modificare la wire-up di `shutdownInfrastructure`** verificare `lib/CircuitBreaker.js` line 545+ (DEBT-3 frozen namespace) e `getInfraMiswireTelemetry()` per misurare regressioni in produzione.
+
+---
+
+# APPENDIX C — Bug-Hunter supplementary pass outcome (2026-05-27 PM)
+
+> Pass adversarial supplementare condotto su 58 file produzione documentati. 32 raw findings → 8 REAL_BUG ufficiali + 1 NEEDS_REVIEW. **Review unbiased ha riclassificato 2 false-positive (1 era declassed-by-comment, 1 era misreading)** prima dei fix.
+
+## Confermati e fixati (6 di 8)
+
+| ID | Sev orig → reale | File | Fix |
+|---|---|---|---|
+| **CT-1** | HIGH → HIGH | `content/gmb/detail-fetcher.js:360` | Rimossi `stats.failed++` + `consecutiveFails++` dal branch non-retryable (status 400). Pre-fix path 400 contava doppio → kill-switch trippava a 2 failure invece di 3. Test: `tests/run-ct1-detail-fetcher-killswitch-double-increment-node.mjs` (12/12) |
+| **CT-4** | HIGH → MEDIUM | `content/gmb/observer.js:182` | Rimosso short-circuit `event.origin &&`. Falsy origin (`""`, `null`) ora rigettato. Sfruttabilità reale teorica (nessun sender legit produce falsy origin) ma fix zero-cost. Test: `tests/run-ct4-observer-origin-check-falsy-node.mjs` (6/6) |
+| **OF-1** | MEDIUM → MEDIUM | `offscreen/parser.js:247` | **Fix proposto dal hunter era SBAGLIATO** (avrebbe reintrodotto BG-13). Fix corretto: rimosso completamente il trim su exact-match branch. Garbage `comwww` ancora catturato dal branch starts-with. Test: `tests/run-of1-parser-cleantld-uncommon-tld-node.mjs` (15/15) |
+| **UI-2** | HIGH → LOW | `ui/area-search-modal.js:432-469` | Severity gonfiata: timer non accumula (riga 465 clera precedente), callback idempotente. Fix di hygiene: `clearTimeout` + null in `closeAreaSearchModal`. Test: `tests/run-ui2-area-search-warning-timer-cleanup-node.mjs` (3/3) |
+| **BG-16** | HIGH → HIGH | `background/TabScraperFallback.js:1005-1047` | `_trackActiveTab` ora ritorna boolean + 1 retry transient; `createTab` rollback (chiusura popup) on track failure. Pre-fix silent fail orfanava il popup invisibile a `forceCleanupAllTabs`. Test: `tests/run-bg16-trackactivetab-silent-fail-orphan-node.mjs` (13/13) |
+| **LIB-4** | MEDIUM → MEDIUM | `lib/ExportAPI.js:1597` | Counter merge in `triggerWebhooks` ora atomic sotto `_webhookMutex` via local deltas Map + re-read. HTTP fetches restano paralleli. Chiude debt esplicitamente noto (commento riga 849-854 pre-fix). Test: `tests/run-lib4-webhook-stats-race-node.mjs` (9/9) |
+
+## Declassificati durante review unbiased (3 di 9)
+
+| ID | Categoria | Razionale |
+|---|---|---|
+| **CT-2** | known-tradeoff | Race 1.5s anemic-state già etichettata `documented design choice (per comments 701-713)` dal findings.json stesso. NON è un bug, è una scelta. Non rifixarla. |
+| **CT-3** | falso positivo | Commento `findJspbPayload` a riga 154-161 descrive lo stato PRE-FIX (`Pre-fix the depth-20 cap…`), seguito dal `Now: total-work cap (NODE_BUDGET)` a riga 162. Il bug-hunter ha letto solo metà del commento. Codice + commento corretti. |
+| **BG-19** | known-tradeoff | Stop command race è scelta semantica esplicita (hard-stop vs graceful shutdown). `_executeJob` è bounded a job duration via `stop()` await. Già etichettato NEEDS_REVIEW + Skeptic/Referee concordi. |
+
+## Extra findings emersi durante OF-1 (deferred — separate PR)
+
+`cleanTLD` esiste in **3 copie divergenti** nel codebase:
+
+1. ✅ **`offscreen/parser.js:218`** — fixato in questa pass (OF-1)
+2. ⏳ **`background/TabScraperFallback.js:1005`** — versione pre-CO-11. VULNERABILE a BG-13 (`info@app.dev.example.com` → `info@app.dev`). Non-fixata in questa pass per disciplina di scope.
+3. ⏳ **`lib/EmailExtractor.js:498`** — versione con preprocessing regex multi-ext + loop tipo TabScraperFallback. Da verificare se ha lo stesso pattern di bug.
+
+**Effort stimato**: 1-2 ore. **Risk**: MEDIUM (3 file produzione, comportamento subtly diverso). **Recommendation**: PR separata che unifica le 3 in un singolo modulo importabile (parallelo a DEBT-1 per `_stripIdentifierPrefix`).
+
+## Severity reassessment summary
+
+Il report del bug-hunter aveva:
+- 4 HIGH, 3 MEDIUM, 1 LOW
+
+Dopo review unbiased + verification:
+- 2 HIGH (CT-1, BG-16) — correttamente classificate
+- 2 MEDIUM downgrade (CT-4 da HIGH — exploit teorico; UI-2 da HIGH a LOW — no accumulo, no crash)
+- 1 MEDIUM mantenuto (LIB-4 — lost telemetry update)
+- 1 MEDIUM mantenuto (OF-1)
+- 3 declassificati (CT-2, CT-3, BG-19)
+
+**Hunter precision adjusted**: 6/32 = **18.75%** veri bug (vs 25% claimed). Skeptic+Referee accuracy: ~88% (1 falso positivo non rilevato — CT-3).
+
+## Per agent futuri
+
+- **PRIMA di toccare `cleanTLD`** in qualunque dei 3 file, leggere questo appendix C — unification è P2 strategic.
+- **PRIMA di re-flaggare CT-2/BG-19** come bug, leggere il commento del codice che li dichiara known-tradeoff.
+- **PRIMA di "fix" un commento di documentazione apparentemente sbagliato**, rileggere il commento intero — spesso il "post-fix" segue il "pre-fix" descritto.

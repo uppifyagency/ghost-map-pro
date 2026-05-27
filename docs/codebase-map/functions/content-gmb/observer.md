@@ -296,3 +296,14 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - **BLOCK-3 / CRIT-006** — `_pendingElements` orphan cleanup, 60 s timeout / 30 s sweep (lines 59, 74–76, 144–145, 1244–1263).
 - **M1-PERF1** — cache `container.innerText` to avoid double reflow (line 1115).
 - **Step 03-03** — `sanitizeBusinessData` on every outbound payload (lines 20–21, 690–696, 1169).
+
+## Bug-Hunter supplementary pass (2026-05-27) — CT-4
+
+Origin-check del state-map listener (L182) reso strict. Pre-fix
+`if (event.origin && event.origin !== location.origin) return;`
+short-circuit lasciava passare messaggi con origin falsy (`""`, `null`).
+Post-fix: `if (event.origin !== location.origin) return;` — falsy
+sempre rigettato. Sender legit nel codebase usano tutti
+`window.postMessage(..., location.origin)`, quindi zero impatto su
+flow validi. Test: `tests/run-ct4-observer-origin-check-falsy-node.mjs`
+(6/6). Vedi `docs/codebase-map/FINDINGS.md` Appendix C.

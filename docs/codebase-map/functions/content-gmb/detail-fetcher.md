@@ -235,3 +235,16 @@ None as exports (IIFE, no module system). Surface is:
 - Sibling MAIN-world: `content/gmb/maps-state-watcher.js`.
 - Docs: `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md` (referenced at
   L23–L24).
+
+## Bug-Hunter supplementary pass (2026-05-27) — CT-1
+
+`fetchPlaceDetail` (L341–L392) double-increment del kill-switch fixato.
+Pre-fix il branch non-retryable (status 400 && !rateLimited) eseguiva
+`stats.failed++` + `consecutiveFails++` PRIMA del break, e il post-loop
+ripeteva le stesse increment — risultato: ogni status-400 contava come
+2 failure, quindi `killSwitchAfterFails: 3` trippava dopo 2 failure
+reali invece di 3. Post-fix: il branch non-retryable fa solo `break`,
+il post-loop è l'unica sede di counting. Test:
+`tests/run-ct1-detail-fetcher-killswitch-double-increment-node.mjs`
+(12/12). Test di kill-switch signal pre-esistente (53 assert) ancora
+verde. Vedi `docs/codebase-map/FINDINGS.md` Appendix C.

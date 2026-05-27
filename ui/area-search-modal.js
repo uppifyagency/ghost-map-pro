@@ -516,6 +516,15 @@ async function openAreaSearchModal() {
 
 function closeAreaSearchModal() {
     document.getElementById('areaSearchModal').style.display = 'none';
+    // UI-2 FIX (2026-05-27): clear pending warning-banner auto-hide timer
+    // so it does not fire after the modal closes. The pre-fix timer was
+    // a leaked resource — its callback was idempotent (banner element
+    // still in DOM) but it kept a slot in the browser timer queue and
+    // resurfaced as a stale banner on rapid close/reopen cycles.
+    if (_areaSearchWarningTimer !== null) {
+        clearTimeout(_areaSearchWarningTimer);
+        _areaSearchWarningTimer = null;
+    }
 }
 
 function showConfigView() {

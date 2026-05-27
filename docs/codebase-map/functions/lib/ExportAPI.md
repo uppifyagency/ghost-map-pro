@@ -225,3 +225,23 @@ Line 1482: `logger.info('[ExportAPI] Module loaded - Step 3/3 Complete (Webhooks
 
 ## SW eviction
 No persisted-state custom mirror in this module. API key and webhooks list live exclusively in `chrome.storage.local` (eviction-safe by definition). The `_webhookMutex` lives in module scope and resets on SW wake (acceptable — no in-flight critical section can survive eviction because all mutex-acquire callers are async chrome.runtime message handlers).
+
+## Bug-Hunter supplementary pass (2026-05-27) — LIB-4
+
+`triggerWebhooks` (L1473+) ora applica gli stat-update under
+`_webhookMutex`. Pre-fix il commento a L849–854 documentava esplicitamente
+il debt: "trigger-side race is loss-of-telemetry-stat only … left for a
+follow-up scoped fix." Questo IS quel follow-up. Pattern:
+- HTTP fetches restano paralleli via Promise.allSettled (no serializzazione
+  della latency utente)
+- Ogni callback aggrega deltas in `statDeltas: Map<id, {succ, fail, lastTriggered}>`
+  invece di mutare direttamente il snapshot condiviso
+- Post-batch: `_webhookMutex.runExclusive` apre la sezione critica, fa
+  re-read del ledger, applica i deltas, salva. Atomico vs altre
+  triggerWebhooks/register/unregister concorrenti.
+
+Test: `tests/run-lib4-webhook-stats-race-node.mjs` (9/9). Test pre-esistenti
+`run-export-api-webhook-host-structured-log-node.mjs` (23/23) e
+`run-export-api-webhook-revalidation-node.mjs` (19/19) verdi.
+
+Vedi `docs/codebase-map/FINDINGS.md` Appendix C.

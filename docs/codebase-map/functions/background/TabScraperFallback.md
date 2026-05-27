@@ -308,3 +308,24 @@ No other persistence written by this module. The `chrome.windows.remove` and tab
 - **`extractEmailsFromDOM`** runs in page context with no module-state access and no per-pattern test coverage; the `cleanTLD` LEFT-TO-RIGHT scan is documented but unverified by automated tests.
 - **`cleanupTab` recovery path** (lines 1196–1216) gates `chrome.windows.remove` on `win.type === 'popup'` — comment explicitly notes that without this guard the function could close the user's main browsing window. No test asserts this invariant.
 - **SW-startup race** in `_installTabCloseTelemetry` (line 317–320 comment): `onRemoved` events arriving before the ledger-read resolves misclassify as UNTRACKED. Documented as acceptable; not testable without controlled timing harness.
+
+## Bug-Hunter supplementary pass (2026-05-27) — BG-16
+
+`_trackActiveTab` (L119–L158) hardened contro silent storage failure.
+Pre-fix `await _activeTabsState.set(...)` era wrappato in try/catch
+che ingoiava qualsiasi errore al livello debug e ritornava void; il
+mirror in-memory aveva il tabId ma il ledger persistente no. Su
+eviction successiva il tab diventava orfano invisibile a
+`forceCleanupAllTabs` (che legge dal ledger). Post-fix:
+- 1 retry transient con backoff 50ms
+- ritorno `Promise<boolean>` esplicito (false su definitive failure)
+- log a WARN su definitive failure (era debug, invisibile in prod)
+- `createTab` (L810+) consuma il return e rolla back il popup window
+  appena creato se track fallisce — preferendo aborted extraction
+  a orphan popup invisibile
+
+Test: `tests/run-bg16-trackactivetab-silent-fail-orphan-node.mjs` (13/13).
+Test pre-esistenti `run-tab-fallback-active-tabs-storage-node.mjs` (13/13)
+e `run-f02-drain-deadtab-node.mjs` (15/15) verdi.
+
+Vedi `docs/codebase-map/FINDINGS.md` Appendix C.

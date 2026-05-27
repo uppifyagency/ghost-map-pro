@@ -223,43 +223,42 @@ function cleanTLD(email) {
     const domainSegments = domainPart.split('.');
     if (domainSegments.length < 2) return email;
 
-    // CO-11 FIX (2026-05-10): pre-fix this function scanned left-to-right
-    // and trimmed at the FIRST valid-TLD segment. That correctly cleaned
-    // garbage-attached cases like "hotmail.comwww.agenziaaltolario.com" →
-    // "hotmail.com" BUT incorrectly truncated legitimate subdomain emails:
+    // CO-11 FIX (2026-05-10) + OF-1 FIX (2026-05-27): pre-CO-11 the function
+    // scanned left-to-right and trimmed at the FIRST valid-TLD segment. That
+    // correctly cleaned garbage-attached cases like
+    // "hotmail.comwww.agenziaaltolario.com" → "hotmail.com" BUT incorrectly
+    // truncated legitimate subdomain emails such as
     //   info@app.dev.example.com   → info@app.dev          (3 segments lost)
     //   foo@webmail.pro.brand.it   → foo@webmail.pro       (lost)
     //   admin@info.shop.brand.com  → admin@info.shop       (lost)
-    // because `.app`, `.dev`, `.pro`, `.shop`, `.tech`, `.info`, `.name`,
-    // `.mobi`, `.site` are all valid TLDs (extended list in BG-13) that
-    // can ALSO appear as subdomain labels.
+    // because labels like .app/.dev/.pro/.shop/.tech/.info/.name/.mobi/.site
+    // are also valid TLDs that can appear as subdomain labels.
     //
-    // Fix: keep the original scan order (exact-match BEFORE starts-with,
-    // critical so `.com` doesn't get trimmed to `.co` via the starts-with
-    // path). Add a single guard on the exact-match branch: if the LAST
-    // segment is itself a valid TLD, the domain is well-formed and any
-    // mid-segment exact-TLD match is a subdomain label — DON'T trim.
-    // The starts-with branch is unchanged: `comwww` etc. are always
-    // garbage regardless of last-segment shape.
-    const lastIdx = domainSegments.length - 1;
-    const lastIsValidTld = VALID_TLDS.includes(domainSegments[lastIdx].toLowerCase());
-
+    // CO-11 introduced a guard that prevented the trim when the LAST segment
+    // was a known TLD (treat as subdomain chain). However, that guard was
+    // incomplete: when the last segment was an UNCOMMON TLD not in
+    // VALID_TLDS (e.g. .xyz, .ai, .custom), the guard flipped permissive and
+    // the original corruption returned:
+    //   ceo@tech.app.foo.xyz       → ceo@tech.app          (OF-1 bug)
+    //
+    // OF-1 FIX: drop the exact-match trim entirely. Both branches of the
+    // guard were wrong — if the last segment is a known TLD the email is
+    // well-formed and must be preserved (CO-11 intent), and if it is not
+    // we cannot tell apart "garbage subdomain with TLD-mid" from "uncommon
+    // TLD at end", so the conservative choice is also to preserve. True
+    // garbage like "comwww" is still caught by the starts-with branch
+    // below, which does not depend on last-segment shape.
     for (let i = 1; i < domainSegments.length; i++) {
         const segment = domainSegments[i].toLowerCase();
 
-        // Exact valid TLD match
+        // Exact valid TLD match → always preserve (see OF-1 FIX comment above).
         if (VALID_TLDS.includes(segment)) {
-            // CO-11 GUARD: only trim if last segment is NOT itself a TLD.
-            // Otherwise we are inside a subdomain chain (preserve).
-            if (!lastIsValidTld && i < lastIdx) {
-                const cleanSegments = domainSegments.slice(0, i + 1);
-                return `${localPart}@${cleanSegments.join('.')}`;
-            }
-            return email; // either last is TLD (subdomain chain) or i === lastIdx (already clean)
+            return email;
         }
 
         // Starts-with-TLD garbage pattern (e.g. "comwww" → "com").
-        // Unchanged from pre-fix — this case is unambiguous garbage.
+        // Unchanged from pre-fix — this case is unambiguous garbage and
+        // safely identifies trailing junk regardless of last-segment shape.
         for (const validTLD of VALID_TLDS) {
             if (segment.startsWith(validTLD) && segment.length > validTLD.length) {
                 const cleanSegments = domainSegments.slice(0, i + 1);

@@ -302,3 +302,18 @@ deduplicated.
   `extraction.social.platforms`).
 - Sibling but *not imported*: `lib/EmailExtractor.js`,
   `lib/EmailValidator.js` — Wave 3 dedup candidates.
+
+## Bug-Hunter supplementary pass (2026-05-27) — OF-1
+
+`cleanTLD` (L218–L273) fixato per non corrompere email con TLD non in
+`VALID_TLDS`. Pre-fix la CO-11 guard ribaltava in modalità trim-aggressivo
+quando l'ultimo segmento non era TLD noto: `ceo@tech.app.foo.xyz` →
+`ceo@tech.app`. Post-fix: il branch exact-match preserva sempre l'email;
+il garbage detection rimane sul branch starts-with (`comwww` → `com`).
+Test: `tests/run-of1-parser-cleantld-uncommon-tld-node.mjs` (15/15).
+
+**`cleanTLD` esiste in 3 copie divergenti** nel codebase. Solo questa è
+stata fixata in questo pass. Le altre due
+(`background/TabScraperFallback.js:1005`, `lib/EmailExtractor.js:498`)
+sono extra-finding deferred — vedi `docs/codebase-map/FINDINGS.md`
+Appendix C "Extra findings".

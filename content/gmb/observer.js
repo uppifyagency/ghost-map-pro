@@ -179,7 +179,15 @@ export class DOMObserver {
                 // origin-based — same-origin messages cannot be spoofed by
                 // a cross-frame attacker, and our payload schema is
                 // additionally validated below.
-                if (event.origin && event.origin !== location.origin) return;
+                // CT-4 FIX (2026-05-27): strict origin equality. The previous
+                // guard used a truthy short-circuit on event.origin, which
+                // allowed messages with a falsy origin (empty string, null)
+                // to bypass the same-origin check. Every legitimate sender
+                // in the codebase calls window.postMessage(..., location.origin),
+                // so the browser always sets event.origin to a non-empty
+                // string for valid traffic — removing the short-circuit has
+                // zero behavioural cost on valid flows and closes the bypass.
+                if (event.origin !== location.origin) return;
                 const data = event.data;
                 // R-DETAIL-FETCH (v9.8): bridge MAIN→ISOLATED for the
                 // detail-fetcher feature flag. detail-fetcher.js (MAIN)

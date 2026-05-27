@@ -356,10 +356,12 @@
                 if (stats.latencyMs.length > 200) stats.latencyMs.shift();
                 return result;
             }
-            // Non-retryable
+            // Non-retryable (CT-1 FIX 2026-05-27): break only — the post-loop
+            // code below counts the failure exactly once. Pre-fix this branch
+            // incremented stats.failed + consecutiveFails AND then fell through
+            // to the post-loop which incremented them again, causing the
+            // kill-switch to trip after 2 non-retryable failures instead of 3.
             if (result.status === 400 && !result.rateLimited) {
-                stats.failed++;
-                consecutiveFails++;
                 break;
             }
             if (result.rateLimited) stats.rateLimited++;

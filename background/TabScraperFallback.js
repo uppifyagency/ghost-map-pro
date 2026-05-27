@@ -113,23 +113,52 @@ const _activeTabsState = createSessionState('tab_fallback.active_tabs', []);
 /**
  * Add a tab id to the persisted active-tabs ledger. Called immediately after
  * chrome.tabs.create succeeds.
+ *
+ * BG-16 FIX (2026-05-27): returns a boolean so the caller (createTab) can
+ * roll back the just-created popup window on definitive storage failure.
+ * Pre-fix the function swallowed any storage.session.set() error at debug
+ * level and returned void; the in-memory mirror still contained the tabId
+ * but the persisted ledger did not, so a subsequent SW eviction + rehydrate
+ * lost the entry and forceCleanupAllTabs (which reads the persisted ledger)
+ * left the popup as an orphan invisible to the user.
+ *
+ * Behaviour:
+ *   - returns true on successful persist (including idempotent already-present)
+ *   - returns false on definitive failure after one transient retry
+ *   - retries once with a small backoff to absorb transient I/O glitches
+ *   - logs at WARN (not debug) so production telemetry surfaces the failure
+ *
  * @private
  * @param {number} tabId
+ * @returns {Promise<boolean>} true on persist success, false on definitive failure
  */
 async function _trackActiveTab(tabId) {
-    if (typeof tabId !== 'number' || !Number.isFinite(tabId)) return;
+    if (typeof tabId !== 'number' || !Number.isFinite(tabId)) return false;
     // OBS-2: keep in-memory mirror in sync for sync onRemoved listener.
     _activeTabsInMemory.add(tabId);
-    try {
-        const current = await _activeTabsState.get();
-        const arr = Array.isArray(current) ? current : [];
-        if (!arr.includes(tabId)) {
-            await _activeTabsState.set([...arr, tabId]);
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const current = await _activeTabsState.get();
+            const arr = Array.isArray(current) ? current : [];
+            if (!arr.includes(tabId)) {
+                await _activeTabsState.set([...arr, tabId]);
+            }
+            return true;
+        } catch (e) {
+            lastErr = e;
+            if (attempt === 0) {
+                // Brief backoff for transient errors (storage quota momentarily
+                // saturated, IndexedDB lock, etc.). 50ms is short enough to not
+                // delay the happy path observably if the retry succeeds.
+                await new Promise(r => setTimeout(r, 50));
+            }
         }
-    } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logger.debug('[TAB FALLBACK] _trackActiveTab failed:', msg);
     }
+    const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    logger.warn('[TAB FALLBACK] _trackActiveTab definitive failure after retry, tab will orphan if caller does not rollback:', msg);
+    return false;
 }
 
 /**
@@ -836,7 +865,22 @@ async function createTab(url, config) {
         }
 
         // Track for cleanup (B5-4: persisted ledger, eviction-safe)
-        await _trackActiveTab(innerTab.id);
+        // BG-16 FIX (2026-05-27): consume the return value so we can roll
+        // back the just-created popup window if the persisted ledger write
+        // failed definitively. Pre-fix this was fire-and-forget — a storage
+        // failure left an in-memory-only entry that was lost on SW eviction,
+        // turning the popup into an orphan that forceCleanupAllTabs could
+        // not see (it reads from the persisted ledger).
+        const tracked = await _trackActiveTab(innerTab.id);
+        if (!tracked) {
+            logger.warn(`[TAB] _trackActiveTab failed for tab ${innerTab.id}; closing popup to avoid orphan`);
+            // Mark the close as ours so the onRemoved telemetry doesn't
+            // misclassify it as an external removal.
+            _recordOwnRemove({ windowId: popupWindow.id }, 'createTab-track-rollback');
+            await chrome.windows.remove(popupWindow.id).catch(() => { });
+            _activeTabsInMemory.delete(innerTab.id);
+            return null;
+        }
 
         // BG-1 FIX (2026-05-10): removed dead `activeTabs.add(innerTab.id)` —
         // `activeTabs` was an in-memory Set superseded by the B5-4 persisted
