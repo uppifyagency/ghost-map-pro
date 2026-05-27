@@ -200,6 +200,11 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 - **Timeout:** `AbortController` with `setTimeout(10000ms)` (line 1247). OBS-1 (2026-05-17): the abort reason is an explicit `DOMException('webhook fetch timeout 10000ms host=<hostname>', 'AbortError')` (line 1248); the `err.name === 'AbortError'` check at line 1293 maps it to UI string `'Timeout'`; the webhook URL path/query is deliberately omitted from the reason (user-controlled, may contain secrets) — only hostname is included.
 - **Parallel fan-out:** `Promise.allSettled` over all matching enabled webhooks.
 - Updates `webhook.lastTriggered = Date.now()` + `successCount`/`failureCount` per delivery.
+- **DEBT-5 structured per-delivery logging (PR #75, 2026-05-27):** three token-stable log lines complement the aggregate counters. Each delivery emits exactly one of:
+  - **Success (HTTP 2xx)** → `logger.info('[ExportAPI] webhook delivered host=<hostname> event=<event> id=<id> status=<httpStatus> ms=<latency>')`
+  - **HTTP failure (non-2xx)** → `logger.warn('[ExportAPI] webhook delivery FAILED host=<hostname> event=<event> id=<id> status=<httpStatus> ms=<latency>')`
+  - **Network / abort / TLS error** → `logger.warn('[ExportAPI] webhook delivery ERROR host=<hostname> event=<event> id=<id> reason=<err.message or "Timeout"> ms=<latency>')`
+  Privacy invariant (matches OBS-1 abort reason): **only hostname is emitted**, never path/query — user-controlled and may contain secrets. Field order is stable so log parsers can split on whitespace. Enables retroactive anomaly detection: a SOC dev can grep `host=` patterns to find malicious destinations that fired between attacker registration and `cleanupInvalidWebhooks()` running.
 - **LIB-4 caveat (lines 850–854):** `triggerWebhooks` is INTENTIONALLY NOT wrapped in `_webhookMutex` — wrapping would serialize concurrent webhook deliveries, undesirable. The race is loss-of-telemetry-stats only (success/failure counts may drift on concurrent triggers), not security-critical. Left for follow-up scoped fix.
 
 #### `healthCheck()` — line 1317 (sync), `getVersionInfo()` — line 1337 (sync).
