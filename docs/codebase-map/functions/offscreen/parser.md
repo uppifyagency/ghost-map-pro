@@ -153,11 +153,18 @@ module-internal.
      malformed pages) throw on `querySelectorAll`.
   3. **Regex extract** (L298, L334): `/[a-zA-Z0-9._%+-]+@
      [a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g`.
-  4. **Per-match cleanup** (L336–L393): lowercase + trim; strip
-     unicode-escape prefixes (`u003e`/`u003c`, L340), URL-encoded
-     `%20` (L343), phone-number prefixes `02-66106053info@` →
-     `info@` (L346), Italian text-label prefixes `informazioni`/
-     `italia`/etc (L349), leading dots (L352).
+  4. **Per-match cleanup** (L336–L393): lowercase + trim;
+     **BUG-4 / OBS-3 backport (PR #70, commit `40a9368`, 2026-05-27):**
+     `_stripIdentifierPrefix(clean)` invoked FIRST (before phone-prefix
+     cleanup) — strips Italian CF (16-char) or P.IVA (11-digit) prefix
+     fused into local-part via DOM-text adjacency (e.g.
+     `GVNRRT64P54A944Oinfo@architetto.it` → `info@architetto.it`).
+     Standalone function defined at L296+ (NEW), byte-identical to
+     `lib/EmailExtractor.js:_stripIdentifierPrefix` with LAST-SYNCED
+     marker. Then continues with: strip unicode-escape prefixes
+     (`u003e`/`u003c`, L340), URL-encoded `%20` (L343), phone-number
+     prefixes `02-66106053info@` → `info@` (L346), Italian text-label
+     prefixes `informazioni`/`italia`/etc (L349), leading dots (L352).
   5. **Multi-extension cleanup** (FIX-007, L358–L361): match `^(.+@
      ...\.(TLD))` where TLDs are length-DESC ordered to prevent
      `.com` → `.co` truncation. Applied **before** `cleanTLD` because
