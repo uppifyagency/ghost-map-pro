@@ -432,7 +432,7 @@ Red Hat senior verification audit dopo il merge dei 5 BUG ha identificato 5 gap 
 |---|---|---|---|
 | **DEBT-1** | P2 strategic | ⏳ aperto | EmailExtractor unification — rendere `lib/EmailExtractor` portabile a offscreen + page context, collassare le 4 copie di `_stripIdentifierPrefix` in single import. ~2-3h, MEDIUM risk. Subsume NEW-5. |
 | **DEBT-2** | P2 (richiede metrics gate) | ⏳ aperto | CB classifier completo per call site 1223 + 1925 in `email-scraper-v2.js`. Richiede feature flag `CONFIG.adaptiveCircuitBands` + 1 settimana metrics observation per banda. HIGHER risk per le aggressive bands (TIMEOUT 12× faster, HTTP_429 3× faster). |
-| **DEBT-NEW-6** | P3 | ⏳ aperto | **Surfaced during DEBT-4 (this sprint):** `isBannedIPv4` non enumera RFC 5737 documentation (192.0.2/24, 198.51.100/24, 203.0.113/24) e RFC 2544 benchmarking (198.18/15). Public DNS non risolve a questi range → attack potential bounded, ma vale completare l'enumerazione. Effort ~20min, ZERO risk. Vedi `docs/security-audit.md` Appendix A §1. |
+| **DEBT-NEW-6** | P3 | ✅ chiuso 2026-05-27 PM | RFC 5737 documentation (192.0.2/24, 198.51.100/24, 203.0.113/24) + RFC 2544 benchmarking (198.18/15) aggiunti a `isBannedIPv4`. Test: `tests/run-debt-new-6-rfc-5737-2544-ipv4-node.mjs` (30/30, comprende v4-mapped IPv6 + 8 neighbour IPs anti-over-banning). SSRF IPv6 regression test (43/43) ancora verde. |
 
 ## Verification sweep totale (post-sprint)
 
