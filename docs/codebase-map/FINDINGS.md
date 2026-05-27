@@ -394,3 +394,53 @@ Cose fattibili in < 1 giornata ciascuna, con riferimento agli smell.
 - Wave 2 ha **smentito 2 ipotesi Wave 1** (`devLogger` waste prod, `index.js` god object) e **confermato 1** (persistence multi-layer race).
 - I findings con 📊 hanno citazione `file:line` nei file `functions/<layer>/<file>.md` corrispondenti.
 - Le stime di effort sono per developer single-tasking; aggiungere 50% per integration/review.
+
+---
+
+# APPENDIX B — Doc-driven bug-hunt sprint outcome (2026-05-27)
+
+> Sprint condotto leggendo la codebase-map come *primary source* per identificare bug latenti. **5 BUG originali + 5 DEBT/NEW post-audit** identificati e risolti, tutti mergiati in `main` lo stesso giorno. Questa appendice traccia gli outcome così che agent futuri vedano cosa è già stato chiuso.
+
+## 5 BUG originali (doc-driven hunt)
+
+| ID | Severity | Componente | PR | Status | Test net |
+|---|---|---|---|---|---|
+| **BUG-1** | CRITICAL CWE-918 CVSS 8.5 | `lib/ExportAPI.js::isPrivateOrSpecialAddr` — IPv6 SSRF bypass (4 RFC cat → 28 cat enumerate) | #73 | ✅ merged 10:19Z | 43/43 |
+| **BUG-2** | HIGH | `lib/urlNormalizer.js` — CID regex over-permissive (`[0-9a-fA-Fx]+` + missing `0x` + greedy truncation) | #69 | ✅ merged 10:18Z | 19/20 (1 E4 pre-existing ortogonale) |
+| **BUG-3** | P2 (declassed) | `lib/infrastructure.js::shutdownInfrastructure` — mis-wire trap latente (Map vs namespace ambiguity) | #72 | ✅ merged 10:18Z | 11/11 |
+| **BUG-4** | HIGH | OBS-3 fix `_stripIdentifierPrefix` non backportato ai 2 runtime extractor (`offscreen/parser.js`, `background/index.js:parseHTMLDirect`) | #70 | ✅ merged 10:19Z | 24/24 (pre-NEW-3) |
+| **BUG-5** | MEDIUM-HIGH | `background/email-scraper-v2.js` — CB cooldown `errorType` non propagato a 2 di 4 call site → DEFAULT 3min invece dell'adaptive band corretta | #71 | ✅ merged 10:18Z | 15/15 |
+
+## 5 DEBT/NEW post-audit
+
+Red Hat senior verification audit dopo il merge dei 5 BUG ha identificato 5 gap addizionali, tutti chiusi nelle 24h successive:
+
+| ID | Tipo | Cosa | PR | Status |
+|---|---|---|---|---|
+| **NEW-1** | Extension BUG-1 | 4 prefissi IPv6 mancanti dal bitmask (6to4, Teredo, fec0, 2001:2) — non regressione ma RFC enumeration incompleta | #74 (commit `bbc5eab`) | ✅ |
+| **NEW-2** | Extension BUG-1 | Two-layer webhook re-validation: (1) `cleanupInvalidWebhooks()` startup orchestration, (2) fire-time guard in `triggerWebhooks`. Chiude il gap "validation only at registration" | #73 (commit `bd38ae3`) | ✅ |
+| **NEW-3** | Extension BUG-4 | 4° extractor mancante (`background/TabScraperFallback.js:extractEmailsFromDOM` — nested per page-context injection via `chrome.scripting.executeScript`). Necessario perché closures dal modulo scope sono droppate dalla serializzazione MV3 | #70 (commit `52ed9a3`) | ✅ |
+| **NEW-4** | Extension BUG-3 | Telemetry counter + `getInfraMiswireTelemetry()` esposto via `globalThis` per visibility produzione del mis-wire warn (originalmente solo dev-console) | #78 | ✅ |
+| **NEW-5** | Extension BUG-4 | CI parity gate `tests/run-strip-identifier-parity-ci.mjs` per le 4 copie di `_stripIdentifierPrefix` — regex-extract+eval+25-fixture grid, exit non-zero on drift. Insurance fino a DEBT-1 (unification) | #76 | ✅ |
+| **DEBT-3** | Structural close BUG-3 RCA Root Cause A | Rename `circuitBreaker` Map → `_circuitBreakerStateMap`; espone `circuitBreaker` come `Object.freeze({...11 fn API...})`. Il defensive warn BUG-3 resta come belt-and-suspenders | #74 | ✅ |
+| **DEBT-4** | Procedural | Appendix A in `docs/security-audit.md`: RFC enumeration checklist (15 IPv6 + 13 IPv4 prefix + parser correctness + validation discipline + mandatory test invocation) | #77 | ✅ |
+| **DEBT-5** | Observability | Per-delivery structured webhook log: `[ExportAPI] webhook delivered\|FAILED\|ERROR host=… event=… id=… status=…\|reason=… ms=…`. Privacy invariant: hostname only, no path/query | #75 | ✅ |
+
+## DEBT residui ancora aperti
+
+| ID | Severity | Status | Note |
+|---|---|---|---|
+| **DEBT-1** | P2 strategic | ⏳ aperto | EmailExtractor unification — rendere `lib/EmailExtractor` portabile a offscreen + page context, collassare le 4 copie di `_stripIdentifierPrefix` in single import. ~2-3h, MEDIUM risk. Subsume NEW-5. |
+| **DEBT-2** | P2 (richiede metrics gate) | ⏳ aperto | CB classifier completo per call site 1223 + 1925 in `email-scraper-v2.js`. Richiede feature flag `CONFIG.adaptiveCircuitBands` + 1 settimana metrics observation per banda. HIGHER risk per le aggressive bands (TIMEOUT 12× faster, HTTP_429 3× faster). |
+| **DEBT-NEW-6** | P3 | ⏳ aperto | **Surfaced during DEBT-4 (this sprint):** `isBannedIPv4` non enumera RFC 5737 documentation (192.0.2/24, 198.51.100/24, 203.0.113/24) e RFC 2544 benchmarking (198.18/15). Public DNS non risolve a questi range → attack potential bounded, ma vale completare l'enumerazione. Effort ~20min, ZERO risk. Vedi `docs/security-audit.md` Appendix A §1. |
+
+## Verification sweep totale (post-sprint)
+
+Eseguito 2026-05-27 alle ~13:00Z: **357/358 GREEN** su 12 test runner. L'unico fail (E4 BUG-2 runner) è esplicitamente etichettato `PRE-EXISTING BROKEN on HEAD`, ortogonale ai 10 fix dello sprint. Dettagli in `docs/codebase-map/layers/tests.md` § "Aggiornamenti post bug-hunt sprint".
+
+## Per agent futuri che leggono questa mappa
+
+- **PRIMA di proporre fix per BUG-1/2/3/4/5 o per le sezioni §2.5 / §6.1 / etc.** consultare questa appendice — molti issue sono già chiusi.
+- **PRIMA di toccare un SSRF guard** (qualunque file che chiami `fetch()` con hostname user-derived) consultare `docs/security-audit.md` Appendix A (RFC enumeration checklist, DEBT-4).
+- **PRIMA di modificare `_stripIdentifierPrefix`** in QUALUNQUE delle 4 copie, eseguire `node tests/run-strip-identifier-parity-ci.mjs` — exit non-zero on drift.
+- **PRIMA di modificare la wire-up di `shutdownInfrastructure`** verificare `lib/CircuitBreaker.js` line 545+ (DEBT-3 frozen namespace) e `getInfraMiswireTelemetry()` per misurare regressioni in produzione.

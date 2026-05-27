@@ -1,13 +1,13 @@
 # Layer: tests/
 
 > **Status:** Overview-level mapping.
-> **Generated:** 2026-05-26
-> **Note:** Conteggi file dell'agente differiscono dal mio (92 vs 38) perché include `.mjs` smoke runners + sottocartelle non viste nel mio inventario iniziale.
+> **Generated:** 2026-05-26 (Wave 1) — **Refreshed:** 2026-05-27 (post bug-hunt sprint)
+> **Note:** Conteggi file dell'agente differiscono dal mio iniziale (92 vs 38) perché include `.mjs` smoke runners + sottocartelle non viste nel mio inventario iniziale. Dopo il bug-hunt sprint 2026-05-27 il totale è ulteriormente cresciuto (vedi sezione "Aggiornamenti post bug-hunt sprint" sotto).
 
 ## Overview
 
 - **Framework:** test runner custom leggero (`test-utils.js`) + smoke runner Node.js (audit di logica pura).
-- **Total files:** 92 (per agente) | **Total LOC:** ~21.4k
+- **Total files:** ~124 (post-sprint) | **Node `.mjs` runners:** 67 (+8 dalla baseline Wave 1) | **Total LOC:** ~24k
 - **Nessuno script `test` in package.json** — i test sono invocati direttamente (browser via HTML harness, Node via CLI).
 
 ## Categorizzazione
@@ -15,7 +15,7 @@
 | Type | Files | LOC | Note |
 |---|---|---|---|
 | Unit/Integration (browser) | 23 | 4.257 | ES6 modules, `expect()` custom, mock Chrome API |
-| Node smoke runners (`.mjs`) | 58 | 13.512 | Logica pura, audit falsy-defaults, pattern pre/post-fix |
+| Node smoke runners (`.mjs`) | 67 | ~16k | Logica pura, audit falsy-defaults, pattern pre/post-fix, regression nets bug-hunt 2026-05 |
 | Bugfix/repro (`.js`) | 8 | 1.873 | Fixture per singolo incidente (es. CSP blocking, priority logic) |
 | Test infrastructure | 3 | 1.742 | `test-utils.js` (~351 LOC), fixtures, helpers |
 
@@ -25,17 +25,40 @@
 - **JobQueue** — 9 test (mutation guards, token bucket, exponential backoff)
 - **SelectorEngine** — 9 test (circuit breaker, telemetry aggregation)
 - **Statistics** — 7 test (percentile calc, falsy-zero → `??` migration)
-- **EmailExtractor** — 6 test (Cloudflare decoder, tier-1 validation)
+- **EmailExtractor** — 6 test (Cloudflare decoder, tier-1 validation) + parità 4-way con runtime extractor (NEW-5)
 - **FingerprintGenerator** — 5 test (logica pura)
 - **area-search** — 16 test (state persistence, tiling bounds, warning handlers)
 - **db** — 9 test (race conditions, batch save transaction completion)
+- **ExportAPI** — **4 test (post bug-hunt)**: `data-exporter.test.js` + `run-export-api-ssrf-ipv6-node.mjs` (43 SSRF cases) + `run-export-api-webhook-revalidation-node.mjs` (19 NEW-2 cases) + `run-export-api-webhook-host-structured-log-node.mjs` (23 DEBT-5 cases)
+- **CircuitBreaker** — **6 test**: `circuit-breaker.test.js` + `run-email-circuit-breaker-persistence-node.mjs` (18 cases) + `run-circuit-breaker-eviction-safe-node.mjs` (21 cases) + `run-circuitbreaker-namespace-rename-node.mjs` (20 DEBT-3 cases) + `run-cb-cooldown-errortype-propagation-node.mjs` (15 BUG-5 cases) + `_circuitBreakerStateMap` direct fixture
+- **infrastructure** — **2 test (post bug-hunt)**: `run-infrastructure-mis-wiring-defensive-warn-node.mjs` (11 BUG-3 cases) + `run-infrastructure-miswire-telemetry-node.mjs` (40 NEW-4 cases)
+- **urlNormalizer** — **2 test**: `url_canonical.test.js` (15 cases) + `run-url-normalizer-bug2-node.mjs` (20 BUG-2 cases incl. 1 pre-existing E4)
+- **strip-identifier (cross-cutting)** — **2 test**: `run-obs3-strip-identifier-prefix-node.mjs` (28 BUG-4 + NEW-3 4-way cases) + `run-strip-identifier-parity-ci.mjs` (100 NEW-5 parity checks via regex-extract+eval)
 
-### Sotto-testati (gap)
-- **ExportAPI** (1.482 LOC) — 1 test (`data-exporter.test.js`)
-- **email-scraper-v2** (2.034 LOC) — 3 test (copertura minima vs dimensione)
-- **TabScraperFallback** (1.334 LOC) — **0 test dedicati**
+### Sotto-testati (gap, post-sprint)
+- **email-scraper-v2** (2.034 LOC) — 3 test storici + 1 BUG-5 source-presence; copertura comportamentale ancora minima vs dimensione modulo
+- **TabScraperFallback** (1.334 LOC) — **ancora 0 test dedicati** al modulo. Coperto solo indirettamente via NEW-3 (4-way parity sul nested `_stripIdentifierPrefix`) — `extractEmailsFromTab`, `cleanupTab`, popup-window orchestration restano untested.
 - **SessionPool** (1.029 LOC) — 3 test
 - **sidepanel.js** (2.220 LOC) — 5 test
+
+## Aggiornamenti post bug-hunt sprint (2026-05-27)
+
+Otto nuovi test runner aggiunti durante lo sprint (10 PR merged: 5 BUG + 5 DEBT/NEW):
+
+| File | Coverage | PR |
+|---|---|---|
+| `run-export-api-ssrf-ipv6-node.mjs` | BUG-1 + NEW-1 IPv6 SSRF (43 cases — 28 attack + 4 happy + 8 LIB-2 regression + 3 fail-closed) | #73 + #74 |
+| `run-export-api-webhook-revalidation-node.mjs` | BUG-1 NEW-2 two-layer webhook re-validation (19 cases) | #73 |
+| `run-export-api-webhook-host-structured-log-node.mjs` | DEBT-5 structured per-delivery logging (23 cases) | #75 |
+| `run-url-normalizer-bug2-node.mjs` | BUG-2 CID regex strictness (20 cases — 4 BUG-2 + 16 regression) | #69 |
+| `run-infrastructure-mis-wiring-defensive-warn-node.mjs` | BUG-3 + DEBT-3 import-shape (11 cases) | #72 + #74 |
+| `run-infrastructure-miswire-telemetry-node.mjs` | NEW-4 telemetry counters + globalThis (40 cases) | #78 |
+| `run-circuitbreaker-namespace-rename-node.mjs` | DEBT-3 Map/namespace separation (20 cases) | #74 |
+| `run-cb-cooldown-errortype-propagation-node.mjs` | BUG-5 CB errorType propagation (15 cases) | #71 |
+| `run-strip-identifier-parity-ci.mjs` | NEW-5 4-way `_stripIdentifierPrefix` parity gate (100 checks = 25 fixture × 4 impl) | #76 |
+| `run-obs3-strip-identifier-prefix-node.mjs` (esteso) | BUG-4 backport → NEW-3 4-way (28 cases, era 16) | #70 + #76 |
+
+**Sweep totale post-sprint:** 357/358 GREEN (1 E4 pre-existing in BUG-2 runner, ortogonale ai fix dello sprint). Tutti i 5 BUG originali + 5 DEBT/NEW post-audit verificati via regression net.
 
 ## Infrastruttura
 
