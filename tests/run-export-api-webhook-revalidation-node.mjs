@@ -178,9 +178,9 @@ storage['ghost_map_webhooks'] = [
 ];
 
 const r = await cleanupInvalidWebhooks();
-check('orchestration returns shape {removed, kept}',
-    r && typeof r.removed === 'number' && typeof r.kept === 'number');
-check('orchestration removed=2 kept=2', r.removed === 2 && r.kept === 2,
+check('orchestration returns shape {removed: Array, kept: number}',
+    r && Array.isArray(r.removed) && typeof r.kept === 'number');
+check('orchestration removed=2 kept=2', r.removed.length === 2 && r.kept === 2,
     `removed=${r.removed} kept=${r.kept}`);
 check('storage now contains only valid entries',
     storage['ghost_map_webhooks'].length === 2 &&
@@ -188,13 +188,14 @@ check('storage now contains only valid entries',
 
 // Idempotency: second call → no-op (already clean)
 const r2 = await cleanupInvalidWebhooks();
-check('second call → removed=0 kept=2 (idempotent)',
-    r2.removed === 0 && r2.kept === 2);
+check('second call → removed.length=0 kept=2 (idempotent)',
+    r2.removed.length === 0 && r2.kept === 2);
 
 // Empty storage → safe
 storage['ghost_map_webhooks'] = [];
 const r3 = await cleanupInvalidWebhooks();
-check('empty storage → removed=0 kept=0', r3.removed === 0 && r3.kept === 0);
+check('empty storage → removed.length=0 kept=0',
+    r3.removed.length === 0 && r3.kept === 0);
 
 console.log(`\n━━━ Summary ━━━`);
 console.log(`  ✅ Passed: ${passed}`);
