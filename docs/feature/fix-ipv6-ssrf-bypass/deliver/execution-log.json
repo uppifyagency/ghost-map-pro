@@ -15,6 +15,62 @@
       "s": "EXECUTED",
       "d": "PASS",
       "t": "2026-05-27T08:51:27Z"
+    },
+    {
+      "sid": "01-02",
+      "p": "COMMIT",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-05-27T08:52:04Z"
+    },
+    {
+      "sid": "01-01",
+      "p": "PREPARE",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-05-27T08:52:39Z"
+    },
+    {
+      "sid": "01-01",
+      "p": "RED_UNIT",
+      "s": "SKIPPED",
+      "d": "NOT_APPLICABLE: regression net IS port-to-port acceptance test at SSRF guard driving port; no separate unit decomposition needed per ADR-025 3-phase canon",
+      "t": "2026-05-27T08:52:49Z"
+    },
+    {
+      "sid": "01-01",
+      "p": "GREEN",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-05-27T08:52:54Z"
+    },
+    {
+      "sid": "01-01",
+      "p": "COMMIT",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-05-27T08:52:54Z"
+    },
+    {
+      "sid": "01-02",
+      "p": "PREPARE",
+      "s": "EXECUTED",
+      "d": "PASS",
+      "t": "2026-05-27T08:53:07Z"
+    },
+    {
+      "sid": "01-02",
+      "p": "RED_ACCEPTANCE",
+      "s": "SKIPPED",
+      "d": "NOT_APPLICABLE: acceptance regression net authored at step 01-01; step 01-02 is the GREEN implementation step (Option B parser+bitmask) consuming the same test",
+      "t": "2026-05-27T08:53:07Z"
+    },
+    {
+      "sid": "01-02",
+      "p": "RED_UNIT",
+      "s": "SKIPPED",
+      "d": "NOT_APPLICABLE: same regression net at 01-01 covers all behaviors at SSRF guard driving port; no separate unit phase",
+      "t": "2026-05-27T08:53:07Z"
     }
   ]
 }
