@@ -18,7 +18,7 @@
 - `_CIRCUIT_SCHEMA_VERSION = 1` (line 98).
 
 ### Module-level state (singletons, module-scope Map/Set/let)
-- `circuitBreaker: Map<string, CircuitState>` (line 91) — in-memory truth; **also exported** (line 542). `CircuitState` shape: `{failures: number, openedAt: number, halfOpen: boolean, halfOpenAttempts: number, lastError: string|null, cooldownMultiplier: number}`.
+- `_circuitBreakerStateMap: Map<string, CircuitState>` (line 91, DEBT-3 rename 2026-05-27) — in-memory truth; **also exported** (line 580). Pre-DEBT-3 the symbol was named `circuitBreaker`, colliding with the namespace expectation that the rest of the codebase had — see DEBT-3 block-comment at line 545 of `CircuitBreaker.js`. The leading underscore + descriptive suffix make the BUG-3 trap (passing the Map where a namespace is expected) structurally impossible at the binding site. `CircuitState` shape: `{failures: number, openedAt: number, halfOpen: boolean, halfOpenAttempts: number, lastError: string|null, cooldownMultiplier: number}`.
 - `cleanupTimer: number|null` (line 95) — `setInterval` ID for periodic cleanup. SW-eviction-safe (re-armed on wake by top-level `startCleanupTimer()` call).
 - `_circuitBreakerState: SessionStateAPI` (line 99) — `createSessionState` wrapper bound to `_CIRCUIT_STORAGE_KEY` with default `{version: 1, entries: {}}`.
 - `_persistDebounceTimer: number|null` (line 106) — `setTimeout` ID for the 100 ms debounced persist; eviction inside this window can drop the latest mutation (documented trade-off, lines 83–85, 105–106).
@@ -66,8 +66,11 @@
 ### `stopCleanupTimer()` — line 530
 - Clears the interval and nulls `cleanupTimer`.
 
-### Named re-exports (line 542)
-- `circuitBreaker` (the Map itself), `ADAPTIVE_COOLDOWNS` (the constants), `getCooldownForError` (the helper).
+### Named re-exports (line 580, DEBT-3 2026-05-27)
+- `_circuitBreakerStateMap` — the raw Map (renamed from `circuitBreaker` pre-DEBT-3; for tests / introspection only).
+- `ADAPTIVE_COOLDOWNS` — the cooldown table constants.
+- `getCooldownForError` — the band classifier helper.
+- **`circuitBreaker`** — **NEW shape (DEBT-3)**: `Object.freeze({ isCircuitOpen, isGlobalCircuitOpen, getRemainingCooldown, recordSuccess, recordFailure, cleanup, getStats, reset, startCleanupTimer, stopCleanupTimer, getCooldownForError })`. The frozen API namespace. Closes Root Cause A of BUG-3 RCA: `shutdownInfrastructure({ circuitBreaker: ... })` consumers now receive a proper namespace with `stopCleanupTimer` callable; `Object.freeze` prevents accidental reassignment of any method.
 
 ## Internal functions (non-exported)
 

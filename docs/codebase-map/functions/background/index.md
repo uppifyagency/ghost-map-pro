@@ -30,7 +30,7 @@
 - `validateMessageSender` from `./message-validator.js` — defense-in-depth M2-SEC1 origin check.
 - `safeMerge` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03).
 - `shutdownInfrastructure` from `../lib/infrastructure.js` — Step 03-04 coordinated shutdown.
-- `* as circuitBreakerModule` from `../lib/CircuitBreaker.js` — **namespace import** (BUG-3 Step 1, PR #72 commit `8e814b5`, 2026-05-27; previously was `stopCleanupTimer as stopCircuitBreakerTimer`). Migration to namespace makes the API contract with `shutdownInfrastructure` explicit and avoids the latent trap of passing the exported `circuitBreaker` Map symbol (same name). At line 2714, passed as-is: `circuitBreaker: circuitBreakerModule` — the namespace satisfies `{stopCleanupTimer}` without an inline wrapper object.
+- `{ circuitBreaker }` from `../lib/CircuitBreaker.js` — **named import of the frozen namespace** (DEBT-3, PR #74, 2026-05-27; previously `import * as circuitBreakerModule` in BUG-3 Step 1 PR #72 `8e814b5`; even earlier `stopCleanupTimer as stopCircuitBreakerTimer`). Post-DEBT-3 the symbol `circuitBreaker` is an `Object.freeze({...public functions...})` exported by `CircuitBreaker.js` (lines ~545–579); the raw state Map is renamed `_circuitBreakerStateMap`. The trap that BUG-3 Step 1 mitigated with a defensive warn is now structurally closed at the binding site. At line ~2781, passed directly: `circuitBreaker,` — shorthand property satisfies the `{ stopCleanupTimer }` contract without indirection.
 - `createSessionState` from `../lib/swState.js` — chrome.storage.session-backed state cells.
 - `installDevLogger` from `../lib/devLogger.js` — forwards SW console output to local dev server (dev-only).
 

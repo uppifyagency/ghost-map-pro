@@ -97,7 +97,12 @@ import { validateMessageSender } from './message-validator.js';
 import { safeMerge } from '../lib/sanitize.js';
 // Step 03-04: Coordinated infrastructure shutdown
 import { shutdownInfrastructure } from '../lib/infrastructure.js';
-import * as circuitBreakerModule from '../lib/CircuitBreaker.js';
+// DEBT-3 (2026-05-27): `circuitBreaker` is now an explicit frozen
+// namespace export from CircuitBreaker.js (Object.freeze({ ...public fns })).
+// The pre-DEBT-3 trap — exported Map with the same name — is renamed to
+// `_circuitBreakerStateMap`. The wide `import * as` is no longer needed:
+// the named import gets the same API surface with intent expressed.
+import { circuitBreaker } from '../lib/CircuitBreaker.js';
 import { createSessionState } from '../lib/swState.js';
 
 // 2026-05-15: dev log bridge. When loaded as unpacked (CONFIG.isDevelopment
@@ -2772,13 +2777,14 @@ chrome.runtime.onSuspend?.addListener?.(() => {
                     jobQueue,
                     systemMonitor: getSystemMonitor(),
                     autoScaler: getAutoScaler(),
-                    // BUG-3: pass the module namespace explicitly. The namespace
-                    // satisfies the { stopCleanupTimer } contract expected by
-                    // shutdownInfrastructure without the indirection of a wrapper
-                    // object. Avoids the latent API trap where the exported
-                    // `circuitBreaker` Map (same name) could be passed by mistake.
-                    // See lib/infrastructure.js JSDoc.
-                    circuitBreaker: circuitBreakerModule,
+                    // BUG-3 + DEBT-3 (2026-05-27): pass the frozen namespace
+                    // exported by CircuitBreaker.js. Post-DEBT-3 this is a
+                    // proper Object.freeze({...public fns}) — distinct from
+                    // `_circuitBreakerStateMap` (the raw Map) — so the
+                    // BUG-3 trap (mistakenly passing the Map) is structurally
+                    // impossible at the import site. The defensive warn in
+                    // shutdownInfrastructure stays as belt-and-suspenders.
+                    circuitBreaker,
                     sessionPool: { shutdown: shutdownSessionPool }
                 });
                 return { kind: 'completed' };

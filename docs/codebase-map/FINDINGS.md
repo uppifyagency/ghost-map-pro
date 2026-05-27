@@ -111,12 +111,13 @@ Questi sono **fatti**, non ipotesi. Ogni voce ha citazione `file:line`.
 
 **Effort:** 1 giornata.
 
-### 2.5 🆕 `CircuitBreaker.js:542` — Map re-exported senza persist gating (P1 race)
+### 2.5 ✅ `CircuitBreaker.js:91+580` — Map re-export RESOLVED (DEBT-3, PR #74, 2026-05-27)
 
-📊 In `lib/CircuitBreaker.js:542`, il `circuitBreaker` Map è re-exported direttamente. Qualunque modulo esterno che muta la Map **bypassa** il debounce-flush 100ms (`recordSuccess`/`recordFailure` sono i soli writer che programmano persist).
+📊 ~~In `lib/CircuitBreaker.js:542`, il `circuitBreaker` Map è re-exported direttamente.~~ **Chiuso da DEBT-3:** la Map è stata rinominata `_circuitBreakerStateMap` (lib/CircuitBreaker.js:91) e un nuovo export `circuitBreaker = Object.freeze({ isCircuitOpen, recordSuccess, recordFailure, ..., stopCleanupTimer })` espone la sola superficie API. Consumer esterni che semanticamente vogliono il namespace (es. `background/index.js`) importano `{ circuitBreaker }` e ottengono il frozen object; chi vuole la Map raw per test/introspection deve esplicitamente importare `{ _circuitBreakerStateMap }`. Il punto sul persist gating resta valido (qualsiasi mutazione esterna alla Map bypassa il debounce 100ms), ma è ora un trade-off esplicito riservato a `tests/` / DevTools.
 
-**Fix:** esporre solo l'API (`isCircuitOpen`, `recordSuccess`, `recordFailure`) e marcare la Map `Object.freeze` o convertirla a `WeakMap` privata.
-**Effort:** 30 min + grep per chiamanti esterni.
+Issue collegato: **Root Cause A di BUG-3 RCA** (mis-wire trap in shutdownInfrastructure) — chiuso strutturalmente dallo stesso patch.
+
+Riferimenti: `lib/CircuitBreaker.js:544-580` block-comment + `docs/codebase-map/functions/lib/CircuitBreaker.md` §"Named re-exports".
 
 ### 2.6 🆕 `ExportAPI.js:1365-1372` — webhook actions fuori da `protectedActions` (P1 sicurezza)
 
@@ -376,7 +377,7 @@ Cose fattibili in < 1 giornata ciascuna, con riferimento agli smell.
 | QW-11 | Verificare se `chrome.runtime.onSuspend` fa flush sincrono di CB/SessionPool | grep onSuspend | 30 min | §6.1 |
 | QW-12 | Verificare se `ServiceContainer.get()` è single-flight su Promise async | `lib/ServiceContainer.js` | 30 min | §6.2 |
 | QW-13 | Aggiungere phase-transition guards in `sidepanel.js` | ui/sidepanel | 1h | §1.3 |
-| QW-14 | Freeze/incapsulate `circuitBreaker` Map export | lib/CircuitBreaker | 30 min | §2.5 |
+| ~~QW-14~~ | ~~Freeze/incapsulate `circuitBreaker` Map export~~ ✅ DONE — DEBT-3 PR #74 2026-05-27 | lib/CircuitBreaker | 45 min | §2.5 |
 | QW-15 | Decidere policy webhook actions vs protectedActions | lib/ExportAPI | 1h | §2.6 |
 | QW-16 | UA SitemapDiscovery via FingerprintGenerator | lib/SitemapDiscovery | 1h | §2.7 |
 | QW-17 | Correggere conteggio città in `geo-grid.js` header (61 non 65) | lib/geo-grid | 5 min | §2.10 |

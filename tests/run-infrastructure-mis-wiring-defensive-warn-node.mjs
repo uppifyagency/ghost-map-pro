@@ -68,9 +68,27 @@ check('Phase: circuitBreaker has defensive warn for missing stopCleanupTimer()',
 check('Phase: sessionPool has defensive warn for missing shutdown()',
     phaseHasDefensiveWarn(infraSrc, 'sessionPool', 'shutdown'), true);
 
-// ━━━ background/index.js: namespace import instead of single-symbol ━━━
-check('background/index.js imports CircuitBreaker as namespace (* as)',
-    /import\s+\*\s+as\s+\w+\s+from\s+['"]\.\.\/lib\/CircuitBreaker\.js['"]/.test(bgSrc), true);
+// ━━━ background/index.js: safe import shape (BUG-3 + DEBT-3) ━━━
+// Pre-BUG-3: `import { stopCleanupTimer as stopCircuitBreakerTimer }` —
+// callable but easy to mis-wrap.
+// BUG-3 Step 1: `import * as circuitBreakerModule` (namespace import; the
+// whole module surface is bound to one symbol).
+// DEBT-3 (2026-05-27): `import { circuitBreaker }` — the new frozen
+// Object.freeze namespace export. Equivalent safety since the raw Map
+// is now renamed `_circuitBreakerStateMap` — the BUG-3 trap is
+// structurally impossible regardless of import shape, but we still want
+// a positive assertion that the import comes from CircuitBreaker.js and
+// does NOT grab the renamed Map symbol.
+const cbImportRegex = /import\s+(?:\*\s+as\s+\w+|\{\s*circuitBreaker\b[^}]*\})\s+from\s+['"]\.\.\/lib\/CircuitBreaker\.js['"]/;
+check('background/index.js imports CircuitBreaker via safe shape (namespace OR `{ circuitBreaker }`)',
+    cbImportRegex.test(bgSrc), true);
+// Tighter check: scan only ACTUAL import statements from CircuitBreaker.js
+// (not comments / not narrative text), and assert none of them grab the
+// raw state Map. This is the DEBT-3 invariant in symbol-binding form.
+const cbImportLines = (bgSrc.match(/^import\s+.*from\s+['"]\.\.\/lib\/CircuitBreaker\.js['"];?$/gm) || []);
+const cbImportsGrabRawMap = cbImportLines.some(line => /_circuitBreakerStateMap/.test(line));
+check('background/index.js import statements do NOT bind `_circuitBreakerStateMap` (DEBT-3 trap closed at binding site)',
+    !cbImportsGrabRawMap, true);
 
 // ━━━ Behavioral: simulate mis-wiring with stubbed console.warn ━━━
 

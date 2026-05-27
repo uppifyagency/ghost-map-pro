@@ -29,6 +29,7 @@ None — pure stateless function.
 - Each `if (component)` guard makes every component OPTIONAL — partial shutdown supported (e.g. tests stop only what they constructed).
 - Each `typeof xxx.<method> === 'function'` guard tolerates passing a placeholder/mock.
 - **BUG-3 Step 1 hardening (PR #72, commit `8e814b5`, 2026-05-27):** each of the 5 phases now has an `else` branch that emits `logger.warn('[INFRASTRUCTURE] <component> missing <method>() method — skipped (likely mis-wired)')`. Previously the `typeof` guard silently absorbed any mis-wiring (e.g. passing the exported `circuitBreaker` Map symbol instead of the module namespace). Production was correct (the wrapper at `background/index.js:2714` compensates), but the trap was latent. Now it's loud.
+- **DEBT-3 structural close of Root Cause A (PR #74, 2026-05-27):** the original mis-wire trap is now structurally impossible at the source: `lib/CircuitBreaker.js:91` renamed `circuitBreaker` Map → `_circuitBreakerStateMap`, and a NEW `circuitBreaker` export is the frozen API namespace `Object.freeze({ isCircuitOpen, ..., stopCleanupTimer, ... })`. `background/index.js` now imports `{ circuitBreaker }` and passes it directly to `shutdownInfrastructure`. The defensive warns added in Step 1 remain as belt-and-suspenders — they fire only if a future regressor re-exports the Map as `circuitBreaker` or otherwise mis-wires.
 - Opens with `logger.info('[INFRASTRUCTURE] Starting coordinated shutdown...')` (line 37).
 - Closes with `logger.info('[INFRASTRUCTURE] Coordinated shutdown complete')` (line 99).
 
