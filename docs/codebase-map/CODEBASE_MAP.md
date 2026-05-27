@@ -1,8 +1,11 @@
 # GhostMap Pro — Codebase Map (master index)
 
 > **Generated:** 2026-05-26 (Wave 1 overview) → **Wave 2 completed:** 2026-05-26 (function-level)
+> **Updated:** 2026-05-27 — post doc-driven bug-hunt sprint (10 PR merged: 5 BUG + 5 DEBT/NEW). Vedi `FINDINGS.md` **Appendix B** per outcome dettagliati.
 > **Scope:** estensione Chrome MV3 completa + PoC TypeScript + fork PoC + test suite
 > **Methodology:** mappatura modulo+API pubblica via agenti paralleli + hotspot git + manifest analysis + function-level granular pass
+
+> **⚠️ Agent futuri**: prima di proporre fix per BUG-1/2/3/4/5 o per i finding §2.5/§6.1, consultare `FINDINGS.md` Appendix B — molti issue sono già chiusi (PR #69–#78, 2026-05-27).
 
 ---
 
