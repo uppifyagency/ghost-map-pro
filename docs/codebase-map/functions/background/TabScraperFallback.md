@@ -329,3 +329,16 @@ Test pre-esistenti `run-tab-fallback-active-tabs-storage-node.mjs` (13/13)
 e `run-f02-drain-deadtab-node.mjs` (15/15) verdi.
 
 Vedi `docs/codebase-map/FINDINGS.md` Appendix C.
+
+## Bug-Hunter follow-up — OF-1 / BG-13 (2026-05-27 PM)
+
+Nested `cleanTLD` dentro `extractEmailsFromDOM` (L1005–L1052) era una copia
+pre-CO-11 vulnerabile a entrambi BG-13 (`info@app.dev.example.com` →
+`info@app.dev`) e OF-1 (`ceo@tech.app.foo.xyz` → `ceo@tech.app`). Questa
+copia gira in page context via `chrome.scripting.executeScript` quindi
+non può importare il modulo offscreen — il fix è duplicato verbatim
+(in attesa di DEBT-1 unification). Branch exact-match ora preserva
+unconditionally; starts-with branch invariato cattura ancora il garbage
+tipo `comwww`. Test: `tests/run-of1-bg13-tabscraperfallback-cleantld-node.mjs`
+(15/15). Vedi `docs/codebase-map/FINDINGS.md` Appendix C, sezione
+"Extra findings".
