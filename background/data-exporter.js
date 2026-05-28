@@ -231,6 +231,29 @@ function serializeCoordinate(n, precision = 7) {
 }
 
 /**
+ * When ON (default), generateCSV hard-discards rows that are provably
+ * out-of-radius (RCA Root Cause B). Google Maps ignores the ,14z viewport
+ * hint and returns businesses beyond the search tile; the radius columns
+ * flag them but, historically, the rows still leaked into the CSV. Gated so
+ * the behavior change (fewer rows) can be turned off if ever needed.
+ */
+const DISCARD_OUT_OF_RADIUS = true;
+
+/**
+ * True only when the row carries a complete, finite search context
+ * (center + radius stamped at scrape time) AND its own coordinates AND the
+ * haversine distance exceeds the radius. Rows lacking any of these inputs
+ * (CF4: ~81% of rows have no coords) return false — they cannot be judged
+ * and must never be discarded.
+ * @returns {boolean}
+ */
+function isOutOfRadius(b) {
+    const vals = [b.searchCenterLat, b.searchCenterLon, b.searchRadiusKm, b.latitude, b.longitude];
+    if (!vals.every(v => typeof v === 'number' && Number.isFinite(v))) return false;
+    return haversineDistance(b.searchCenterLat, b.searchCenterLon, b.latitude, b.longitude) > b.searchRadiusKm;
+}
+
+/**
  * Area-search radius columns: distance from the search center and an
  * out-of-radius flag. Both blank unless the row carries its search
  * center + radius (stamped at scrape time by area-search.js) AND its
@@ -313,7 +336,13 @@ export function generateCSV(businesses) {
         'Out Of Radius'
     ];
 
-    const rows = businesses.map(b => [
+    // RCA Root Cause B: drop provably out-of-radius rows (flag-gated, default ON).
+    // CF4: rows without coords / center / radius are never out-of-radius → kept.
+    const emitted = DISCARD_OUT_OF_RADIUS
+        ? businesses.filter(b => !isOutOfRadius(b))
+        : businesses;
+
+    const rows = emitted.map(b => [
         // ── CORE ──
         escapeCsv(b.title),
         escapeCsv(b.category),

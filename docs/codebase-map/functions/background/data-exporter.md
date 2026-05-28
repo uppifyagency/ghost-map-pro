@@ -1,4 +1,4 @@
-# background/data-exporter.js (480 LOC)
+# background/data-exporter.js (533 LOC)
 
 > **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 53 columns (core + R-DETAIL + R-STATE-FULL + `Comune` + `Address (Formatted)` + area-search `Distance From Center (km)` / `Out Of Radius`), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
 > **Loaded by:** `background/index.js` lines 50–54 (`exportData`, `exportEmailsMarkdown`, `exportUrls` imported and rewrapped at index.js lines 2111, 2118, 2125).
@@ -14,7 +14,8 @@
 - `haversineDistance` from `../lib/geo-grid.js` (line 17) — canonical great-circle helper reused by `radiusColumns` for the area-search distance columns (no duplicate implementation, per BG-13/OF-1 anti-duplication stance).
 
 ### Constants
-None at top level. `getEmailBlacklist` (line 19) is a thin arrow accessor returning `CONFIG.extraction.email.blacklist` — the single source of truth (BLOCK-M1 fix), used by both `cleanEmailsForCsv` and `exportEmailsMarkdown`.
+- `getEmailBlacklist` (line 19) is a thin arrow accessor returning `CONFIG.extraction.email.blacklist` — the single source of truth (BLOCK-M1 fix), used by both `cleanEmailsForCsv` and `exportEmailsMarkdown`.
+- `DISCARD_OUT_OF_RADIUS` (module-level `const`, default **`true`**) — gates the Root Cause B hard-discard in `generateCSV`. When ON, provably out-of-radius rows are dropped from the CSV; flip to `false` to restore the legacy mark-but-keep behavior. Immutable constant, not runtime-mutable state.
 
 ### Module-level state
 None.
@@ -31,8 +32,9 @@ None. Pure module: only imports and function declarations.
 
 ### `generateCSV(businesses)` — line 232
 - exported sync. Param: `businesses: Array<{title?, category?, phone?, website?, email?, rating?, reviews?, address?, social?:{facebook?,instagram?,twitter?,linkedin?}, googleMapsUrl, scrapedAt?, …}>` (full schema in JSDoc at lines 50).
-- Returns: `string` — CRLF-free CSV with a header row plus one row per business.
+- Returns: `string` — CRLF-free CSV with a header row plus one row per **emitted** business.
 - The **header row** is hand-defined inline (lines 233–294). Comment at line 234 makes the contract explicit: **"DO NOT REORDER, downstream consumers depend on column index"**.
+- **Out-of-radius discard (Root Cause B, 2026-05-28):** before the row map, when `DISCARD_OUT_OF_RADIUS` is ON, `businesses` is filtered through `b => !isOutOfRadius(b)`, dropping rows that are provably outside the stamped search radius. **CF4 guard:** `isOutOfRadius` returns `false` for any row missing finite `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` — so coord-less rows (~81% of exports) and non-area-search rows are never dropped. The `Distance From Center (km)` / `Out Of Radius` annotation columns are still emitted for the surviving rows. Tested by `tests/run-export-radius-discard-node.mjs`.
 
 **Full column list (in order):**
 | # | Header | Source |
@@ -104,7 +106,8 @@ All take a structured field and produce a `|`-separated string (because `,` and 
 - `serializeHoursWeekly(arr)` — line 192. 7-day-period array → `"lun:12:30-15,19-23 | mar:CLOSED | …"`. 3-letter day abbreviations; missing/empty periods emit `CLOSED`.
 - `serializeServiceOptions(arr)` — line 207. `Array<{category, name, present}>` → `"Servizio:Tavoli all'aperto,Asporto;Accessibilità:Bagno"`. Only `present===true` flags emitted (absent flags add noise). Categories joined with ` ; `, options within a category with `,`. `,`/`;`/`|` stripped from `name`.
 - `serializeCoordinate(n, precision=7)` — line 227. Number → fixed-precision float string; non-finite → empty.
-- `radiusColumns(b)` — line ~233. Returns `[distanceKm, 'Yes'|'No'|'']` for the two area-search radius columns. Guard: all of `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` must be finite numbers, else returns `['','']` (so non-area-search rows and coord-less rows stay blank). Distance via the imported `haversineDistance`; flag `'Yes'` when distance `> searchRadiusKm`. Values emitted raw (no `escapeCsv` — numeric / `Yes`/`No`/empty, no injection vector). Tested by `tests/run-csv-radius-columns-node.mjs`.
+- `isOutOfRadius(b)` — line ~240 (private). Returns `boolean`. Same finite-number guard as `radiusColumns` over `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude`; returns `false` if any is missing/non-finite (CF4: cannot judge → not out-of-radius → kept). Otherwise `true` when `haversineDistance(center, business) > searchRadiusKm`. Single source of the out-of-radius predicate — consumed by the `generateCSV` discard filter. Shares the `haversineDistance` import with `radiusColumns` (no duplicate distance math). Tested via `generateCSV` in `tests/run-export-radius-discard-node.mjs`.
+- `radiusColumns(b)` — line ~256. Returns `[distanceKm, 'Yes'|'No'|'']` for the two area-search radius columns. Guard: all of `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` must be finite numbers, else returns `['','']` (so non-area-search rows and coord-less rows stay blank). Distance via the imported `haversineDistance`; flag `'Yes'` when distance `> searchRadiusKm`. Values emitted raw (no `escapeCsv` — numeric / `Yes`/`No`/empty, no injection vector). Tested by `tests/run-csv-radius-columns-node.mjs`.
 
 ## Formula injection guards (M6-SEC1 / HIGH FIX #7)
 Formula-injection prevention is **not implemented in this file**. It is owned by `lib/utils.js#escapeCsv` (lines 436–495) and applied implicitly to every field this file pipes through `escapeCsv`. The guard set (per `lib/utils.js`):
@@ -143,6 +146,7 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 - **R-DETAIL** (2026-05-05) — review-distribution / review-themes / claim-status / Place ID / description columns + serializers (lines 109–130, 253–259).
 - **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
 - **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.
+- **OUT-OF-RADIUS DISCARD — Root Cause B (2026-05-28, step 02-01)** — `generateCSV` now hard-discards provably out-of-radius rows via the `isOutOfRadius` predicate, gated behind `DISCARD_OUT_OF_RADIUS` (default ON). Companion to Fix A (geocoding centering, step 01-01): even with the correct center, Google ignores the `,14z` viewport hint and returns businesses 12–24 km outside the tile; those now drop instead of leaking into the CSV. CF4 guard preserved — coord-less / non-area-search rows are never dropped. Annotation columns kept. Tested by `tests/run-export-radius-discard-node.mjs`.
 - **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 388–410). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
 
 ## Flags (unused/dead-code)

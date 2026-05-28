@@ -39,25 +39,30 @@ assert(distIdx !== -1 && flagIdx !== -1, 'both radius headers present');
 assert(flagIdx === colCount - 1 && distIdx === colCount - 2, 'radius columns are the last two (append-only)');
 
 // Fixtures have no commas in any value, so split(',') is safe here.
-const cells = i => lines[i].split(',');
-const dist = i => parseFloat(cells(i)[distIdx]);
-const flag = i => cells(i)[flagIdx];
+// Step 02-01 (Root Cause B): out-of-radius rows are now DISCARDED by default,
+// so we locate surviving rows by title instead of by absolute position.
+const rowByTitle = (t) => lines.slice(1).find(l => l.startsWith(t + ','));
+const cellsOf = (t) => { const l = rowByTitle(t); return l ? l.split(',') : null; };
+const distOf = (t) => parseFloat(cellsOf(t)[distIdx]);
+const flagOf = (t) => cellsOf(t)[flagIdx];
 
-// Row 1: in radius.
-assert(cells(1).length === colCount, 'in-radius row column count matches header');
-assert(dist(1) >= 0 && dist(1) < 20, `in-radius distance < radius (got ${cells(1)[distIdx]})`);
-assert(flag(1) === 'No', `in-radius flagged "No" (got "${flag(1)}")`);
+// InRadius: kept, distance computed, flagged "No".
+assert(cellsOf('InRadius') !== null && cellsOf('InRadius').length === colCount, 'in-radius row present + column count matches header');
+assert(distOf('InRadius') >= 0 && distOf('InRadius') < 20, `in-radius distance < radius (got ${cellsOf('InRadius')[distIdx]})`);
+assert(flagOf('InRadius') === 'No', `in-radius flagged "No" (got "${flagOf('InRadius')}")`);
 
-// Row 2: out of radius.
-assert(dist(2) > 20, `out-of-radius distance > radius (got ${cells(2)[distIdx]})`);
-assert(flag(2) === 'Yes', `out-of-radius flagged "Yes" (got "${flag(2)}")`);
-assert(dist(2) > 60 && dist(2) < 90, `Sala Consilina distance in plausible band (got ${cells(2)[distIdx]})`);
+// OutRadius (Sala Consilina, ~78 km > 20 km radius): now DISCARDED (Root Cause B fix).
+// Anything that would be flagged "Yes" is dropped, so the row must be absent.
+assert(rowByTitle('OutRadius') === undefined || rowByTitle('OutRadius') === null,
+    'out-of-radius row is discarded (Root Cause B: not exported)');
 
-// Row 3: coords but no search center → both blank (don't judge non-area-search rows).
-assert(cells(3)[distIdx] === '' && cells(3)[flagIdx] === '', 'no-center row leaves both columns blank');
+// NoCenter: coords but no search center → kept, both columns blank (don't judge non-area-search rows).
+assert(cellsOf('NoCenter') !== null && cellsOf('NoCenter')[distIdx] === '' && cellsOf('NoCenter')[flagIdx] === '',
+    'no-center row kept with both columns blank');
 
-// Row 4: center but no coords → both blank (can't compute).
-assert(cells(4)[distIdx] === '' && cells(4)[flagIdx] === '', 'no-coords row leaves both columns blank');
+// NoCoords: center but no coords → kept (CF4), both columns blank (can't compute).
+assert(cellsOf('NoCoords') !== null && cellsOf('NoCoords')[distIdx] === '' && cellsOf('NoCoords')[flagIdx] === '',
+    'no-coords row kept with both columns blank');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) { console.error('\nFailures:\n' + fails.join('\n')); process.exit(1); }
