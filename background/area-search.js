@@ -716,6 +716,82 @@ const CITIES = {
     'bari': { lat: 41.1171, lon: 16.8719 }
 };
 
+/**
+ * Ephemeral runtime geocode cache (Fix A-CF3).
+ *
+ * Distinct from the curated CITIES allow-list: dynamically-resolved coordinates
+ * are stored HERE, never written into CITIES. This avoids cache-poisoning the
+ * curated table for the service-worker lifetime, so a corrected entry or code
+ * fix can take effect and a runtime result never masquerades as ground-truth.
+ *
+ * @type {Map<string, {lat: number, lon: number}>}
+ */
+const GEOCODE_CACHE = new Map();
+
+/**
+ * Settlement addresstypes: a populated place whose centroid IS a valid search
+ * center. Accepted unconditionally (rank order wins), regardless of bbox span,
+ * so legitimately large cities (London, Berlin, Los Angeles) are never
+ * span-rejected.
+ */
+const SETTLEMENT_TYPES = new Set([
+    'city', 'town', 'village', 'municipality', 'hamlet', 'borough', 'suburb'
+]);
+
+/** Province/region/state-scale boundary cutoff (degrees). ~130 km. */
+const MAX_AREA_SPAN_DEG = 1.2;
+
+/**
+ * Latitude/longitude span (degrees) of a Nominatim boundingbox.
+ * boundingbox = [latMin, latMax, lonMin, lonMax] (strings).
+ * Returns Infinity for a missing/malformed box so it fails the span gate.
+ * @param {Object} r - raw Nominatim result
+ * @returns {number}
+ */
+function bboxSpanDeg(r) {
+    const bb = (r && r.boundingbox || []).map(parseFloat);
+    if (bb.length !== 4 || bb.some(n => !Number.isFinite(n))) return Infinity;
+    return Math.max(Math.abs(bb[1] - bb[0]), Math.abs(bb[3] - bb[2]));
+}
+
+/**
+ * Is this raw Nominatim result a usable search center?
+ *   (a) settlement: addresstype OR type ∈ SETTLEMENT_TYPES → always accept; OR
+ *   (b) NOT an administrative boundary (class==='boundary' && type==='administrative')
+ *       AND both lat-span and lon-span ≤ MAX_AREA_SPAN_DEG.
+ * Province/region/state centroids are rejected; their centroid is tens of km
+ * from the actual city.
+ * @param {Object} r - raw Nominatim result
+ * @returns {boolean}
+ */
+function isUsableCenter(r) {
+    if (!r) return false;
+    if (SETTLEMENT_TYPES.has(r.addresstype) || SETTLEMENT_TYPES.has(r.type)) return true;
+    const isAdminBoundary = r.class === 'boundary' && r.type === 'administrative';
+    if (isAdminBoundary) return false;
+    return bboxSpanDeg(r) <= MAX_AREA_SPAN_DEG;
+}
+
+/**
+ * PURE: select the search-center result from a parsed Nominatim array.
+ *
+ * Rank-preserving — iterate in Nominatim's own importance order and pick the
+ * FIRST result that qualifies as a usable center (isUsableCenter). If none
+ * qualify, fall back to results[0]. Returns null for an empty/invalid input.
+ *
+ * Deliberately NOT "smallest" (that would pick the 1-sq-mile City of London
+ * over Greater London). The 1.2° gate applies ONLY to non-settlement
+ * candidates, so large cities pass via the settlement branch.
+ *
+ * No network, no side effects.
+ * @param {Array<Object>} results - parsed Nominatim JSON array
+ * @returns {Object|null} chosen raw result, or null
+ */
+function selectGeocodeResult(results) {
+    if (!Array.isArray(results) || results.length === 0) return null;
+    return results.find(isUsableCenter) || results[0];
+}
+
 // =====================================================
 // SECURITY VALIDATION
 // =====================================================
@@ -3048,10 +3124,16 @@ async function finishTurbo() {
 async function getCoords(city) {
     const lower = city.toLowerCase().trim();
 
-    // Check hardcoded cities first (fast path)
+    // Check hardcoded cities first (fast path, read-only allow-list)
     if (CITIES[lower]) {
         console.log(`[GEOCODE] Found in cache: ${city}`);
         return CITIES[lower];
+    }
+
+    // Then the ephemeral runtime cache (Fix A-CF3 — never poisons CITIES)
+    if (GEOCODE_CACHE.has(lower)) {
+        console.log(`[GEOCODE] Found in runtime cache: ${city}`);
+        return GEOCODE_CACHE.get(lower);
     }
 
     // Check for direct coordinates (lat,lon format)
@@ -3074,7 +3156,7 @@ async function getCoords(city) {
     try {
         // First try: search globally without country restriction
         const resp = await fetch(
-            `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&limit=1`,
+            `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&addressdetails=1&limit=10`,
             {
                 headers: {
                     'User-Agent': 'GhostMapPro/9.0 (contact@ghostmappro.com)',
@@ -3089,15 +3171,19 @@ async function getCoords(city) {
 
         const data = await resp.json();
 
-        if (data?.[0]) {
+        // Rank-preserving, settlement-preferring selection (Fix A): never blindly
+        // take data[0] — for a provincial capital the province boundary outranks
+        // the city node by importance and its centroid is tens of km off-target.
+        const chosen = selectGeocodeResult(data);
+        if (chosen) {
             const result = {
-                lat: parseFloat(data[0].lat),
-                lon: parseFloat(data[0].lon)
+                lat: parseFloat(chosen.lat),
+                lon: parseFloat(chosen.lon)
             };
-            console.log(`[GEOCODE] ✓ Found: ${city} → ${result.lat.toFixed(4)}, ${result.lon.toFixed(4)} (${data[0].display_name})`);
+            console.log(`[GEOCODE] ✓ Found: ${city} → ${result.lat.toFixed(4)}, ${result.lon.toFixed(4)} (${chosen.addresstype}/${chosen.class}; ${chosen.display_name})`);
 
-            // Cache the result for future use
-            CITIES[lower] = result;
+            // Cache in the ephemeral runtime map — NOT in the curated CITIES table.
+            GEOCODE_CACHE.set(lower, result);
 
             return result;
         }
@@ -3292,4 +3378,7 @@ export { startTurboV3, pauseTurbo, resumeTurbo, stopTurbo, getTurboStatus, setSa
 // v9.11: Exported for unit tests in tests/area_search_detail_drain.test.js.
 // These are NOT part of the public API — internal helpers used by runTurboV3.
 export { _wakeObserversInTabs, _waitForDetailFetcherIdle, _collectDetailFetcherStats };
+// fix-area-search-wrong-center (01-01): pure, rank-preserving Nominatim
+// settlement selection. Exported for tests/run-area-search-geocode-node.mjs.
+export { selectGeocodeResult };
 export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler };

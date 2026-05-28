@@ -30,7 +30,10 @@
 | `_TURBO_SCHEMA_VERSION = 1` | 326 | Schema version guard; mismatched state is discarded. |
 | `_SESSION_MARKER_KEY = 'area_search.session_marker'` | 524 | Per-browser-session opaque ID for B3-3 window-marker ledger. |
 | `_TRACKED_WINDOWS_KEY = 'area_search.tracked_windows'` | 525 | Dict `windowId → marker` of windows owned by us. |
-| `CITIES` | 703–717 | Hardcoded Italian city coordinates lookup (modena, bologna, milano, …). Mutable cache: `getCoords` writes geocoded results back. |
+| `CITIES` | 703–717 | Hardcoded Italian city coordinates lookup (modena, bologna, milano, …). **Read-only allow-list** (2026-05-28, fix-area-search-wrong-center): `getCoords` no longer writes back; runtime geocodes go to `GEOCODE_CACHE` instead (Fix A-CF3, stops cache-poisoning the curated table). |
+| `GEOCODE_CACHE` | ~726 | `Map<string,{lat,lon}>` — ephemeral runtime geocode cache, distinct from curated `CITIES`. Checked after the `CITIES` fast-path; written on a successful Nominatim resolve. |
+| `SETTLEMENT_TYPES` | ~739 | `Set` of populated-place addresstypes (`city,town,village,municipality,hamlet,borough,suburb`) accepted unconditionally as search centers regardless of bbox span. |
+| `MAX_AREA_SPAN_DEG = 1.2` | ~743 | Province/region/state-scale bbox cutoff (deg). Applied ONLY to non-settlement candidates. |
 | Gaussian humanization params | inline in `HumanBehavior.humanDelay` | Mean = `(min+max)/2`, stdDev = `(max-min)/4`. |
 
 ### Module-level state
@@ -198,10 +201,18 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 ## Cities and validation
 
 ### `getCoords(city)` — line 3040
-- **Async:** yes. **Side effects:** `fetch` to `nominatim.openstreetmap.org`; mutates `CITIES` cache on success.
-- Fast paths: (1) `CITIES[lower]` hit; (2) `"lat,lon"` string parse with range guard.
-- Sends `User-Agent: GhostMapPro/9.0 (contact@ghostmappro.com)`.
+- **Async:** yes. **Side effects:** `fetch` to `nominatim.openstreetmap.org`; writes resolved `{lat,lon}` to `GEOCODE_CACHE` on success (no longer mutates `CITIES`).
+- Fast paths: (1) `CITIES[lower]` hit; (2) `GEOCODE_CACHE` hit; (3) `"lat,lon"` string parse with range guard.
+- Nominatim query: `&format=json&addressdetails=1&limit=10` (2026-05-28 — was `limit=1`); chooses via `selectGeocodeResult(data)` instead of blindly taking `data[0]`.
+- Sends `User-Agent: GhostMapPro/9.0 (contact@ghostmappro.com)`, `Accept-Language: en-US,en;q=0.9`.
 - Returns `{lat, lon}` or `null`.
+
+### `selectGeocodeResult(results)` — ~line 762 (**PURE, exported**)
+- No network, no side effects. Input = parsed Nominatim array; returns the chosen raw result object, or `null` for empty/invalid input.
+- **Rank-preserving:** iterates in Nominatim importance order and returns the FIRST result for which `isUsableCenter` is true; falls back to `results[0]` if none qualify (never `null` when input non-empty).
+- `isUsableCenter(r)`: accept if `addresstype` OR `type` ∈ `SETTLEMENT_TYPES`; else reject if `class==='boundary' && type==='administrative'`; else accept iff `bboxSpanDeg(r) ≤ MAX_AREA_SPAN_DEG`.
+- `bboxSpanDeg(r)`: max(lat-span, lon-span) of `boundingbox=[latMin,latMax,lonMin,lonMax]`; `Infinity` for missing/malformed box.
+- **Fixes Root Cause A** (rca.md): for a provincial capital the province/county boundary outranks the city node by importance; blindly taking `data[0]` centered Salerno 54.9 km inland. Validated live on Salerno/Modena/London/Berlin/Los Angeles/Napoli/Roma/Milano. Regression lock: `tests/run-area-search-geocode-node.mjs`.
 
 ### `validateAreaSearchConfig(config)` — line 730
 - **Throws** detailed multi-line `Error` if any rule fails.
@@ -413,7 +424,7 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 | **4. Turbo state — persistence (B3-1) + leading-edge debounce (BG-9)** | 269–501, 661–685 | `_TURBO_DEFAULTS`, `_turboInMemory`, `_doPersist`, `_schedulePersist`, `_isValidRestoreValue`, `_restoreTurboState`, `TURBO_STATE` Proxy, `resetTurboState`, eviction-recovery bootstrap |
 | **5. B3-3 window-marker ledger (safe stopTurbo fallback)** | 507–639 | `_getSessionMarker`, `_trackWindow`, `_untrackWindow`, `_getTrackedWindowIds` |
 | **6. Run-loop lifecycle sentinel (F-03)** | 642–651, 1563, 1899–1903, 3190–3193 | `_runLoopSentinel`, `_makeRunLoopSentinel` + sites |
-| **7. Geocoding + input validation** | 687–841, 3040–3104 | `CITIES`, `getCoords`, `validateAreaSearchConfig` |
+| **7. Geocoding + input validation** | 687–841, 3040–3104 | `CITIES`, `GEOCODE_CACHE`, `SETTLEMENT_TYPES`, `MAX_AREA_SPAN_DEG`, `bboxSpanDeg`, `isUsableCenter`, `selectGeocodeResult`, `getCoords`, `validateAreaSearchConfig` |
 | **8. Public dispatcher surface** | 847–925, 3180–3254 | `startTurboV3`, `pauseTurbo`, `resumeTurbo`, `stopTurbo`, `getTurboStatus`, `setSaveHandler` |
 | **9. Tab lifecycle (create, cleanup, recovery)** | 937–1148 | `createTabsWithRecovery`, `cleanupTabs` + `tabCleanupMutex` |
 | **10. Save path (DI + message-passing fallback)** | 1162–1341 | `saveHandler` DI, `saveBatch`, `saveBatchViaMessages`, `splitIntoSafeBatches`, `estimateBusinessSize`, `estimateMessageSize` |
@@ -515,3 +526,4 @@ All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist"
 | **2026-05-15 TLA revert** (commit `c2d44b0`) | 477–500 | `_restoreTurboState` converted from top-level `await` to fire-and-forget; eviction-recovery dispatched in `.then()`. Chrome MV3 SW rejects TLA (status code 3). |
 | **v9.11** | 1343–1558, 1606–1625, 1793–1852 | Detail-fetch mirror: wake observer in each popup tab, drain in-flight detail fetches before closing tabs. Fixes Area Search ~22% phone coverage to mirror manual mode's ≥99%. |
 | **v9.8+** (manifest-injected observer pipeline) | Cross-file context | This file no longer drives XHR scroll-capture; relies on observer + detail-fetcher injected by manifest. |
+| **fix-area-search-wrong-center 01-01** (2026-05-28) | 703–842, 3040–3120, EXPORTS | Root Cause A: `getCoords` Nominatim query `limit=1`→`limit=10&addressdetails=1`; blind `data[0]` → pure rank-preserving `selectGeocodeResult` (settlement-preferring, rejects province/region centroids, 1.2° gate on non-settlements). `CITIES` now read-only; runtime geocodes cached in new `GEOCODE_CACHE` (Fix A-CF3, no more curated-table poisoning). `generateGrid` untouched. Lock: `tests/run-area-search-geocode-node.mjs`. |
