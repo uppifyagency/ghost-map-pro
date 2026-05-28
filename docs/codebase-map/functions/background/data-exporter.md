@@ -1,6 +1,6 @@
 # background/data-exporter.js (480 LOC)
 
-> **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 51 columns (core + R-DETAIL + R-STATE-FULL + `Comune` + `Address (Formatted)`), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
+> **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 53 columns (core + R-DETAIL + R-STATE-FULL + `Comune` + `Address (Formatted)` + area-search `Distance From Center (km)` / `Out Of Radius`), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
 > **Loaded by:** `background/index.js` lines 50–54 (`exportData`, `exportEmailsMarkdown`, `exportUrls` imported and rewrapped at index.js lines 2111, 2118, 2125).
 > **Singleton/stateful?** no — pure functions over `getBusinesses()`. No module-level mutable state.
 
@@ -11,6 +11,7 @@
 - `logger` from `../lib/utils.js` (line 14).
 - `normalizePhone`, `formatPhoneForCsv`, `formatPartitaIvaForCsv` from `../lib/phone-normalizer.js` (line 15). **`normalizePhone` is imported but not referenced in this file** (see Flags).
 - `CONFIG` from `../lib/config.js` (line 16).
+- `haversineDistance` from `../lib/geo-grid.js` (line 17) — canonical great-circle helper reused by `radiusColumns` for the area-search distance columns (no duplicate implementation, per BG-13/OF-1 anti-duplication stance).
 
 ### Constants
 None at top level. `getEmailBlacklist` (line 19) is a thin arrow accessor returning `CONFIG.extraction.email.blacklist` — the single source of truth (BLOCK-M1 fix), used by both `cleanEmailsForCsv` and `exportEmailsMarkdown`.
@@ -60,8 +61,9 @@ None. Pure module: only imports and function declarations.
 | 43–45 | `Reservation URL`, `Reservation Domain`, `Primary Photo URL` | direct escape |
 | 46–48 | `Owner Name`, `Owner ID`, `Owner Photo URL` | direct escape — **`ownerPhotoUrl` now populated by observer merge (2026-05-28); was a dead column** |
 | 49–51 | `Review Snippet`, `Service Options`, `Website Domain` | middle uses `serializeServiceOptions`; **`Website Domain` now populated by observer merge (2026-05-28); was a dead column** |
+| 52–53 | `Distance From Center (km)`, `Out Of Radius` | `radiusColumns(b)` — **area-search radius columns added 2026-05-28**. Both blank unless the row carries `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` (stamped at scrape time by `area-search.js`) AND its own `latitude`/`longitude`. Distance = `haversineDistance(center, business)`; flag = `'Yes'` when `> searchRadiusKm`, else `'No'`. Surfaces the out-of-radius bug (Google returns results outside the searched viewport for sparse categories). |
 
-**Total: 51 columns** (`headers.join(',')` at line ~363 is what becomes the literal first CSV line). Final assembly at lines 359–362: `[headerRow, ...dataRows].join('\n')` — note newline only (no `\r\n`), consistent with `escapeCsv` stripping `\r\n` from each field at `utils.js:449`.
+**Total: 53 columns** (`headers.join(',')` at line ~363 is what becomes the literal first CSV line). Final assembly at lines 359–362: `[headerRow, ...dataRows].join('\n')` — note newline only (no `\r\n`), consistent with `escapeCsv` stripping `\r\n` from each field at `utils.js:449`.
 
 ### `exportEmailsMarkdown()` — line 374
 - exported async, no params. Returns `Promise<{status:'no_data'|'no_emails'|'success', markdown?:string, count?:number}>`.
@@ -102,6 +104,7 @@ All take a structured field and produce a `|`-separated string (because `,` and 
 - `serializeHoursWeekly(arr)` — line 192. 7-day-period array → `"lun:12:30-15,19-23 | mar:CLOSED | …"`. 3-letter day abbreviations; missing/empty periods emit `CLOSED`.
 - `serializeServiceOptions(arr)` — line 207. `Array<{category, name, present}>` → `"Servizio:Tavoli all'aperto,Asporto;Accessibilità:Bagno"`. Only `present===true` flags emitted (absent flags add noise). Categories joined with ` ; `, options within a category with `,`. `,`/`;`/`|` stripped from `name`.
 - `serializeCoordinate(n, precision=7)` — line 227. Number → fixed-precision float string; non-finite → empty.
+- `radiusColumns(b)` — line ~233. Returns `[distanceKm, 'Yes'|'No'|'']` for the two area-search radius columns. Guard: all of `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` must be finite numbers, else returns `['','']` (so non-area-search rows and coord-less rows stay blank). Distance via the imported `haversineDistance`; flag `'Yes'` when distance `> searchRadiusKm`. Values emitted raw (no `escapeCsv` — numeric / `Yes`/`No`/empty, no injection vector). Tested by `tests/run-csv-radius-columns-node.mjs`.
 
 ## Formula injection guards (M6-SEC1 / HIGH FIX #7)
 Formula-injection prevention is **not implemented in this file**. It is owned by `lib/utils.js#escapeCsv` (lines 436–495) and applied implicitly to every field this file pipes through `escapeCsv`. The guard set (per `lib/utils.js`):
@@ -125,7 +128,7 @@ Formula-injection prevention is **not implemented in this file**. It is owned by
 - Columns 26–27 `Latitude`/`Longitude` — `serializeCoordinate` returns either a float-string or empty (line 230). Safe.
 
 ## CSV header-row format
-Single line, comma-joined, no quoting (all header strings are plain ASCII without commas). 51 headers total. Terminator between header and data rows is `\n` only — no `\r\n`, no UTF-8 BOM. Consumers that want Excel-friendly output get newline handling from `escapeCsv`'s `\r\n` strip on each field.
+Single line, comma-joined, no quoting (all header strings are plain ASCII without commas). 53 headers total. Terminator between header and data rows is `\n` only — no `\r\n`, no UTF-8 BOM. Consumers that want Excel-friendly output get newline handling from `escapeCsv`'s `\r\n` strip on each field.
 
 ## Persistence touch points
 - IndexedDB (via `lib/db.js`): read-only `getBusinesses()` for all three exports. No writes from this module.
@@ -139,6 +142,7 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 - **P2-004** — `Scrape Status` column added: `pending`/`success`/`no_email` ternary (line 303, comment at line 240).
 - **R-DETAIL** (2026-05-05) — review-distribution / review-themes / claim-status / Place ID / description columns + serializers (lines 109–130, 253–259).
 - **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
+- **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.
 - **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 388–410). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
 
 ## Flags (unused/dead-code)

@@ -909,7 +909,7 @@ async function startTurboV3(config) {
         searches,
         startTime: Date.now(),
         stats: { businessesFound: 0, withWebsite: 0, withPhone: 0 },
-        config: { ...TURBO_CONFIG, parallelTabs }
+        config: { ...TURBO_CONFIG, parallelTabs, centerLat: coords.lat, centerLon: coords.lon, radiusKm }
     });
 
     console.log(`📦 ${totalBatches} batches, ~${Math.ceil(totalBatches * 15 / 60)} minutes`);
@@ -1699,6 +1699,11 @@ async function runTurboV3() {
             // BUG-008 FIX: Use MESSAGE_LIMITS.MAX_BATCH_SIZE instead of hardcoded 20
             const BATCH_SIZE = MESSAGE_LIMITS.MAX_BATCH_SIZE;
 
+            // Search center + radius (stamped per business so the CSV export can
+            // compute distance-from-center). Read once per batch — TURBO_STATE is
+            // a Proxy, so avoid a per-business get.
+            const _runCfg = TURBO_STATE.config || {};
+
             for (const { tab, search } of createdTabs) {
                 try {
                     const businesses = await extractEnhanced(tab.id);
@@ -1707,6 +1712,9 @@ async function runTurboV3() {
                         // Add search context
                         biz.searchKeyword = search.keyword;
                         biz.searchLocation = `${search.lat.toFixed(4)}, ${search.lon.toFixed(4)}`;
+                        if (typeof _runCfg.centerLat === 'number') biz.searchCenterLat = _runCfg.centerLat;
+                        if (typeof _runCfg.centerLon === 'number') biz.searchCenterLon = _runCfg.centerLon;
+                        if (typeof _runCfg.radiusKm === 'number') biz.searchRadiusKm = _runCfg.radiusKm;
 
                         businessBatch.push(biz);
 

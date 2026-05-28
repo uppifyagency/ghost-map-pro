@@ -14,6 +14,7 @@ import { escapeCsv } from '../lib/utils.js';
 import { logger } from '../lib/utils.js';
 import { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv } from '../lib/phone-normalizer.js';
 import { CONFIG } from '../lib/config.js';
+import { haversineDistance } from '../lib/geo-grid.js';
 
 // BLOCK-M1 FIX: Use centralized blacklist from CONFIG
 const getEmailBlacklist = () => CONFIG.extraction.email.blacklist;
@@ -229,6 +230,20 @@ function serializeCoordinate(n, precision = 7) {
     return n.toFixed(precision);
 }
 
+/**
+ * Area-search radius columns: distance from the search center and an
+ * out-of-radius flag. Both blank unless the row carries its search
+ * center + radius (stamped at scrape time by area-search.js) AND its
+ * own coordinates — so non-area-search rows stay empty.
+ * @returns {[string, string]} [distanceKm, 'Yes'|'No'|'']
+ */
+function radiusColumns(b) {
+    const vals = [b.searchCenterLat, b.searchCenterLon, b.searchRadiusKm, b.latitude, b.longitude];
+    if (!vals.every(v => typeof v === 'number' && Number.isFinite(v))) return ['', ''];
+    const km = haversineDistance(b.searchCenterLat, b.searchCenterLon, b.latitude, b.longitude);
+    return [km.toFixed(1), km > b.searchRadiusKm ? 'Yes' : 'No'];
+}
+
 export function generateCSV(businesses) {
     const headers = [
         // ── CORE (existing — DO NOT REORDER, downstream consumers depend on column index) ──
@@ -292,7 +307,10 @@ export function generateCSV(businesses) {
         // Quality signals
         'Review Snippet',
         'Service Options',
-        'Website Domain'
+        'Website Domain',
+        // ── AREA-SEARCH RADIUS (distance from the search center, stamped at scrape time) ──
+        'Distance From Center (km)',
+        'Out Of Radius'
     ];
 
     const rows = businesses.map(b => [
@@ -357,7 +375,9 @@ export function generateCSV(businesses) {
         // Quality signals
         escapeCsv(b.reviewSnippet || ''),
         escapeCsv(serializeServiceOptions(b.serviceOptions)),
-        escapeCsv(b.websiteDomain || '')
+        escapeCsv(b.websiteDomain || ''),
+        // ── AREA-SEARCH RADIUS ──
+        ...radiusColumns(b)
     ]);
 
     return [

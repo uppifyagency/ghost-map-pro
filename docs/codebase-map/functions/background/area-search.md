@@ -217,7 +217,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 - **Async:** yes. **Params:** `{city, radiusKm, keywords[], spacingKm?, parallelTabs?}`.
 - **Returns:** `{status: 'already_running' | 'error' | 'started', ...}`.
 - **Side effects:** `resetTurboState`, geocode fetch via `getCoords`, sets `TURBO_STATE.isRunning=true` etc., **fire-and-forget** `runTurboV3()` (line 918 — no await).
-- **State mutations:** `TURBO_STATE.{isRunning, isPaused, currentBatch=0, totalBatches, completedSearches=0, totalSearches, searches, startTime, stats, config}` via `Object.assign`.
+- **State mutations:** `TURBO_STATE.{isRunning, isPaused, currentBatch=0, totalBatches, completedSearches=0, totalSearches, searches, startTime, stats, config}` via `Object.assign`. **`config` now also carries `centerLat`/`centerLon` (from `getCoords`) and `radiusKm`** (2026-05-28) so `runTurboV3` Step 5 can stamp each business for the export radius columns. Stored inside `config` (already a persisted object) rather than as new top-level keys — avoids a `_TURBO_SCHEMA_VERSION` bump and survives SW-eviction restore.
 - **Calls:** `resetTurboState`, `validateAreaSearchConfig`, `getCoords`, `generateGrid`, `runTurboV3`.
 - **Notes:** If validation throws, returns `{status:'error', message, errorType:'validation_failed'}`. Builds URLs of form `https://www.google.com/maps/search/{kw}/@{lat},{lon},14z` with 6-dp precision.
 
@@ -256,7 +256,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
      - **Step 2b (v9.11):** If `CONFIG.areaSearch.useDetailFetch`, awaits `_wakeObserversInTabs(createdTabs)`, then `_recordWakeOutcome` on a stats clone (B3-1 replacement pattern).
      - **Step 3:** `Promise.allSettled(createdTabs.map(({tab}) => injectHumanScroll(tab.id)))`.
      - **Step 4:** Scroll-completion poll loop — 2 s interval, **max 180 s** (`scrollMaxWait`). Reads `__GHOST_SCROLL_COMPLETE__ / __GHOST_SCROLL_COUNT__ / __GHOST_SCROLL_DEBUG__` from page via `chrome.scripting.executeScript`. Closed/erroring tabs counted as complete. Logs per-tab progress with NSA state info.
-     - **Step 5:** For each tab: `extractEnhanced(tab.id)` → push to `businessBatch`. Per-business: assigns `searchKeyword`, `searchLocation` (`"lat.4dp, lon.4dp"`). Flushes every `MESSAGE_LIMITS.MAX_BATCH_SIZE` items via `saveBatch` (100 ms inter-flush sleep). Catches per-tab errors without breaking the loop.
+     - **Step 5:** For each tab: `extractEnhanced(tab.id)` → push to `businessBatch`. Per-business: assigns `searchKeyword`, `searchLocation` (`"lat.4dp, lon.4dp"`), and (2026-05-28) the run's `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` read once-per-batch from `TURBO_STATE.config` (stamped so the CSV export can compute the `Distance From Center (km)` / `Out Of Radius` columns — see `data-exporter.js#radiusColumns`). Flushes every `MESSAGE_LIMITS.MAX_BATCH_SIZE` items via `saveBatch` (100 ms inter-flush sleep). Catches per-tab errors without breaking the loop.
      - Applies `_applyBatchStatsToTurbo`, resets `batchErrors` to 0 via replacement.
      - **Early-termination tracking:** If `batchStats.saved < LOW_YIELD_THRESHOLD`, increments `consecutiveLowYield`; else resets. If `>= MAX_CONSECUTIVE_LOW_YIELD`, sets `isRunning=false`.
   5. **Catch block** (line 1769): Increments `stats.batchErrors`. If `>= MAX_CONSECUTIVE_BATCH_ERRORS`, sets `isRunning=false`, `resetTurboState()`, breaks.

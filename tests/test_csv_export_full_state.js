@@ -133,7 +133,8 @@ const expectedNewHeaders = [
     'Open Status (Short)', 'Open Status (Full)', 'Hours Weekly',
     'Reservation URL', 'Reservation Domain', 'Primary Photo URL',
     'Owner Name', 'Owner ID', 'Owner Photo URL', 'Review Snippet',
-    'Service Options', 'Website Domain'
+    'Service Options', 'Website Domain',
+    'Distance From Center (km)', 'Out Of Radius'
 ];
 for (const h of expectedNewHeaders) {
     assertContains(headerLine, h, `header "${h}" present`);
