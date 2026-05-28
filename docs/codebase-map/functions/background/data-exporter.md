@@ -1,6 +1,6 @@
 # background/data-exporter.js (480 LOC)
 
-> **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 47 columns (core + R-DETAIL + R-STATE-FULL), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
+> **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 51 columns (core + R-DETAIL + R-STATE-FULL + `Comune` + `Address (Formatted)`), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
 > **Loaded by:** `background/index.js` lines 50–54 (`exportData`, `exportEmailsMarkdown`, `exportUrls` imported and rewrapped at index.js lines 2111, 2118, 2125).
 > **Singleton/stateful?** no — pure functions over `getBusinesses()`. No module-level mutable state.
 
@@ -53,15 +53,15 @@ None. Pure module: only imports and function declarations.
 | 18 | `Scraped At` | `new Date(b.scrapedAt).toISOString()` |
 | 19–24 | R-DETAIL block: `Place ID`, `Description`, `Claim Status`, `Last Updated By Owner`, `Review Distribution`, `Review Themes` | last two via `serializeReviewDistribution` / `serializeReviewThemes` |
 | 25 | `Knowledge Graph ID` | R-STATE-FULL identity |
-| 26–32 | `Latitude`, `Longitude`, `Postcode`, `Province`, `Country Code`, `Timezone`, `Admin Regions` | `serializeCoordinate(b.latitude/longitude)`, `serializeAdminRegions(b.adminRegions)` |
-| 33–35 | `Category Names`, `Category Codes`, `Search Result Type` | `serializeCategoryNames`, `serializeCategoryCodes` |
-| 36–37 | `Price Range`, `Price Histogram` | `serializePriceHistogram` |
-| 38–40 | `Open Status (Short)`, `Open Status (Full)`, `Hours Weekly` | `serializeHoursWeekly` |
-| 41–43 | `Reservation URL`, `Reservation Domain`, `Primary Photo URL` | direct escape |
-| 44–46 | `Owner Name`, `Owner ID`, `Owner Photo URL` | direct escape |
-| 47–49 | `Review Snippet`, `Service Options`, `Website Domain` | middle uses `serializeServiceOptions` |
+| 26–34 | `Latitude`, `Longitude`, `Postcode`, `Comune`, `Province`, `Address (Formatted)`, `Country Code`, `Timezone`, `Admin Regions` | `serializeCoordinate(b.latitude/longitude)`, `escapeCsv(b.city)` (**`Comune` inserted after `Postcode` 2026-05-28**, `inner[166]`), `escapeCsv(b.addressFormatted)` (**`Address (Formatted)` inserted after `Province` 2026-05-28**, `inner[39]` — Google-normalized full address), both carried through via the observer R-STATE merge; `serializeAdminRegions(b.adminRegions)` |
+| 35–37 | `Category Names`, `Category Codes`, `Search Result Type` | `serializeCategoryNames`, `serializeCategoryCodes` |
+| 38–39 | `Price Range`, `Price Histogram` | `serializePriceHistogram` |
+| 40–42 | `Open Status (Short)`, `Open Status (Full)`, `Hours Weekly` | `serializeHoursWeekly` |
+| 43–45 | `Reservation URL`, `Reservation Domain`, `Primary Photo URL` | direct escape |
+| 46–48 | `Owner Name`, `Owner ID`, `Owner Photo URL` | direct escape — **`ownerPhotoUrl` now populated by observer merge (2026-05-28); was a dead column** |
+| 49–51 | `Review Snippet`, `Service Options`, `Website Domain` | middle uses `serializeServiceOptions`; **`Website Domain` now populated by observer merge (2026-05-28); was a dead column** |
 
-**Total: 49 columns** (`headers.join(',')` at line 360 is what becomes the literal first CSV line). Final assembly at lines 359–362: `[headerRow, ...dataRows].join('\n')` — note newline only (no `\r\n`), consistent with `escapeCsv` stripping `\r\n` from each field at `utils.js:449`.
+**Total: 51 columns** (`headers.join(',')` at line ~363 is what becomes the literal first CSV line). Final assembly at lines 359–362: `[headerRow, ...dataRows].join('\n')` — note newline only (no `\r\n`), consistent with `escapeCsv` stripping `\r\n` from each field at `utils.js:449`.
 
 ### `exportEmailsMarkdown()` — line 374
 - exported async, no params. Returns `Promise<{status:'no_data'|'no_emails'|'success', markdown?:string, count?:number}>`.
@@ -125,7 +125,7 @@ Formula-injection prevention is **not implemented in this file**. It is owned by
 - Columns 26–27 `Latitude`/`Longitude` — `serializeCoordinate` returns either a float-string or empty (line 230). Safe.
 
 ## CSV header-row format
-Single line, comma-joined, no quoting (all header strings are plain ASCII without commas). 49 headers total. Terminator between header and data rows is `\n` only — no `\r\n`, no UTF-8 BOM. Consumers that want Excel-friendly output get newline handling from `escapeCsv`'s `\r\n` strip on each field.
+Single line, comma-joined, no quoting (all header strings are plain ASCII without commas). 51 headers total. Terminator between header and data rows is `\n` only — no `\r\n`, no UTF-8 BOM. Consumers that want Excel-friendly output get newline handling from `escapeCsv`'s `\r\n` strip on each field.
 
 ## Persistence touch points
 - IndexedDB (via `lib/db.js`): read-only `getBusinesses()` for all three exports. No writes from this module.

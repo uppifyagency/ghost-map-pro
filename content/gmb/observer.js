@@ -1078,6 +1078,8 @@ export class DOMObserver {
                 if (stateBiz.knowledgeGraphId) business.knowledgeGraphId = stateBiz.knowledgeGraphId;
                 if (typeof stateBiz.latitude === 'number') business.latitude = stateBiz.latitude;
                 if (typeof stateBiz.longitude === 'number') business.longitude = stateBiz.longitude;
+                if (stateBiz.city) business.city = stateBiz.city;
+                if (stateBiz.addressFormatted) business.addressFormatted = stateBiz.addressFormatted;
                 if (stateBiz.postcode) business.postcode = stateBiz.postcode;
                 if (stateBiz.province) business.province = stateBiz.province;
                 if (stateBiz.countryCode) business.countryCode = stateBiz.countryCode;
@@ -1092,9 +1094,11 @@ export class DOMObserver {
                 if (Array.isArray(stateBiz.hoursWeekly)) business.hoursWeekly = stateBiz.hoursWeekly;
                 if (stateBiz.reservationUrl) business.reservationUrl = stateBiz.reservationUrl;
                 if (stateBiz.reservationDomain) business.reservationDomain = stateBiz.reservationDomain;
+                if (stateBiz.websiteDomain) business.websiteDomain = stateBiz.websiteDomain;
                 if (stateBiz.primaryPhotoUrl) business.primaryPhotoUrl = stateBiz.primaryPhotoUrl;
                 if (stateBiz.ownerName) business.ownerName = stateBiz.ownerName;
                 if (stateBiz.ownerId) business.ownerId = stateBiz.ownerId;
+                if (stateBiz.ownerPhotoUrl) business.ownerPhotoUrl = stateBiz.ownerPhotoUrl;
                 if (stateBiz.reviewSnippet) business.reviewSnippet = stateBiz.reviewSnippet;
                 if (Array.isArray(stateBiz.serviceOptions)) business.serviceOptions = stateBiz.serviceOptions;
                 if (stateBiz.searchResultType) business.searchResultType = stateBiz.searchResultType;

@@ -76,7 +76,9 @@ const fullPizzeria = {
     latitude: 45.4790387,
     longitude: 9.1628567,
     postcode: '20149',
+    city: 'Milano',
     province: 'Città metropolitana di Milano',
+    addressFormatted: 'Via Roma, 99, 20121 Milano MI',
     countryCode: 'IT',
     timezone: 'Europe/Rome',
     adminRegions: ['Eurasia', 'Italia', 'Lombardia', 'Città metropolitana di Milano', 'Milano'],
@@ -125,7 +127,7 @@ const dataLine = lines[1];
 
 console.log('\n=== Headers row ===');
 const expectedNewHeaders = [
-    'Knowledge Graph ID', 'Latitude', 'Longitude', 'Postcode', 'Province',
+    'Knowledge Graph ID', 'Latitude', 'Longitude', 'Postcode', 'Comune', 'Province', 'Address (Formatted)',
     'Country Code', 'Timezone', 'Admin Regions', 'Category Names',
     'Category Codes', 'Search Result Type', 'Price Range', 'Price Histogram',
     'Open Status (Short)', 'Open Status (Full)', 'Hours Weekly',
@@ -136,6 +138,16 @@ const expectedNewHeaders = [
 for (const h of expectedNewHeaders) {
     assertContains(headerLine, h, `header "${h}" present`);
 }
+
+// Comune (city) lands in its own cell between Postcode and Province.
+// ',Milano,' is comma-bounded → matches only the dedicated cell, not the
+// quoted address ("…20149 Milano MI") nor the province ("…di Milano").
+assertContains(dataLine, ',Milano,', 'comune (city) value in dedicated CSV cell');
+
+// addressFormatted (Google-normalized full address) lands in its own column.
+// Distinct fixture value ('Via Roma…') ≠ the DOM `address` ('Via Giovanni da Procida…'),
+// so this proves the new column is wired, not a collision with the existing Address cell.
+assertContains(dataLine, 'Via Roma, 99, 20121 Milano MI', 'addressFormatted in dedicated CSV cell');
 
 console.log('\n=== Identity ===');
 assertContains(dataLine, '/g/11t6ttgf2k', 'knowledgeGraphId in CSV');

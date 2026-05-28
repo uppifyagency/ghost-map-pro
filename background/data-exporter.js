@@ -264,7 +264,9 @@ export function generateCSV(businesses) {
         'Latitude',
         'Longitude',
         'Postcode',
+        'Comune',         // ITALIAN B2B: municipality (city) — from APP_INITIALIZATION_STATE state catalog
         'Province',
+        'Address (Formatted)',  // Google-normalized full address (street+CAP+comune+prov) — inner[39]
         'Country Code',
         'Timezone',
         'Admin Regions',
@@ -327,7 +329,9 @@ export function generateCSV(businesses) {
         serializeCoordinate(b.latitude),
         serializeCoordinate(b.longitude),
         escapeCsv(b.postcode || ''),
+        escapeCsv(b.city || ''),
         escapeCsv(b.province || ''),
+        escapeCsv(b.addressFormatted || ''),
         escapeCsv(b.countryCode || ''),
         escapeCsv(b.timezone || ''),
         escapeCsv(serializeAdminRegions(b.adminRegions)),
