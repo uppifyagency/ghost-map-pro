@@ -28,7 +28,7 @@
 - `container` from `../lib/ServiceContainer.js` — DI registry.
 - `robotsCompliance` from `../lib/RobotsCompliance.js`.
 - `validateMessageSender` from `./message-validator.js` — defense-in-depth M2-SEC1 origin check.
-- `safeMerge` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03).
+- `safeMerge`, `fillHolesMerge` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03); `fillHolesMerge` is the additive merge-on-duplicate used by `handleBusinessFound` (2026-05-28).
 - `shutdownInfrastructure` from `../lib/infrastructure.js` — Step 03-04 coordinated shutdown.
 - `{ circuitBreaker }` from `../lib/CircuitBreaker.js` — **named import of the frozen namespace** (DEBT-3, PR #74, 2026-05-27; previously `import * as circuitBreakerModule` in BUG-3 Step 1 PR #72 `8e814b5`; even earlier `stopCleanupTimer as stopCircuitBreakerTimer`). Post-DEBT-3 the symbol `circuitBreaker` is an `Object.freeze({...public functions...})` exported by `CircuitBreaker.js` (lines ~545–579); the raw state Map is renamed `_circuitBreakerStateMap`. The trap that BUG-3 Step 1 mitigated with a defensive warn is now structurally closed at the binding site. At line ~2781, passed directly: `circuitBreaker,` — shorthand property satisfies the `{ stopCleanupTimer }` contract without indirection.
 - `createSessionState` from `../lib/swState.js` — chrome.storage.session-backed state cells.
@@ -403,9 +403,10 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Visibility:** module-private.
 - **Async:** yes.
 - **Params:** `business: {googleMapsUrl, title, website, ...}`.
-- **Returns:** `{status:'saved'|'duplicate', id}`.
+- **Returns:** `{status:'saved'|'duplicate', merged?:true, id}`.
 - **Side effects:** Canonicalises `googleMapsUrl` via `getCanonicalDbKey`; `getBusiness` (dedup); `saveBusiness`; drains `enrichmentRetryQueue.takeIfReady(dbKey)` → `_doEnrichmentMerge`.
 - **Throws:** Re-throws save errors.
+- **MERGE-ON-DUPLICATE (2026-05-28):** on a duplicate key the function no longer early-returns/skips. It calls `fillHolesMerge(existing, business, ['googleMapsUrl'])` (`lib/sanitize.js`) and `saveBusiness(merged)` **only when `changed`** — returning `{status:'duplicate', merged:true}`. Fixes first-save-wins data loss proven by the DUALPATH instrumented run: during area search the content-script observer saves each card first, so area-search's later save (carrying the radius stamp `searchCenterLat/Lon/RadiusKm`) was discarded 79/79. The `changed` guard keeps the hot path cheap — the same card re-fires `business_found` many times per scroll and those add nothing → no write. Merge is strictly additive (never overwrites a populated field), so the observer's richer record (coords/R-STATE) is preserved while the stamp back-fills the holes. `status` stays `'duplicate'` so batch stats are unchanged. Test: `tests/run-fill-holes-merge-node.mjs`.
 - **Notes:** Auto-scrape on discovery disabled (Phase 4 commented out, lines 1402-1407).
 
 ### `handleBusinessEnrichment(payload)` — line 1439

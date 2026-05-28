@@ -37,6 +37,13 @@ None.
   5. Otherwise direct assignment.
 - **Notes:** Arrays are assigned wholesale (not deep-merged). No structural sharing concerns — caller still owns `source`.
 
+### `fillHolesMerge(existing, incoming, skipKeys=[])` — line ~82 (added 2026-05-28)
+- **Params:** `existing: Object` (wins on every populated field), `incoming: Object` (donor for missing fields), `skipKeys: string[]` (extra keys never copied).
+- **Returns:** `{ merged: Object, changed: boolean }` — `merged` is a **shallow copy** of `existing` plus back-filled holes; `changed` is `false` when nothing was added.
+- **Algorithm:** copy `existing`; for each key in `incoming`, skip `DANGEROUS_KEYS ∪ skipKeys`, skip empty donor values (`undefined|null|''`), skip when `existing` already has a non-empty value, else assign + set `changed`. No deep merge (a populated array/object wins). `0` and `false` count as **populated** (not overwritten, not treated as holes).
+- **Used by:** `background/index.js#handleBusinessFound` merge-on-duplicate — the `changed` flag gates the DB write so the hot de-dup path (same card re-fires `business_found` repeatedly during scroll) writes only when a later save genuinely adds fields (e.g. area-search radius stamp, late coords). Fixes the first-save-wins data loss proven by the DUALPATH instrumented run (2026-05-28).
+- **Test:** `tests/run-fill-holes-merge-node.mjs` (14 assertions: additive, no-clobber, idempotent-no-write, skipKeys, proto-pollution, 0/false).
+
 ### `normalizePartitaIva(value)` — line 112
 - **Params:** `value: string|any`.
 - **Returns:** `string` — digits-only canonical 11-digit form (or empty if no digits).

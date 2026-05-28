@@ -94,7 +94,7 @@ import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
 import { validateMessageSender } from './message-validator.js';
 // Step 03-03: Safe merge to prevent prototype pollution on selector config
-import { safeMerge } from '../lib/sanitize.js';
+import { safeMerge, fillHolesMerge } from '../lib/sanitize.js';
 // Step 03-04: Coordinated infrastructure shutdown
 import { shutdownInfrastructure } from '../lib/infrastructure.js';
 // DEBT-3 (2026-05-27): `circuitBreaker` is now an explicit frozen
@@ -1398,7 +1398,22 @@ async function handleBusinessFound(business) {
 
         const existing = await getBusiness(dbKey);
         if (existing) {
-            logger.debug('[BUSINESS] Already exists, skipping:', business.title);
+            // Fill-holes merge-on-duplicate. First-save-wins previously dropped
+            // EVERY field that arrived after the initial save — proven via the
+            // DUALPATH instrumented run (2026-05-28): the content-script observer
+            // saves each card during scroll, so area-search's later save (carrying
+            // the radius stamp searchCenterLat/Lon/RadiusKm) hit this branch and
+            // was discarded 79/79. Now a later save back-fills only the holes;
+            // populated fields are never overwritten. Guarded by `changed` so the
+            // hot path (same card re-fires business_found many times per scroll)
+            // does NOT write when there is nothing new.
+            const { merged, changed } = fillHolesMerge(existing, business, ['googleMapsUrl']);
+            if (changed) {
+                await saveBusiness(merged);
+                logger.debug('[BUSINESS] Duplicate back-filled (fill-holes):', business.title);
+                return { status: 'duplicate', merged: true, id: normalizedUrl };
+            }
+            logger.debug('[BUSINESS] Already exists, nothing to merge:', business.title);
             return { status: 'duplicate', id: normalizedUrl };
         }
 
