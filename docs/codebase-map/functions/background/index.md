@@ -111,8 +111,8 @@ Dispatch contract:
 
 #### `business_enrichment`
 - **Handler:** `handleBusinessEnrichment(payload)` (line 770 → 1439).
-- **Sender:** content script detail-fetcher.
-- **Payload:** `{googleMapsUrl, fields: {placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone, address, website, rating, reviewCount, hoursRaw, hoursDaysFound, …}}`.
+- **Sender:** `observer.js` (ISOLATED world) — two distinct producers post this same action: **R-DETAIL** (panel scrape, `_tryEnrichDetail`) and **R-DETAIL-FETCH** (network-fetch result handler).
+- **Payload:** the union of the two producers' field sets — R-DETAIL sends `{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone}`; R-DETAIL-FETCH sends only `{phone, website, address, rating}` (narrowed at `observer.js:493-497`). **Correction (2026-05-28 deep-research):** `reviewCount`/`hoursRaw`/`hoursDaysFound` are **NOT** in either payload despite the merge expecting them — `detail-fetcher.js` extracts them but the R-DETAIL-FETCH handler drops them when it rebuilds `fields`. See the dead-branch note on `_doEnrichmentMerge` below and `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - **Side effects:** Merges fields into existing business via `_doEnrichmentMerge` → `saveBusiness`; or enqueues into `enrichmentRetryQueue` if business not yet saved (race window).
 - **Response:** `{status: 'enriched'|'queued'|'rejected'|'error', id?, error?}`.
 
@@ -420,6 +420,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Visibility:** module-private.
 - **Async:** yes.
 - **Side effects:** Strict "fill the holes" merge of 12+ fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`); writes via `saveBusiness`; updates `enrichmentTelemetry`.
+- **⚠️ Dead branches (2026-05-28 deep-research):** the `reviewCount` / `hoursRaw` / `hoursDaysFound` merge lines (real code `background/index.js:1551-1560`) are **unreachable in production** — `fields` never carries those keys because the only sender (`observer.js:493-497`) narrows the detail-fetcher result to `{phone, website, address, rating}`. Consequently `enrichmentTelemetry.hoursFound`/`hoursDaysFoundSum` only ever record the "missing" path. **Wire-or-remove:** either forward the 3 fields from `observer.js:493-497`, or delete the dead merge + telemetry counters. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - **Called by:** `handleBusinessFound` (drain), `handleBusinessEnrichment`, `enrichmentRetryQueue` callback.
 
 ### `handleBusinessBatch(businesses)` — line 1553
@@ -691,6 +692,6 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 - **PHASE 4 FIX** (lines 1399-1407) — Auto-scrape-on-discovery commented out (Batch Mode requirement).
 - **PATCH #7** (line 1866, 1887) — 15s offscreen-parse timeout.
 - **v9.10** (lines 1359-1397, 1444-1474) — Canonical DB key via single `getCanonicalDbKey` helper; race-window retry queue for enrichment-before-found.
-- **v9.12 Wave 1 / 1.1** (lines 76-87, 1525-1542) — Enrichment telemetry + `reviewCount`/`hoursRaw`/`hoursDaysFound` merge.
+- **v9.12 Wave 1 / 1.1** (lines 76-87, 1525-1542) — Enrichment telemetry + `reviewCount`/`hoursRaw`/`hoursDaysFound` merge. **⚠️ The merge half is dead code** — no sender forwards those 3 fields (narrowed at `observer.js:493-497`), so only the telemetry "missing" path ever fires. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - **2026-05-15** (lines 176-206, 386-403, 511-527, 869-882, 1786-1799) — Multiple fixes shipped same day: typed-persistable job factory (closure → typed), auto-resume after eviction, top-level-await revert, retry-failed typed-job conversion, addEmailJob typed-job conversion.
 - **TODO-2026-05-21** (line 1451) — Remove legacy-shape fallback after 2 weeks clean logs.

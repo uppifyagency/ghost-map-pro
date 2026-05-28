@@ -133,6 +133,15 @@ None as exports (IIFE, no module system). Surface is:
      telemetry. `\b` after `ì` would fail (non-ASCII) — uses
      `(?![a-zA-Z])` lookahead instead (L250).
 
+> **⚠️ Downstream drop (2026-05-28 deep-research):** of the five extracted
+> fields, `reviewCount` (L220), `hoursRaw` (L275) and `hoursDaysFound`
+> (L276) **never reach the SW/DB**. The result travels back over
+> `gmp:detail:response`, but `observer.js:493-497` rebuilds a fresh
+> `fields` object carrying only `phone`/`website`/`address`/`rating`
+> before posting `business_enrichment`. So the `index.js:1551-1560` merge
+> for those 3 fields is dead code. Only `phone`/`website`/`address`/
+> `rating` are actually consumed. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
+
 ### HTTP layer (L289–L336)
 - `jitter()` (L289–L293) — promisified `setTimeout` for
   50–150 ms. Applied **before** each fetch, not after, to spread the

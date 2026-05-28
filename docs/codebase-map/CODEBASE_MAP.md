@@ -2,6 +2,7 @@
 
 > **Generated:** 2026-05-26 (Wave 1 overview) → **Wave 2 completed:** 2026-05-26 (function-level)
 > **Updated:** 2026-05-27 — post doc-driven bug-hunt sprint (10 PR merged: 5 BUG + 5 DEBT/NEW). Vedi `FINDINGS.md` **Appendix B** per outcome dettagliati.
+> **Updated:** 2026-05-28 — CSV field-completeness audit (commit `53abf9a`): 4 campi watcher estratti-ma-droppati ora cablati (`city`→Comune, `addressFormatted`→Address (Formatted), + 2 colonne morte `websiteDomain`/`ownerPhotoUrl`). CSV portato dall'audit a 51 colonne, poi **53** (commit `b884155`: +2 colonne raggio area-search `Distance From Center (km)`/`Out Of Radius`). Vedi `FINDINGS.md` **Appendix D**.
 > **Scope:** estensione Chrome MV3 completa + PoC TypeScript + fork PoC + test suite
 > **Methodology:** mappatura modulo+API pubblica via agenti paralleli + hotspot git + manifest analysis + function-level granular pass
 

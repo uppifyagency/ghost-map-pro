@@ -60,6 +60,15 @@ Otto nuovi test runner aggiunti durante lo sprint (10 PR merged: 5 BUG + 5 DEBT/
 
 **Sweep totale post-sprint:** 357/358 GREEN (1 E4 pre-existing in BUG-2 runner, ortogonale ai fix dello sprint). Tutti i 5 BUG originali + 5 DEBT/NEW post-audit verificati via regression net.
 
+## Aggiornamento CSV field-completeness (2026-05-28, commit `53abf9a`)
+
+- `tests/run-r-detail-csv-node.mjs`: count-guard `headers.length` corretto `24` → `51` → **`53`** (commit `b884155`, colonne raggio area-search). **Era rosso silenzioso** (39/1, exit 0) da quando R-STATE-FULL portò il CSV a 49 colonne ma il guard non fu mai aggiornato. Ora 40/0.
+- `tests/test_csv_export_full_state.js`: aggiunte copertura header+valore per le colonne `Comune` e `Address (Formatted)`; fixture estesa con `city`/`addressFormatted`. 64 → **68/0** (poi 70/0 con gli header `Distance From Center (km)`/`Out Of Radius`).
+- Confine osservato in `data-exporter.test.js` (browser, contains-based): non si rompe con colonne aggiunte. Dettaglio audit in `FINDINGS.md` **Appendix D**.
+
+### Colonne raggio area-search (2026-05-28, commit `b884155`)
+- `tests/run-csv-radius-columns-node.mjs` (**nuovo**, 10/0): valida `Distance From Center (km)` + `Out Of Radius`. Casi: dentro-raggio→`No`, fuori-raggio (Sala Consilina ~77.6 km)→`Yes`, riga senza centro→vuoto, riga senza coordinate→vuoto. Conferma anche che le 2 colonne sono **append-only** (ultime due, indici stabili).
+
 ## Infrastruttura
 
 - **`test-utils.js`** (~351 LOC): libreria `expect()` minimale (~20 matcher), mock Chrome API (`storage.local`, `runtime`, `offscreen`, `tabs`).

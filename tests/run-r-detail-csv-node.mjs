@@ -60,9 +60,10 @@ console.log('\n=== R-DETAIL: generateCSV with 6 new columns ===\n');
     check('col[21] = Last Updated By Owner', headers[21], 'Last Updated By Owner');
     check('col[22] = Review Distribution', headers[22], 'Review Distribution');
     check('col[23] = Review Themes', headers[23], 'Review Themes');
-    // Count guard: CORE(18) + R-DETAIL(6) + R-STATE-FULL(25) + Comune(1) + Address(Formatted)(1) = 51.
-    // Was stale at 24 (never bumped when R-STATE-FULL landed); corrected to 51.
-    check('header column count = 51', headers.length, 51);
+    // Count guard: CORE(18) + R-DETAIL(6) + R-STATE-FULL(25) + Comune(1) + Address(Formatted)(1)
+    //            + area-search radius(2: Distance From Center, Out Of Radius) = 53.
+    // Was stale at 24 (never bumped when R-STATE-FULL landed); 51 → 53 (2026-05-28 radius columns).
+    check('header column count = 53', headers.length, 53);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

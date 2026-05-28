@@ -155,6 +155,8 @@ Riferimenti: `lib/CircuitBreaker.js:544-580` block-comment + `docs/codebase-map/
 
 📊 Dimensione: documentazione del file vs lista effettiva. Fix banale (correggere il commento o aggiungere città).
 
+> **Nota:** l'audit completo della pipeline campi-scraping → CSV (tre confini, codice morto, campi droppati) è in **Appendix D**. Vedi anche `DEBT-CSV-1`/`DEBT-CSV-2` lì.
+
 ---
 
 ## 3. Dead code / file morti (P1)
@@ -383,6 +385,7 @@ Cose fattibili in < 1 giornata ciascuna, con riferimento agli smell.
 | QW-17 | Correggere conteggio città in `geo-grid.js` header (61 non 65) | lib/geo-grid | 5 min | §2.10 |
 | QW-18 | Profile area-search 10 celle: tabs.create vs tabs.update | runtime | 1h | §5.2 |
 | QW-19 | Inventory `chrome.runtime.sendMessage` orfani (azioni inviate ma mai gestite) | grep | 1h | — |
+| QW-20 | Wire-or-remove merge morto `reviewCount`/`hoursRaw`/`hoursDaysFound` (`index.js:1551-1560` mai raggiunto; strozzato a `observer.js:493-497`) | bg/index + content/observer | 30 min (remove) / 1h (wire) | App. D / DEBT-CSV-1 |
 
 **Quick wins totali:** ~12h (1.5 giornate). Coprono ~60% degli smell rilevati.
 
@@ -503,3 +506,43 @@ Dopo review unbiased + verification:
 - **PRIMA di toccare `cleanTLD`** in qualunque dei 3 file, leggere questo appendix C — unification è P2 strategic.
 - **PRIMA di re-flaggare CT-2/BG-19** come bug, leggere il commento del codice che li dichiara known-tradeoff.
 - **PRIMA di "fix" un commento di documentazione apparentemente sbagliato**, rileggere il commento intero — spesso il "post-fix" segue il "pre-fix" descritto.
+
+---
+
+# APPENDIX D — CSV field-completeness audit (2026-05-28)
+
+> Audit dei campi "raccolti ma buttati": il watcher (`maps-state-watcher.extractBusiness`, ~37 campi) e il detail-fetcher producono dati che muoiono a uno di **tre confini scritti a mano**, prima di arrivare al CSV. Commit di chiusura: **`53abf9a`** (`feat(csv-export)`, pushed to `main`).
+
+## I tre confini dove un campo muore
+
+| # | Confine | File | Cosa filtra |
+|---|---|---|---|
+| 1 | Forward enrichment R-DETAIL-FETCH | `content/gmb/observer.js:497-500` | ricostruisce un `fields = {}` con SOLO `phone/website/address/rating` → scarta tutto il resto del detail-fetcher |
+| 2 | Merge whitelist R-STATE-FULL | `content/gmb/observer.js:1076-1103` | copia riga-per-riga da `stateBiz`; ciò che non è elencato non viene mai salvato |
+| 3 | Lista colonne CSV | `background/data-exporter.js:233-358` | un campo può sopravvivere al merge ma non avere colonna |
+
+**Regola per agent futuri:** aggiungere un campo allo CSV richiede SIA una riga nel merge (confine 2) SIA una colonna (confine 3). Una colonna **senza** riga di merge = **colonna morta** (intestazione che dà falsa fiducia, sempre vuota in produzione).
+
+## Chiuso da `53abf9a`
+
+4 campi estratti dal watcher ma droppati al confine 2, ora cablati (+ test + mappa):
+
+| Campo | Sorgente | Esito |
+|---|---|---|
+| `city` | `inner[166]` | nuova colonna **Comune** |
+| `addressFormatted` | `inner[39]` | nuova colonna **Address (Formatted)** (street+CAP+comune+prov normalizzati da Google) |
+| `websiteDomain` | `inner[7][1]` | **colonna morta chiusa** (esisteva, sempre vuota) |
+| `ownerPhotoUrl` | `inner[157]` | **colonna morta chiusa** |
+
+CSV: 49 → **51 colonne**. Fix collaterale: count-guard stale in `tests/run-r-detail-csv-node.mjs` (`24` → `51`; era rosso silenzioso su exit 0 da quando fu aggiunto R-STATE-FULL).
+
+## Smentito durante l'audit
+
+Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (detail-fetcher) fossero "salvati in DB" via `index.js:1551-1558`. **Falso.** Il detail-fetcher li produce, ma muoiono al **confine 1** (`observer.js:497-500` inoltra solo 4 campi). Quindi non raggiungono mai `_doEnrichmentMerge` → **il merge a `index.js:1551-1558` è codice morto** (verificato: zero occorrenze di quei campi in un payload `business_enrichment`). Nota: il `reviewCount` a `data-exporter.js:182` è un campo DIVERSO (la review-count per-fascia dell'istogramma prezzi, da `inner[4][9]`), non quello del detail-fetcher.
+
+## DEBT residui ancora aperti
+
+| ID | Severity | Status | Note |
+|---|---|---|---|
+| **DEBT-CSV-1** | P2 | ⏳ aperto | `index.js:1551-1558` merge morto per `hoursRaw`/`reviewCount`/`hoursDaysFound`. Decidere: (a) cablare `observer.js:497-500` a inoltrarli + aggiungere colonne, oppure (b) rimuovere il merge morto. |
+| **DEBT-CSV-2** | P3 | ⏳ aperto (low value) | Campi watcher ancora estratti-ma-non-mergiati, valore basso: `addressFull` (`inner[18]`), `addressLine1/2` (`inner[2][0..1]`), `street` (`inner[82][1]`), `languageCode` (`inner[110]`), `reviewsText` (`inner[4][3][1]`), `reviewsUrl` (`inner[4][3][0]`). Lasciati intenzionalmente. **Correzione 2026-05-28:** `primaryCategory` (`inner[13][0]`) era elencato qui ma **non** è droppato — è consumato come fallback `category` a `observer.js:1050→1068` (`stateCategory`), stesso pattern-ombra di `addressFormatted` pre-fix: popola il campo condiviso `category` solo quando il valore DOM è vuoto, altrimenti è sovrascritto silenziosamente. Value-flow in campo rinominato, non drop (verificato via grep). |
