@@ -7,10 +7,17 @@
  *
  * Scope:
  *   • Static source check (TabScraperFallback.js): createTab uses
- *     chrome.windows.create with type:'popup' + state:'minimized' (NOT
+ *     chrome.windows.create with type:'popup' + focused:false (NOT
  *     chrome.tabs.create). Pre-fix: tabs in user's main window.
  *   • Static source check (website-extractor.js): extractWebsiteFromGMB
  *     uses the same popup-window pattern.
+ *
+ *   2026-05-29 CORRECTION: this runner previously asserted state:'minimized'.
+ *   That was OBSOLETE — 2026-05-15 FIX #3 deliberately removed state:'minimized'
+ *   because Chrome throttles JS in minimized windows, so scripting.executeScript
+ *   never resolves (broken scraper). The unobtrusive behavior is now achieved by
+ *   focused:false on a small normal-state popup. Asserting state:'minimized' would
+ *   pressure a regression that re-breaks extraction, so we assert focused:false.
  *   • Static source check (TabScraperFallback.js): activeTabWindows Map
  *     exists, populated in createTab, drained in cleanupTab.
  *   • Static source check: cleanupTab fast path uses chrome.windows.remove
@@ -27,9 +34,10 @@
  *     (they depend on chrome.* and shared singletons). We replicate the
  *     cleanup semantics inline so the test runs under bare Node.
  *
- * LAST-SYNCED: 2026-05-10 with background/TabScraperFallback.js (createTab
- *   line ~488, cleanupTab line ~835, forceCleanupAllTabs line ~915) and
- *   background/website-extractor.js (extractWebsiteFromGMB line ~232).
+ * LAST-SYNCED: 2026-05-29 with background/TabScraperFallback.js (createTab
+ *   line ~839, cleanupTab, forceCleanupAllTabs) and
+ *   background/website-extractor.js (extractWebsiteFromGMB line ~404). The
+ *   state:'minimized' assertions were replaced with focused:false (FIX #3).
  */
 
 import { readFileSync } from 'node:fs';
@@ -73,11 +81,13 @@ checkFalse('createTab does NOT use chrome.tabs.create (legacy pattern removed)',
     /chrome\.tabs\.create\s*\(/.test(createTabBody),
     'pre-fix used chrome.tabs.create({active:false}) — must be removed');
 
-// (2) Popup window options present
+// (2) Popup window options present.
+// NOTE (2026-05-29): assert focused:false, NOT state:'minimized' — minimized
+// throttles JS and breaks scripting.executeScript (2026-05-15 FIX #3).
 checkTrue("createTab passes type: 'popup'",
     /type:\s*['"]popup['"]/.test(createTabBody));
-checkTrue("createTab passes state: 'minimized'",
-    /state:\s*['"]minimized['"]/.test(createTabBody));
+checkTrue("createTab passes focused: false (unobtrusive, no JS throttling)",
+    /focused:\s*false/.test(createTabBody));
 
 // (3) Inner-tab extraction + windowId stash
 checkTrue('createTab reads inner tab via popupWindow.tabs?.[0]',
@@ -136,8 +146,8 @@ checkFalse('extractWebsiteFromGMB does NOT use chrome.tabs.create',
     /chrome\.tabs\.create\s*\(/.test(extractBody));
 checkTrue("extractWebsiteFromGMB passes type: 'popup'",
     /type:\s*['"]popup['"]/.test(extractBody));
-checkTrue("extractWebsiteFromGMB passes state: 'minimized'",
-    /state:\s*['"]minimized['"]/.test(extractBody));
+checkTrue("extractWebsiteFromGMB passes focused: false (not minimized — FIX #3)",
+    /focused:\s*false/.test(extractBody));
 checkTrue('extractWebsiteFromGMB extracts tabId from popupWindow.tabs?.[0]?.id',
     /popupWindow\.tabs\?\.\[0\]\?\.id/.test(extractBody));
 checkTrue('extractWebsiteFromGMB cleanup uses chrome.windows.remove(windowId)',
