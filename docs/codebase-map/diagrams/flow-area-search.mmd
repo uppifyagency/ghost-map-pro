@@ -43,6 +43,7 @@ sequenceDiagram
             AS->>TSM: pauseUntil(cooldown)
         else clean
             AS->>DB: handleBusinessBatch insert
+            Note over DISP,DB: SAVE-DLQ 2026-05-28: saveBusiness retries<br/>TRANSIENT put failures (50/100/200ms; quota excluded).<br/>On exhaustion → enqueueDeadLetter (chrome.storage.local);<br/>quota → quotaFailures (no enqueue). errors no longer discarded.
             AS->>POOL: markGood(session)
         end
 
@@ -52,6 +53,7 @@ sequenceDiagram
     end
 
     AS->>AS: finishTurbo()
-    AS->>DB: query DB-truth stats
-    AS->>SP: reconciled stats (fix a1c1fd3)
-    SP->>U: completion dialog
+    AS->>DB: drainDeadLetter(budget 100rec/3s) → recover prior failures
+    AS->>DB: query DB-truth stats + getDeadLetterCount()
+    AS->>SP: reconciled stats + failedSaveEvents/pendingInQueue/quotaFailures/recovered (fix a1c1fd3 + SAVE-DLQ)
+    SP->>U: completion dialog (save loss surfaced, no longer silent)

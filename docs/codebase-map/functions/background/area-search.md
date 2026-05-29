@@ -13,7 +13,8 @@
 - `getStatistics` from `../lib/Statistics.js` — periodic stat logger/persister (instantiated but only assigned; no direct call sites in this file).
 - `getTimerRegistry` from `../lib/TimerRegistry.js` — used inside `stopTurbo` to clear all `area-search`-owned timers.
 - `Mutex` from `../lib/mutex.js` — `tabCleanupMutex` serializes cleanup paths.
-- `dbInstance` from `../lib/db.js` — used inside `finishTurbo` for DB-truth stats reconciliation (OBS-4).
+- `dbInstance` from `../lib/db.js` — used inside `finishTurbo` for DB-truth stats reconciliation (OBS-4) and the dead-letter drain re-save.
+- `drainDeadLetter, getDeadLetterCount` from `../lib/saveDeadLetter.js` (SAVE-DLQ 2026-05-28) — finalize-time recovery + queue-depth read.
 - `CircuitBreaker` named imports (`isCircuitOpen`, `recordSuccess`, `recordFailure`, `getRemainingCooldown`, `getStats`) from `../lib/CircuitBreaker.js` (C8 unification).
 
 ### Constants & configuration
@@ -279,8 +280,8 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 
 ### `finishTurbo()` — line 2927
 - **Async:** yes (was sync pre-OBS-4).
-- **Side effects:** sets `isRunning=false`; calls `dbInstance.getAllBusinesses()` to reconcile dialog stats with DB-truth; instruments with `performance.now()` markers (OBS-5) for `getAllBusinesses` raw, filter+count, and first-record-size logging.
-- **State mutations:** `TURBO_STATE.stats = {..., businessesFound: totalCount, withWebsite: count, withPhone: count, newBusinessesThisRun, duplicatesFound}` — overwrites accumulators with DB truth (fixes Bugs G/H).
+- **Side effects:** sets `isRunning=false`; **SAVE-DLQ (2026-05-28):** before counting, runs a single-attempt budgeted `drainDeadLetter(b => dbInstance.saveBusiness(b, {retry:false}), {maxRecords:100, maxMs:3000})` (self-guarded — a drain failure never aborts completion) so records recovered from this/prior runs are reflected in the DB-truth total; then reads `pendingInQueue = getDeadLetterCount()`. Calls `dbInstance.getAllBusinesses()` to reconcile dialog stats with DB-truth; instruments with `performance.now()` markers (OBS-5).
+- **State mutations:** `TURBO_STATE.stats = {..., businessesFound: totalCount, withWebsite, withPhone, newBusinessesThisRun, duplicatesFound, failedSaveEvents, quotaFailures, dlqDropped, pendingInQueue, recoveredFromQueue}` — overwrites accumulators with DB truth (fixes Bugs G/H) while **preserving** the per-run failure counters so the dialog can surface save loss (no longer masked).
 - **Broadcasts:** final `broadcastProgress()` then 150 ms sleep (race fix Finding I), then `chrome.runtime.sendMessage({action:'area_search_complete', payload:{duration, stats}})`.
 - Then `resetTurboState()`.
 - **Falls back gracefully** if DB query throws — preserves accumulators and still dispatches completion.
@@ -309,10 +310,11 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 ## Save path
 
 ### `saveBatch(businesses)` — line 1180
-- **Async:** yes. **Returns:** `{saved, duplicates, errors}`.
-- Branch A (preferred): `saveHandler(businesses)` direct call (no message hop).
-- Branch B: `saveBatchViaMessages(businesses)`.
+- **Async:** yes. **Returns:** `{saved, duplicates, errors, quotaFailures, dlqDropped}` (the direct handler `handleBusinessBatch` now returns the extra counters; SAVE-DLQ 2026-05-28).
+- Branch A (preferred): `saveHandler(businesses)` direct call (no message hop). **This is the only branch exercised by area-search** (`saveHandler` wired at `index.js:530`).
+- Branch B: `saveBatchViaMessages(businesses)` — dead for area-search (fallback for `saveHandler==null`).
 - Catches and returns `{saved:0, duplicates:0, errors: businesses.length}` on error.
+- **SAVE-DLQ:** the two `runTurboV3` call sites now accumulate `saveResult.errors/quotaFailures/dlqDropped` into `batchStats` (previously discarded).
 
 ### `saveBatchViaMessages(businesses)` — line 1209 (private)
 - **Async:** yes.
@@ -347,9 +349,9 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 - `drainedFully` is true only when `deadTabs === 0`.
 
 ### `_applyBatchStatsToTurbo(stats, batch)` — line 1517
-- **Pure-on-arg.** Mutates `stats` in place: `businessesFound += batch.saved`, `duplicatesFound += batch.duplicates`, `withWebsite += batch.websites`, `withPhone += batch.phones`.
+- **Pure-on-arg.** Mutates `stats` in place: `businessesFound += batch.saved`, `duplicatesFound += batch.duplicates`, `withWebsite += batch.websites`, `withPhone += batch.phones`. **SAVE-DLQ (2026-05-28):** also `failedSaveEvents += batch.errors`, `quotaFailures += batch.quotaFailures`, `dlqDropped += batch.dlqDropped` (additive failure-event counters; diagnostic — the authoritative "still lost" number is `pendingInQueue` read from the live DLQ at `finishTurbo`).
 - **Notes (H-02):** counts unique-saved (not raw DOM-extracted). **Per-batch overcount of `withWebsite/withPhone` is intentional here** and corrected at `finishTurbo` by DB-truth reconciliation.
-- Regression test: `tests/run-h02-stats-apply-node.mjs` (per inline comment).
+- Regression test: `tests/run-h02-stats-apply-node.mjs` (LAST-SYNCED 2026-05-28, includes a `failedSaveEvents` case).
 
 ### `_recordWakeOutcome(stats, woken, failedCount, totalTabs)` — line 1537
 - **Pure-on-arg.** Initializes `stats.detailFetch` if absent (shape: `{requested, succeeded, killSwitchTrips, drainTimeouts, tabsDiedDuringDrain, tabsFailedWake}`).

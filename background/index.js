@@ -31,6 +31,9 @@ import {
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
 import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
+// SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
+// in-process retry in db.saveBusiness. See docs/feature/fix-area-search-save-error-swallow/rca.md.
+import { enqueueDeadLetter, drainDeadLetter, getDeadLetterCount } from '../lib/saveDeadLetter.js';
 import { syncToOpportuni } from '../lib/opportuni-auth.js';
 import {
     logger,
@@ -869,6 +872,16 @@ async function handleMessage(message, sender) {
                     active: resumeStatus.active
                 };
 
+            // SAVE-DLQ (2026-05-28): drain the save dead-letter queue on demand.
+            // Single-attempt (retry:false), budgeted inside drainDeadLetter so a
+            // large queue can't stall. Mirrors retry_failed_businesses below.
+            case 'drain_save_dead_letter': {
+                const result = await drainDeadLetter((b) => saveBusiness(b, { retry: false }));
+                const remaining = await getDeadLetterCount();
+                logger.info(`[DLQ] Manual drain: recovered ${result.drained}, ${remaining} remaining`);
+                return { ...result, remaining };
+            }
+
             // P3-002 FIX: Retry failed businesses
             case 'retry_failed_businesses':
                 try {
@@ -1590,7 +1603,7 @@ async function _doEnrichmentMerge(existing, fields, dbKey) {
  * @returns {Object} Results with saved/duplicate/error counts
  */
 async function handleBusinessBatch(businesses) {
-    const results = { saved: 0, duplicates: 0, errors: 0 };
+    const results = { saved: 0, duplicates: 0, errors: 0, quotaFailures: 0, dlqDropped: 0 };
 
     if (!businesses || !Array.isArray(businesses)) {
         logger.error('[BATCH] Invalid businesses array');
@@ -1609,12 +1622,34 @@ async function handleBusinessBatch(businesses) {
                 results.duplicates++;
             }
         } catch (error) {
+            // SAVE-DLQ (2026-05-28): a save that survived db.saveBusiness's retry
+            // is a real loss unless we recover it. Two distinct paths:
+            //   • Quota — storage is FULL. Dead-lettering it would write MORE to a
+            //     full store (self-defeating), so we DON'T enqueue; we count it for
+            //     a distinct "storage full" UI signal instead.
+            //   • Transient/other — persist to the DLQ for next-run recovery. The
+            //     enqueue is wrapped: if IT fails (e.g. storage also full), we
+            //     degrade to dlqDropped and NEVER let the exception escape — an
+            //     un-guarded throw here would trip saveBatch's outer catch
+            //     (area-search.js) and drop the WHOLE batch count.
             results.errors++;
-            logger.error('[BATCH] Save failed for:', business.title, error.message);
+            const isQuota = error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
+            if (isQuota) {
+                results.quotaFailures++;
+                logger.error('[BATCH] Save failed (QUOTA — not dead-lettered):', business.title);
+            } else {
+                try {
+                    await enqueueDeadLetter(business, error?.name || error?.message || 'unknown');
+                    logger.error('[BATCH] Save failed (dead-lettered for retry):', business.title, error.message);
+                } catch (dlqErr) {
+                    results.dlqDropped++;
+                    logger.error('[BATCH] Dead-letter enqueue failed; record lost:', business.title, dlqErr?.name);
+                }
+            }
         }
     }
 
-    logger.info(`[BATCH] Complete: ${results.saved} saved, ${results.duplicates} duplicates, ${results.errors} errors`);
+    logger.info(`[BATCH] Complete: ${results.saved} saved, ${results.duplicates} duplicates, ${results.errors} errors (${results.quotaFailures} quota, ${results.dlqDropped} dlq-dropped)`);
     return results;
 }
 

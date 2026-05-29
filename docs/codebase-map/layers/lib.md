@@ -23,6 +23,13 @@
 ### `lib/swState.js` (191 LOC)
 **Purpose:** wrapper `chrome.storage.session` (createSessionState get/set/patch/clear) + mock per test Node.
 
+### `lib/saveDeadLetter.js` (NEW, SAVE-DLQ 2026-05-28)
+**Purpose:** dead-letter queue su `chrome.storage.local` per i salvataggi business falliti dopo il retry di `db.saveBusiness`. Recuperabile al run successivo (sopravvive a eviction SW + restart browser).
+**Key features:**
+- `enqueueDeadLetter` (bounded `DLQ_CAP=1000`, FIFO drop), `getDeadLetterCount`, `drainDeadLetter` (single-pass, budget `maxRecords=100`/`maxMs=3000`, age-out 14gg), `isStorageActuallyFull` (re-verifica quota reale, niente alert stantio).
+- `QuotaExceededError` MAI in coda (fast-fail separato lato chiamante). `chrome`/`navigator` risolti a call-time → testabile in Node.
+- Test: `tests/run-save-dead-letter-node.mjs` (43 assert). Vedi `functions/lib/saveDeadLetter.md`.
+
 ---
 
 ## HTTP / Concurrency

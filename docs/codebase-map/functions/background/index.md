@@ -11,6 +11,7 @@
 - `sitemapDiscovery` from `../lib/SitemapDiscovery.js` — imported but not directly used in this file (kept for side-effect / future reference).
 - `normalizeGoogleMapsUrl, getCanonicalDbKey` from `../lib/urlNormalizer.js` — URL canonicalisation for DB keys.
 - `enrichmentRetryQueue` from `../lib/enrichmentRetryQueue.js` — race-window buffer for enrichment-before-found.
+- `enqueueDeadLetter, drainDeadLetter, getDeadLetterCount` from `../lib/saveDeadLetter.js` (SAVE-DLQ 2026-05-28) — durable recovery for save failures that survive `db.saveBusiness`'s retry.
 - `syncToOpportuni` from `../lib/opportuni-auth.js` — optional cloud sync.
 - `logger, retry, sleep, escapeCsv, getDomain` from `../lib/utils.js` — utilities.
 - `JobQueue` from `./jobQueue.js` — class, instantiated as singleton `jobQueue`.
@@ -129,7 +130,13 @@ Dispatch contract:
 - **Sender:** area-search / content scripts.
 - **Payload:** `{businesses: Array<businessObj>}`.
 - **Side effects:** Iterates and calls `handleBusinessFound` per item.
-- **Response:** `{saved, duplicates, errors}`.
+- **Response:** `{saved, duplicates, errors, quotaFailures, dlqDropped}` (SAVE-DLQ 2026-05-28 added the last two).
+
+#### `drain_save_dead_letter` (SAVE-DLQ 2026-05-28)
+- **Handler:** inline (near the `retry_failed_businesses` case) → `drainDeadLetter(b => saveBusiness(b, {retry:false}))`.
+- **Sender:** UI (manual "retry failed saves" affordance).
+- **Side effects:** single-attempt, budgeted drain of the `chrome.storage.local` dead-letter queue; successfully re-saved records removed, still-failing kept.
+- **Response:** `{drained, remaining, agedOut, examined}`.
 
 #### `import_url_batch`
 - **Handler:** `handleUrlImport(payload.urls)` (line 805 → 1287).

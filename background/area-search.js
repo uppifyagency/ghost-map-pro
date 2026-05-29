@@ -37,6 +37,9 @@ import { Mutex } from '../lib/mutex.js';
 // finishTurbo we overwrite with DB-truth so the completion dialog matches
 // what the user sees in the main UI.
 import dbInstance from '../lib/db.js';
+// SAVE-DLQ (2026-05-28): drain failed saves recovered from prior runs at
+// finalize, and report the queue depth. See rca.md (fix-area-search-save-error-swallow).
+import { drainDeadLetter, getDeadLetterCount } from '../lib/saveDeadLetter.js';
 // C8 FIX: Import unified CircuitBreaker for CAPTCHA/blocking detection
 import {
     isCircuitOpen as isCircuitOpenForDomain,
@@ -1595,6 +1598,13 @@ function _applyBatchStatsToTurbo(stats, batch) {
     stats.duplicatesFound = (stats.duplicatesFound || 0) + (batch.duplicates || 0);
     stats.withWebsite     += batch.websites;
     stats.withPhone       += batch.phones;
+    // SAVE-DLQ (2026-05-28): failedSaveEvents is a per-run FAILURE-EVENT counter
+    // (diagnostic). Unlike withPhone/withWebsite it is NOT an attribute that can
+    // over-count per grid-cell — it counts save-attempt failures. The authoritative
+    // "still lost" number is the live DLQ depth read at finishTurbo (pendingInQueue).
+    stats.failedSaveEvents = (stats.failedSaveEvents || 0) + (batch.errors || 0);
+    stats.quotaFailures    = (stats.quotaFailures || 0) + (batch.quotaFailures || 0);
+    stats.dlqDropped       = (stats.dlqDropped || 0) + (batch.dlqDropped || 0);
 }
 
 /**
@@ -1770,7 +1780,7 @@ async function runTurboV3() {
 
             // ===== 5. EXTRACT AND SAVE BUSINESSES =====
             console.log(`  🔍 Extracting businesses from ${createdTabs.length} tabs...`);
-            let batchStats = { found: 0, websites: 0, phones: 0, saved: 0, duplicates: 0 };
+            let batchStats = { found: 0, websites: 0, phones: 0, saved: 0, duplicates: 0, errors: 0, quotaFailures: 0, dlqDropped: 0 };
             let businessBatch = [];
             // BUG-008 FIX: Use MESSAGE_LIMITS.MAX_BATCH_SIZE instead of hardcoded 20
             const BATCH_SIZE = MESSAGE_LIMITS.MAX_BATCH_SIZE;
@@ -1803,6 +1813,10 @@ async function runTurboV3() {
                             const saveResult = await saveBatch(businessBatch);
                             batchStats.saved += saveResult.saved || 0;
                             batchStats.duplicates += saveResult.duplicates || 0;
+                            // SAVE-DLQ (2026-05-28): no longer discard the failure count.
+                            batchStats.errors += saveResult.errors || 0;
+                            batchStats.quotaFailures += saveResult.quotaFailures || 0;
+                            batchStats.dlqDropped += saveResult.dlqDropped || 0;
                             businessBatch = [];
                             await sleep(100);
                         }
@@ -1818,6 +1832,9 @@ async function runTurboV3() {
                 const saveResult = await saveBatch(businessBatch);
                 batchStats.saved += saveResult.saved || 0;
                 batchStats.duplicates += saveResult.duplicates || 0;
+                batchStats.errors += saveResult.errors || 0;
+                batchStats.quotaFailures += saveResult.quotaFailures || 0;
+                batchStats.dlqDropped += saveResult.dlqDropped || 0;
             }
 
             // Update global stats — H-02: count unique-saved, not DOM-extracted
@@ -3053,6 +3070,26 @@ async function finishTurbo() {
         //
         // The 4 phase markers are emitted as plain log lines so the dev-log
         // bridge surfaces them. Sample first record size to bound (c).
+        // SAVE-DLQ (2026-05-28): recover records dead-lettered by THIS or prior
+        // runs BEFORE counting DB-truth, so recovered rows are reflected in the
+        // total. Single-attempt (retry:false) + budgeted (≤100 records / ≤3s) so
+        // a large queue can never stall finalize. Self-guarded — a drain failure
+        // never aborts completion.
+        let recoveredFromQueue = 0;
+        try {
+            const drainRes = await drainDeadLetter(
+                (b) => dbInstance.saveBusiness(b, { retry: false }),
+                { maxRecords: 100, maxMs: 3000 }
+            );
+            recoveredFromQueue = drainRes.drained;
+            if (drainRes.drained || drainRes.agedOut) {
+                console.log(`[TURBO finalize] DLQ drain: recovered ${drainRes.drained}, aged-out ${drainRes.agedOut}, ${drainRes.remaining} remaining`);
+            }
+        } catch (drainErr) {
+            console.warn(`[TURBO finalize] DLQ drain skipped: ${drainErr?.message || drainErr}`);
+        }
+        const pendingInQueue = await getDeadLetterCount().catch(() => 0);
+
         const t0 = performance.now();
         const all = await dbInstance.getAllBusinesses();
         const t1 = performance.now();
@@ -3081,7 +3118,17 @@ async function finishTurbo() {
                 withWebsite: withWebsiteCount,
                 withPhone: withPhoneCount,
                 newBusinessesThisRun: newThisRun,
-                duplicatesFound: duplicatesThisRun
+                duplicatesFound: duplicatesThisRun,
+                // SAVE-DLQ (2026-05-28): surface save loss instead of masking it.
+                // failedSaveEvents = this-run failure events (diagnostic);
+                // pendingInQueue = authoritative records still awaiting retry
+                // (global DLQ depth, post-drain — labelled "in totale" in the UI);
+                // recoveredFromQueue = records recovered from prior runs.
+                failedSaveEvents: TURBO_STATE.stats.failedSaveEvents || 0,
+                quotaFailures: TURBO_STATE.stats.quotaFailures || 0,
+                dlqDropped: TURBO_STATE.stats.dlqDropped || 0,
+                pendingInQueue,
+                recoveredFromQueue
             };
         }
     } catch (e) {

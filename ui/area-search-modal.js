@@ -732,11 +732,28 @@ function handleComplete(result) {
     const s = result.stats || {};
     const newThisRun = s.newBusinessesThisRun ?? 0;
     const duplicatesThisRun = s.duplicatesFound ?? 0;
+
+    // SAVE-DLQ (2026-05-28): the save outcome is no longer silent. Distinct,
+    // non-conflated signals (RCA Revision v3):
+    //   • recoveredFromQueue — records re-saved from a previous run's failures
+    //   • failedSaveEvents   — save-attempt failures THIS run (diagnostic)
+    //   • pendingInQueue     — records still queued for retry (global, post-drain)
+    //   • quotaFailures      — per-run quota hits → "storage full" (fresh, no stale flag)
+    const recoveredFromQueue = s.recoveredFromQueue || 0;
+    const failedSaveEvents = s.failedSaveEvents || 0;
+    const pendingInQueue = s.pendingInQueue || 0;
+    const quotaFailures = s.quotaFailures || 0;
+    let saveHealthText = '';
+    if (recoveredFromQueue > 0) saveHealthText += `\n♻️ ${recoveredFromQueue} recuperati da ricerche precedenti`;
+    if (failedSaveEvents > 0) saveHealthText += `\n⚠️ ${failedSaveEvents} salvataggi falliti in questa ricerca`;
+    if (pendingInQueue > 0) saveHealthText += `\n📥 ${pendingInQueue} in coda di recupero (riprovati al prossimo avvio)`;
+    if (quotaFailures > 0) saveHealthText += `\n🛑 Spazio di archiviazione pieno — esporta o pulisci i dati`;
+
     const statsText = result.stats ?
         `\n\nBusinesses found: ${s.businessesFound || 0} ` +
         `(${newThisRun} new, ${duplicatesThisRun} already in DB)\n` +
         `With website: ${s.withWebsite || 0}\n` +
-        `With phone: ${s.withPhone || 0}` :
+        `With phone: ${s.withPhone || 0}` + saveHealthText :
         '';
 
     alert(`✅ Area Search Complete!${statsText}\n\nDuration: ${result.duration}\n\n💡 Tip: Check the main view for scraped businesses.\nClick "Scrape Emails" to extract emails from websites.`);

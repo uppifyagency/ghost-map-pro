@@ -35,12 +35,16 @@ function check(label, actual, expected) {
     }
 }
 
-// LAST-SYNCED: 2026-05-08 with background/area-search.js _applyBatchStatsToTurbo
+// LAST-SYNCED: 2026-05-28 with background/area-search.js _applyBatchStatsToTurbo
 function _applyBatchStatsToTurbo(stats, batch) {
     stats.businessesFound += batch.saved;
     stats.duplicatesFound = (stats.duplicatesFound || 0) + (batch.duplicates || 0);
     stats.withWebsite     += batch.websites;
     stats.withPhone       += batch.phones;
+    // SAVE-DLQ (2026-05-28): per-run failure counters (additive, diagnostic).
+    stats.failedSaveEvents = (stats.failedSaveEvents || 0) + (batch.errors || 0);
+    stats.quotaFailures    = (stats.quotaFailures || 0) + (batch.quotaFailures || 0);
+    stats.dlqDropped       = (stats.dlqDropped || 0) + (batch.dlqDropped || 0);
 }
 
 console.log('\n🧪 H-02: _applyBatchStatsToTurbo spec\n');
@@ -87,6 +91,17 @@ console.log('\n🧪 H-02: _applyBatchStatsToTurbo spec\n');
     const batch = { found: 5, saved: 5, websites: 1, phones: 2 };  // no duplicates field
     _applyBatchStatsToTurbo(stats, batch);
     check('missing batch.duplicates → duplicatesFound stays 0', stats.duplicatesFound, 0);
+}
+
+// Test 6 (SAVE-DLQ): failedSaveEvents accumulates batch.errors; absent → 0
+{
+    const stats = { businessesFound: 0, withWebsite: 0, withPhone: 0 };
+    const b1 = { found: 10, saved: 7, duplicates: 0, websites: 0, phones: 0, errors: 3 };
+    const b2 = { found: 5, saved: 5, duplicates: 0, websites: 0, phones: 0 }; // no errors field
+    _applyBatchStatsToTurbo(stats, b1);
+    _applyBatchStatsToTurbo(stats, b2);
+    check('failedSaveEvents accumulates batch.errors', stats.failedSaveEvents, 3);
+    check('SAVE-DLQ counters do not corrupt businessesFound', stats.businessesFound, 12);
 }
 
 console.log(`\n${passed}/${passed + failed} passed\n`);

@@ -63,9 +63,13 @@
 - Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. Resolves on `request.onsuccess`; rejects on `request.onerror` or `transaction.onerror`.
 - **BLOCK-L3 doc (lines 514–518):** use `_transaction` for simple get/put/delete/clear; use manual transactions for cursor iteration.
 
-#### `async saveBusiness(business)` — line 566
-- Validates `business.googleMapsUrl`; normalizes URL (STRANGE-BEHAVIOR-FIX-003: http→https dedup); sets `timestamp`/`emailScraped` defaults; derives `hasWebsite` (B8-3). Awaits `init()` BEFORE the Promise (race-fix). Opens a `readwrite` transaction, calls `store.put(business)`, resolves on `transaction.oncomplete` (AUDIT FIX #3 — wait for full durability), rejects on `request.onerror` or `transaction.onerror`. Logs `QUOTA_EXCEEDED` specifically on `QuotaExceededError`.
+#### `async saveBusiness(business, { retry = true } = {})` — line 587
+- Validates `business.googleMapsUrl`; normalizes URL (STRANGE-BEHAVIOR-FIX-003: http→https dedup); sets `timestamp`/`emailScraped` defaults; derives `hasWebsite` (B8-3) — these run ONCE, not per retry.
+- **SAVE-DLQ (2026-05-28) retry wrapper:** loops up to `MAX_SAVE_ATTEMPTS` (3) over `_saveBusinessOnce(business)`. On a TRANSIENT error (`_isTransientDbError`) it backs off `50·2^(n-1)` ms (50/100/200) and retries; on a NON-transient error (incl. `QuotaExceededError`) or after the last attempt it re-throws so the caller can dead-letter / signal storage-full. `retry:false` (used by the dead-letter drain) collapses to a single no-backoff attempt. `store.put` is an idempotent upsert, so a retry after a partially-applied write is safe.
 - **Returns:** `Promise<string>` — the `googleMapsUrl`.
+
+#### `async _saveBusinessOnce(business)` — line 639 (private)
+- Single save attempt extracted from `saveBusiness` (assumes already-validated/normalized input). Awaits `init()` BEFORE the Promise (race-fix). Opens a `readwrite` transaction, calls `store.put(business)`, resolves on `transaction.oncomplete` (AUDIT FIX #3 — full durability), rejects on `request.onerror` or `transaction.onerror`. Logs `[DB QUOTA EXCEEDED]` on `QuotaExceededError` (the UI signal is now wired upstream via `handleBusinessBatch` → completion dialog — no broadcast emitted here).
 
 #### `async getBusiness(url)` — line 649
 - Simple `store.get(url)` via `_transaction`.
@@ -127,7 +131,10 @@
 ## Internal functions (non-exported)
 
 ### `_deriveHasWebsite(business)` — line 317
-- Returns `!!(business.website && typeof business.website === 'string' && business.website.trim().length > 0)`. Empty/whitespace/missing → `false`. Used by `saveBusiness` (line 587) and `_batchSaveInternal` (line 1326) so the B8-3 v3 index sees a consistent boolean.
+- Returns `!!(business.website && typeof business.website === 'string' && business.website.trim().length > 0)`. Empty/whitespace/missing → `false`. Used by `saveBusiness` (line 608) and `_batchSaveInternal` so the B8-3 v3 index sees a consistent boolean.
+
+#### `_isTransientDbError(err)` (module-level, SAVE-DLQ 2026-05-28)
+- Conservative transient-error classifier for the `saveBusiness` retry. Returns `false` for `QuotaExceededError` (never retry a full store) and for any unknown error name; returns `true` only for the allow-list `{TransactionInactiveError, AbortError, UnknownError, InvalidStateError}` or a `connection/database closed` message. Unknown ⇒ non-transient ⇒ fast-fail to dead-letter (zero wasted retries). Const `MAX_SAVE_ATTEMPTS = 3`.
 
 ## Migrations registry (`MIGRATIONS`, lines 198–308)
 

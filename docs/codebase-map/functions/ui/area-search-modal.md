@@ -129,7 +129,8 @@ None (classic script).
 - Closes modal first (so main UI is visible).
 - Triggers `get_stats` immediately for faster-than-5s refresh (line 709).
 - **OBS-4 (2026-05-17):** stats are now DB-truth post-reconciliation in `background/area-search.js finishTurbo`. Display total + this-run breakdown: `"Businesses found: N (newThisRun new, duplicates already in DB)"`. Pre-fix showed `"Businesses found: 0"` because the counter was newly-saved-only.
-- Final `alert(...)` with stats + duration + a "Tip" line.
+- **SAVE-DLQ (2026-05-28):** appends `saveHealthText` so save loss is no longer silent — distinct, non-conflated lines built from `result.stats`: `recoveredFromQueue` (♻️ recuperati da ricerche precedenti), `failedSaveEvents` (⚠️ salvataggi falliti in questa ricerca — diagnostic), `pendingInQueue` (📥 in coda di recupero), `quotaFailures` (🛑 spazio pieno — per-run counter, no stale flag). Each line shown only when its count > 0.
+- Final `alert(...)` with stats + saveHealthText + duration + a "Tip" line.
 
 ---
 
