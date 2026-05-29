@@ -34,6 +34,7 @@ import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
 // in-process retry in db.saveBusiness. See docs/feature/fix-area-search-save-error-swallow/rca.md.
 import { enqueueDeadLetter, drainDeadLetter, getDeadLetterCount } from '../lib/saveDeadLetter.js';
+import { extractPartitaIva } from '../lib/partitaIva.js';
 import { syncToOpportuni } from '../lib/opportuni-auth.js';
 import {
     logger,
@@ -2169,27 +2170,10 @@ function parseHTMLDirect(html, url) {
     // ═══════════════════════════════════════════════════════════════════════════
     const italianTaxCodes = { partitaIva: null, codiceFiscale: null };
 
-    // Partita IVA patterns (11 digits)
-    const pivaPatterns = [
-        // Standard formats: P.IVA, PIVA, Partita IVA, VAT, etc.
-        /(?:P\.?\s*IVA|Partita\s*IVA|VAT(?:\s*(?:IT|Number))?)[:\s]*(?:IT)?\s*(\d{11})\b/gi,
-        // EU VAT format: IT followed by 11 digits
-        /\bIT\s*(\d{11})\b/g,
-        // Alternative formats: Numero IVA, N.IVA
-        /(?:Numero\s*IVA|N\.?\s*IVA)[:\s]*(\d{11})\b/gi,
-        // Short "PI" format (commonly used in footers, e.g., "PI 03372240360")
-        /\bPI[:\s]*(\d{11})\b/gi
-    ];
-
-    for (const pattern of pivaPatterns) {
-        pattern.lastIndex = 0;
-        const match = pattern.exec(textContent);
-        if (match && match[1] && /^\d{11}$/.test(match[1])) {
-            italianTaxCodes.partitaIva = match[1];
-            logger.info(`[FALLBACK] ✓ Found P.IVA: ${match[1]}`);
-            break;
-        }
-    }
+    // Partita IVA — shared SSOT (lib/partitaIva.js): checksum-validated, handles
+    // composite labels like "P.IVA/C.F. NNN" / "Cod.Fisc./Part.IVA/... NNN".
+    italianTaxCodes.partitaIva = extractPartitaIva(textContent);
+    if (italianTaxCodes.partitaIva) logger.info(`[FALLBACK] ✓ Found P.IVA: ${italianTaxCodes.partitaIva}`);
 
     // Codice Fiscale pattern (16 alphanumeric chars with Italian structure)
     const cfPattern = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;

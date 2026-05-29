@@ -23,6 +23,7 @@
  */
 
 import { CONFIG } from '../lib/config.js';
+import { extractPartitaIva } from '../lib/partitaIva.js';
 import { logger, sleep } from '../lib/utils.js';
 import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
@@ -1184,24 +1185,10 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
         // ═══════════════════════════════════════════════════
         const fullText = bodyText + ' ' + html;
 
-        // Partita IVA patterns (11 digits)
-        const pivaPatterns = [
-            /(?:P\.?\s*IVA|Partita\s*IVA|VAT(?:\s*(?:IT|Number))?)[:\s]*(?:IT)?[:\s]*(\d{11})\b/gi,
-            /\bIT[:\s]*(\d{11})\b/g,
-            /(?:Numero\s*IVA|N\.?\s*IVA)[:\s]*(\d{11})\b/gi,
-            // Short "PI" format (commonly used in footers, e.g., "PI 03372240360")
-            /\bPI[:\s]+(\d{11})\b/gi
-        ];
-
-        for (const pattern of pivaPatterns) {
-            pattern.lastIndex = 0;
-            const match = pattern.exec(fullText);
-            if (match && match[1] && /^\d{11}$/.test(match[1])) {
-                italianTaxCodes.partitaIva = match[1];
-                console.log('[Ghost Map Tab] ✓ Found P.IVA:', match[1]);
-                break;
-            }
-        }
+        // Partita IVA — shared SSOT (lib/partitaIva.js): checksum-validated, handles
+        // composite labels like "P.IVA/C.F. NNN" / "Cod.Fisc./Part.IVA/... NNN".
+        italianTaxCodes.partitaIva = extractPartitaIva(fullText);
+        if (italianTaxCodes.partitaIva) console.log('[Ghost Map Tab] ✓ Found P.IVA:', italianTaxCodes.partitaIva);
 
         // Codice Fiscale pattern (16 alphanumeric chars)
         const cfPattern = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;

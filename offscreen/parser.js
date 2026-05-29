@@ -17,6 +17,7 @@ console.log('[OFFSCREEN-DIAG] Chrome runtime available:', typeof chrome !== 'und
  */
 
 import { CONFIG as AuthoritativeConfig } from '../lib/config.js';
+import { extractPartitaIva } from '../lib/partitaIva.js';
 
 // ============================================================================
 // CONFIG REFERENCES (imported from lib/config.js - single source of truth)
@@ -563,13 +564,6 @@ function extractContactLinks(doc, baseUrl) {
 // ITALIAN TAX CODES EXTRACTION
 // ============================================================================
 
-const PARTITA_IVA_PATTERNS = [
-    /(?:P\.?\s*IVA|Partita\s*IVA|VAT(?:\s*(?:IT|Number))?)[:\s]*(?:IT)?\s*(\d{11})\b/gi,
-    /\bIT\s*(\d{11})\b/g,
-    /(?:Numero\s*IVA|N\.?\s*IVA)[:\s]*(\d{11})\b/gi,
-    /\bPI[:\s]+(\d{11})\b/gi
-];
-
 const CODICE_FISCALE_PATTERN = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;
 
 function extractItalianTaxCodes(doc) {
@@ -585,19 +579,10 @@ function extractItalianTaxCodes(doc) {
 
     const fullText = textContent + ' ' + metaContent;
 
-    // Extract Partita IVA
-    for (const pattern of PARTITA_IVA_PATTERNS) {
-        pattern.lastIndex = 0;
-        const match = pattern.exec(fullText);
-        if (match && match[1]) {
-            const piva = match[1].trim();
-            if (/^\d{11}$/.test(piva)) {
-                result.partitaIva = piva;
-                logger.info(`[FALLBACK] ✓ Found P.IVA: ${piva}`);
-                break;
-            }
-        }
-    }
+    // Extract Partita IVA — shared SSOT (lib/partitaIva.js): checksum-validated,
+    // handles composite labels like "P.IVA/C.F. NNN" / "Cod.Fisc./Part.IVA/... NNN".
+    result.partitaIva = extractPartitaIva(fullText);
+    if (result.partitaIva) logger.info(`[FALLBACK] ✓ Found P.IVA: ${result.partitaIva}`);
 
     // Extract Codice Fiscale
     CODICE_FISCALE_PATTERN.lastIndex = 0;

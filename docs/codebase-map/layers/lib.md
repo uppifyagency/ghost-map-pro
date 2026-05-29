@@ -87,6 +87,10 @@
 **Purpose:** P.IVA italiano Luhn checksum (R15) + prototype pollution defense.
 **Algoritmo:** DM 23/12/1976; rifiuta sentinel all-zeros/all-same-digit.
 
+### `lib/partitaIva.js` (NEW, 2026-05-29) (~75 LOC)
+**Purpose:** SSOT estrazione P.IVA da testo pagina — `extractPartitaIva(text)`. De-triplica il regex prima copiato in `offscreen/parser.js`, `background/index.js` (`parseHTMLDirect`), `background/TabScraperFallback.js`.
+**Fix (regex gap):** pattern strict label-anchored + fallback **composite-label** `(?:P.IVA|Part.IVA|Cod.Fisc|C.F.)[^\d\r\n]{0,30}?(\d{11})` per i formati `P.IVA/C.F. NNN` / `Cod.Fisc./Part.IVA/R.I. di Modena NNN` (prima persi). Ogni candidata è **checksum-validata** via `validatePartitaIva` (wira il validatore prima morto → no P.IVA garbage in DB/CSV). ReDoS-safe (classe negata, no nesting). Test: `tests/run-piva-composite-label-node.mjs` (17). Diagnosi: `docs/runtime-verification/diagnose-piva-misses.mjs`.
+
 ---
 
 ## Anti-Detection
