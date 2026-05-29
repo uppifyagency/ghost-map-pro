@@ -69,6 +69,33 @@ Otto nuovi test runner aggiunti durante lo sprint (10 PR merged: 5 BUG + 5 DEBT/
 ### Colonne raggio area-search (2026-05-28, commit `b884155`)
 - `tests/run-csv-radius-columns-node.mjs` (**nuovo**, 10/0): valida `Distance From Center (km)` + `Out Of Radius`. Casi: dentro-raggio→`No`, fuori-raggio (Sala Consilina ~77.6 km)→`Yes`, riga senza centro→vuoto, riga senza coordinate→vuoto. Conferma anche che le 2 colonne sono **append-only** (ultime due, indici stabili).
 
+## Runtime-verification kit (2026-05-29) — `tests/runtime/`
+
+Famiglia che attacca la **cecità #1** (test su *copia* `LAST-SYNCED`, non sul codice reale), la
+**cecità #2** (fixture congelate) e la **cecità #3** (nessun test attraversa il seam runtime). Ogni leg
+esegue il **sorgente di produzione reale** via `node:vm` — mai una copia. Doc completa: `docs/runtime-verification/README.md`.
+
+**Seam #1 — watcher JSPB** (`content/gmb/maps-state-watcher.js`):
+- `tests/runtime/run-watcher-replay-node.mjs` (**63/0**): vm-carica il sorgente reale, lo esegue contro
+  fixture JSPB live-catturata, asserisce invarianti strutturali + **golden anchors** (San Giorgio `+39 02 9194 7840`
+  ⭐4.8, Nàpiz', Mani in Pasta, valori esatti) + drift coverage per-campo vs baseline. `GMP_UPDATE_BASELINE=1` rigenera.
+- `tests/runtime/build-live-probe.mjs` → `.generated/watcher-live-probe.js`: probe live (Chrome MCP) che
+  incorpora il sorgente reale; cattura schema-drift di Google su dato fresco (`hardDrift`).
+- `tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json` (snapshot, PII-scrubbed) ·
+  `tests/runtime/watcher-fieldmap-baseline.json` (baseline + anchors).
+
+**Seam #2 — detail-fetcher `/preview/place`** (`content/gmb/detail-fetcher.js`):
+- `tests/runtime/run-detail-fetcher-replay-node.mjs` (**nuovo**): vm-carica il sorgente reale, **mocka `fetch`**
+  con un body `/preview/place` live-catturato (la rete è l'unico mock; parser+dispatch+contratto messaggi sono reali),
+  guida `gmp:detail:request` → cattura `gmp:detail:response`, asserisce i campi del regex-parser
+  (`extractFieldsFromBody`: phone/address/website/rating/hours) vs **ground-truth dal JSPB** (oracolo indipendente)
+  + coverage vs baseline. **Mutation-verified**.
+- `tests/runtime/fixtures/preview-place-<biz>-<date>.json` (body intero, PII-scrubbed) · `detail-fetcher-baseline.json`.
+
+**Suite:** `tests/run-all-node.mjs` (discovery ricorsiva di `run-*-node.mjs`, include `tests/runtime/`),
+`npm test` (full, onesto sui rossi pre-esistenti) e `npm run test:runtime` (solo runtime, gate pulito).
+Distinzione: replay su fixture congelata = regressioni del **nostro** codice; live-probe + canary = drift di **Google**.
+
 ## Infrastruttura
 
 - **`test-utils.js`** (~351 LOC): libreria `expect()` minimale (~20 matcher), mock Chrome API (`storage.local`, `runtime`, `offscreen`, `tabs`).

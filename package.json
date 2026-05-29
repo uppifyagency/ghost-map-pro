@@ -5,11 +5,16 @@
   "description": "Ghost Map Pro — Chrome MV3 extension. This package.json exists only for local dev tooling (e.g. bug-hunter). Runtime entry point remains manifest.json.",
   "scripts": {
     "dev": "node dev-log-server.mjs",
+    "test": "node tests/run-all-node.mjs",
+    "test:runtime": "node tests/run-all-node.mjs tests/runtime",
+    "test:e2e": "node tests/e2e/walking-skeleton-e2e.mjs",
+    "test:e2e:headful": "E2E_HEADLESS=0 node tests/e2e/walking-skeleton-e2e.mjs",
     "bh:install": "bug-hunter install --path .claude/skills/bug-hunter",
     "bh:doctor": "bug-hunter doctor",
     "bh:info": "bug-hunter info"
   },
   "devDependencies": {
-    "@codexstar/bug-hunter": "github:codexstar69/bug-hunter#8dedbbb10e93a3465e4549778587a4c40d0e673f"
+    "@codexstar/bug-hunter": "github:codexstar69/bug-hunter#8dedbbb10e93a3465e4549778587a4c40d0e673f",
+    "puppeteer-core": "24.43.1"
   }
 }

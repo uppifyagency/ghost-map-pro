@@ -1,0 +1,94 @@
+{
+  "roadmap": {
+    "project_id": "fix-area-search-wrong-center",
+    "created_at": "2026-05-28T00:00:00Z",
+    "total_steps": 2,
+    "scope": "bug-fix",
+    "rca_reference": "docs/feature/fix-area-search-wrong-center/deliver/rca.md",
+    "severity": "HIGH",
+    "paradigm": "OOP",
+    "selected_crafter": "nw-software-crafter",
+    "tdd_phases": ["RED", "GREEN", "COMMIT"]
+  },
+  "phases": [
+    {
+      "id": "01",
+      "name": "Fix A — robust universal geocoding (dominant ~54km cause)",
+      "steps": [
+        {
+          "id": "01-01",
+          "name": "Geocode picks city not province centroid (RED->GREEN->COMMIT)",
+          "phase_target": "RED",
+          "criteria": [
+            "New test tests/run-area-search-geocode-node.mjs created",
+            "Pure function selectGeocodeResult(results) extracted and exported from background/area-search.js",
+            "Salerno fixture (province relation at index0, city node at index1) -> selectGeocodeResult returns the CITY (~40.68,14.76), NOT province (40.42,15.31)",
+            "Empty array -> null; province-only array -> falls back to index0; city-first array (Modena) -> returns index0 unchanged (no regression)",
+            "getCoords uses limit=10&addressdetails=1 (NOT limit=1), no countrycodes=it (universality preserved)",
+            "getCoords caches into separate GEOCODE_CACHE Map, NOT the hardcoded CITIES table (CF3 cache-poisoning fix)",
+            "On PRE-FIX code the Salerno assertion FAILS (RED); on POST-FIX it PASSES (GREEN)",
+            "Test runnable via: node tests/run-area-search-geocode-node.mjs",
+            "All existing tests/run-*-node.mjs still pass"
+          ],
+          "test_file": "tests/run-area-search-geocode-node.mjs",
+          "scenario_name": "getCoords resolves provincial-capital queries to the city, not the province centroid",
+          "files_to_modify": [
+            "tests/run-area-search-geocode-node.mjs (NEW)",
+            "background/area-search.js (extract+export selectGeocodeResult; getCoords limit/cache changes)",
+            "docs/codebase-map/* (sync rule for area-search.js)"
+          ],
+          "implementation_notes": "See rca.md Root Cause A + proposed fix. Rank-preserving selection: first result that is a settlement (addresstype/type in {city,town,village,municipality,hamlet,borough,suburb}) OR a non-administrative feature whose bbox lat AND lon span are both <=1.2deg; else fall back to results[0]. NOT smallest (breaks London->City of London), NOT city-scale threshold (false-rejects Berlin/LA). featureType=settlement was REFUTED (still returns province) - do not use it. Pure-function extraction is required because getCoords calls fetch inline (untestable). Use the check() helper pattern from tests/run-url-normalizer-bug2-node.mjs.",
+          "deps": [],
+          "estimated_effort_minutes": 90
+        }
+      ]
+    },
+    {
+      "id": "02",
+      "name": "Fix B — post-scrape out-of-radius discard (secondary ~12-24km), flag ON by default",
+      "steps": [
+        {
+          "id": "02-01",
+          "name": "Export discards rows beyond radius (RED->GREEN->COMMIT)",
+          "phase_target": "RED",
+          "criteria": [
+            "Regression test added (tests/run-export-radius-discard-node.mjs or appended) covering: in-radius w/coords kept, out-of-radius w/coords dropped, no-coords row KEPT",
+            "data-exporter.js drops rows where business has valid coords AND searchRadiusKm AND haversine(center,business) > searchRadiusKm",
+            "Rows without coords are NEVER dropped (CF4: ~81% lack coords)",
+            "Discard gated by a flag defaulting to ON (DISCARD_OUT_OF_RADIUS = true), existing 'Out Of Radius' column retained",
+            "On PRE-FIX code the discard assertion FAILS (RED); POST-FIX PASSES (GREEN)",
+            "All existing tests/run-*-node.mjs still pass"
+          ],
+          "test_file": "tests/run-export-radius-discard-node.mjs",
+          "scenario_name": "CSV export omits out-of-radius rows while keeping coordless rows",
+          "files_to_modify": [
+            "tests/run-export-radius-discard-node.mjs (NEW)",
+            "background/data-exporter.js (add gated discard filter near radiusColumns/export builder)",
+            "docs/codebase-map/* (sync rule for data-exporter.js)"
+          ],
+          "implementation_notes": "See rca.md Root Cause B. radiusColumns() at ~line 240-245 currently only flags. Add hard discard in the row-assembly path, gated ON by default. Keep coordless rows. User approved flag-ON default in Phase 2.",
+          "deps": ["01-01"],
+          "estimated_effort_minutes": 60
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "status": "approved",
+    "approved_by": "user (Phase 2 review)",
+    "approved_at": "2026-05-28T00:00:00Z",
+    "approval_method": "AskUserQuestion -> A+B, Fix B flag ON by default",
+    "skipped_architect_dispatch": true,
+    "reason": "Bug-fix scope with complete RCA + explicit, user-approved fix direction. Architect dispatch would replicate rca.md without adding value."
+  },
+  "phases_in_scope": [
+    "Step 3 — Execute (01-01, 02-01 each RED->GREEN->COMMIT)",
+    "Step 7 — Finalize (commit on branch, no push)"
+  ],
+  "phases_skipped": [
+    "Step 4 — Adversarial review (bug-fix scope)",
+    "Step 5 — Mutation testing (small bug-fix)",
+    "Step 8 — Retrospective",
+    "Step 9 — Report (replaced by in-line user communication)"
+  ]
+}

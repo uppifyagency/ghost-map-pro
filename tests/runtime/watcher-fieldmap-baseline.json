@@ -1,0 +1,71 @@
+{
+  "note": "Baseline for runtime watcher verification (replay + live canary). Coverage = fraction of businesses with a non-null value for that field in the frozen fixture. Regenerate with GMP_UPDATE_BASELINE=1.",
+  "generatedFrom": "pizzerie milano",
+  "capturedAt": "2026-05-29T08:38:49.927Z",
+  "expectedSize": 18,
+  "expectedPhoneSize": 17,
+  "fieldCoverage": {
+    "cid": 1,
+    "title": 1,
+    "placeId": 1,
+    "knowledgeGraphId": 1,
+    "latitude": 1,
+    "longitude": 1,
+    "addressFormatted": 1,
+    "addressFull": 1,
+    "addressLine1": 1,
+    "addressLine2": 1,
+    "street": 1,
+    "city": 1,
+    "postcode": 1,
+    "province": 1,
+    "countryCode": 1,
+    "languageCode": 1,
+    "timezone": 1,
+    "adminRegions": 1,
+    "phone": 0.944,
+    "website": 1,
+    "websiteDomain": 1,
+    "reservationUrl": 0.5,
+    "reservationDomain": 0.5,
+    "categoryNames": 1,
+    "primaryCategory": 1,
+    "categoryCodes": 1,
+    "searchResultType": 0.944,
+    "ratingDecimal": 1,
+    "reviewsCount": 1,
+    "reviewsText": 1,
+    "reviewsUrl": 1,
+    "priceRangeText": 1,
+    "priceHistogram": 1,
+    "reviewSnippet": 1,
+    "openStatusShort": 1,
+    "openStatusFull": 1,
+    "hoursWeekly": 1,
+    "primaryPhotoUrl": 1,
+    "ownerName": 1,
+    "ownerId": 1,
+    "ownerPhotoUrl": 1,
+    "serviceOptions": 1
+  },
+  "anchors": {
+    "San Giorgio": {
+      "cid": "0x4786c6c6f9e3a64f:0x2e966149ca6c426b",
+      "placeId": "ChIJT6bj-cbGhkcRa0Jsyklhli4",
+      "phoneE164": "+39 02 9194 7840",
+      "rating": 4.8,
+      "city": "Milano MI",
+      "cat": "Pizzeria"
+    },
+    "Nàpiz' Pizzeria Milano": {
+      "cid": "0x4786c7ed1e1d3a9f:0xa52b4a98a2bd17c7",
+      "placeId": "ChIJnzodHu3HhkcRxxe9ophKK6U",
+      "phoneE164": "+39 02 3943 5143"
+    },
+    "Mani in Pasta": {
+      "cid": "0x4786c19359126e15:0x2797dfe4c7ad7f12",
+      "placeId": "ChIJFW4SWZPBhkcREn-tx-Tflyc",
+      "phoneE164": "+39 334 288 7151"
+    }
+  }
+}

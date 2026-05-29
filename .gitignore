@@ -37,3 +37,17 @@ test-*.html
 
 # Local-only memlog snapshots
 memlog/local/
+
+# Runtime-verification generated probe (regenerable from real source via
+# tests/runtime/build-live-probe.mjs — embeds maps-state-watcher.js verbatim,
+# so committing it would duplicate production source in git).
+tests/runtime/.generated/
+
+# RAW JSPB fixtures contain real PII (business phones, owner names, owner Google
+# account IDs). NEVER commit raw — only a PII-scrubbed fixture may be committed.
+# NOTE: tests/seam/ documents its fixture as "PII-scrubbed" but it is NOT
+# (verified 2026-05-29: real "+39 0…" numbers + owner IDs still present). Both
+# raw fixtures are ignored here until real scrubbing lands; remove the relevant
+# line once a fixture is genuinely scrubbed.
+tests/runtime/fixtures/
+tests/seam/fixtures/maps-state-pizzerie-milano-2026-05-29.json

@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GhostMap Pro — Cartographer's Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<!--
+  PREVIEW NON DI PRODUZIONE — concept "Cartographer's Console".
+  Anti-slop: graphite caldo (OKLCH ramp), 1 accento amber-phosphor, curve di livello come materiale-firma,
+  type Space Grotesk (display) + Space Mono (readout dati) + Hanken Grotesk (body).
+  Ogni componente porta data-maps-to="<DOM id reale> -> <azione/broadcast>". Toggle "Blueprint" per la mappatura.
+  Wiring sorgente: docs/codebase-map/functions/ui/sidepanel.md
+-->
+<style>
+  :root{
+    /* ---- OKLCH warm-graphite elevation ramp (depth = lightness steps, non bordi) ---- */
+    --s0: oklch(0.155 0.010 72);   /* canvas browser / vault */
+    --s1: oklch(0.198 0.012 72);   /* pannello */
+    --s2: oklch(0.235 0.013 72);   /* piano sollevato */
+    --s3: oklch(0.285 0.015 72);   /* hover / input */
+    --s4: oklch(0.34 0.016 72);
+    --hair: oklch(0.40 0.02 72 / .18);
+
+    --t0: oklch(0.94 0.014 82);    /* testo primario warm-bianco */
+    --t1: oklch(0.74 0.013 78);    /* secondario */
+    --t2: oklch(0.56 0.012 74);    /* muted */
+    --t3: oklch(0.44 0.011 72);    /* faint / labels */
+
+    /* ---- 1 segnale: amber-phosphor (readout strumento) ---- */
+    --amber: oklch(0.83 0.145 78);
+    --amber-dim: oklch(0.83 0.145 78 / .14);
+    --amber-line: oklch(0.83 0.145 78 / .32);
+    /* semantici muted da quadro strumenti */
+    --ok: oklch(0.80 0.11 168);    /* captured / teal */
+    --warn: oklch(0.78 0.13 60);
+    --err: oklch(0.68 0.15 28);
+
+    --r-lg:11px; --r:8px; --r-sm:6px;
+    --disp:"Space Grotesk",system-ui,sans-serif;
+    --body:"Hanken Grotesk",system-ui,-apple-system,sans-serif;
+    --mono:"Space Mono",ui-monospace,"SF Mono",Menlo,monospace;
+    --ease:cubic-bezier(.22,.61,.36,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--body);background:
+      radial-gradient(120% 80% at 70% -10%, oklch(0.22 0.02 75) 0%, var(--s0) 55%);
+    color:var(--t0);-webkit-font-smoothing:antialiased;line-height:1.5;
+    padding:30px;display:flex;flex-direction:column;gap:22px;align-items:flex-start;min-height:100vh}
+
+  /* ---------- canvas head ---------- */
+  .ch{max-width:1000px}
+  .ch .kick{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--amber)}
+  .ch h1{font-family:var(--disp);font-size:23px;font-weight:600;letter-spacing:-.01em;margin-top:6px}
+  .ch p{color:var(--t1);font-size:13px;margin-top:8px;max-width:780px}
+  .ch p b{color:var(--t0);font-weight:600}
+  .toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:18px}
+  .tbtn{font-family:var(--mono);font-size:11px;letter-spacing:.02em;color:var(--t1);background:var(--s2);
+    border:1px solid var(--hair);padding:7px 11px;border-radius:var(--r-sm);cursor:pointer;transition:.16s var(--ease)}
+  .tbtn:hover{color:var(--t0);background:var(--s3)}
+  .tbtn.on{color:var(--s0);background:var(--amber);border-color:var(--amber);font-weight:700}
+  .tdiv{width:1px;height:18px;background:var(--hair);margin:0 4px}
+
+  .stage{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
+
+  /* ================= PANEL (380px) ================= */
+  .panel{position:relative;width:380px;height:752px;background:var(--s1);border-radius:16px;overflow:hidden;
+    display:flex;flex-direction:column;box-shadow:0 1px 0 oklch(1 0 0 / .04) inset, 0 30px 70px -20px oklch(0 0 0 / .7);
+    isolation:isolate}
+  .panel *{font-size:13px}
+  /* contour backdrop — materiale firma */
+  .contour{position:absolute;inset:0;z-index:0;opacity:.5;pointer-events:none;
+    -webkit-mask-image:radial-gradient(140% 90% at 60% 8%, #000 0%, transparent 70%);
+    mask-image:radial-gradient(140% 90% at 60% 8%, #000 0%, transparent 70%)}
+  .contour use{fill:none;stroke:oklch(0.62 0.04 75);stroke-width:.6}
+  .scroll{position:relative;z-index:1;flex:1;overflow-y:auto;overflow-x:hidden}
+  .scroll::-webkit-scrollbar{width:9px}
+  .scroll::-webkit-scrollbar-thumb{background:var(--s3);border-radius:5px;border:2px solid var(--s1)}
+
+  /* ---- masthead ---- */
+  .mast{position:relative;z-index:2;display:flex;align-items:center;gap:11px;padding:15px 16px 13px}
+  .mark{width:30px;height:30px;position:relative;flex-shrink:0}
+  .mark svg{width:30px;height:30px;color:var(--amber)}
+  .wm{font-family:var(--disp);font-weight:700;font-size:16px;letter-spacing:.02em}
+  .wm span{color:var(--amber)}
+  .wm small{font-family:var(--mono);font-size:8px;letter-spacing:.18em;color:var(--t3);display:block;margin-top:-2px;font-weight:400}
+  .mast .sp{flex:1}
+  .led{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--t2)}
+  .led .b{width:7px;height:7px;border-radius:50%;background:var(--t3);box-shadow:0 0 0 0 transparent}
+  .led.live .b{background:var(--amber);animation:beacon 1.6s var(--ease) infinite}
+  .led.live{color:var(--amber)}
+  @keyframes beacon{0%{box-shadow:0 0 0 0 var(--amber-line)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+  .ic{width:30px;height:30px;border-radius:var(--r-sm);background:transparent;border:1px solid transparent;color:var(--t2);
+    cursor:pointer;display:grid;place-items:center;transition:.16s var(--ease)}
+  .ic:hover{background:var(--s3);color:var(--t0)}
+  .ic svg{width:16px;height:16px}
+
+  /* ---- HERO: survey readout ---- */
+  .hero{position:relative;z-index:2;margin:2px 16px 0;border-radius:var(--r-lg);background:
+      linear-gradient(180deg, var(--s2), oklch(0.21 0.013 72));
+    box-shadow:0 1px 0 oklch(1 0 0 / .05) inset;padding:14px;display:flex;gap:14px}
+  .scope{position:relative;width:120px;height:120px;flex-shrink:0;border-radius:10px;overflow:hidden;
+    background:radial-gradient(circle at 50% 50%, oklch(0.24 0.02 75), oklch(0.17 0.012 72));
+    box-shadow:0 0 0 1px var(--hair) inset}
+  .scope .grid{position:absolute;inset:0;opacity:.5}
+  .scope .grid line{stroke:oklch(0.5 0.03 75 / .35);stroke-width:.5}
+  .scope .sweep{position:absolute;inset:0;border-radius:inherit;
+    background:conic-gradient(from 0deg, transparent 0deg, var(--amber-dim) 38deg, transparent 60deg);
+    animation:sweep 3.4s linear infinite;mix-blend-mode:screen}
+  .scope.idle .sweep{animation-play-state:paused;opacity:.25}
+  @keyframes sweep{to{transform:rotate(360deg)}}
+  .blip{position:absolute;width:6px;height:6px;border-radius:50%;background:var(--amber);
+    box-shadow:0 0 8px var(--amber);transform:translate(-50%,-50%)}
+  .blip.b1{left:64%;top:40%;animation:blip 3.4s var(--ease) infinite}
+  .blip.b2{left:38%;top:62%;animation:blip 3.4s var(--ease) .9s infinite}
+  .blip.b3{left:55%;top:70%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:blip 3.4s var(--ease) 1.8s infinite}
+  @keyframes blip{0%,72%{opacity:.25;transform:translate(-50%,-50%) scale(.7)}78%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}100%{opacity:.25;transform:translate(-50%,-50%) scale(.7)}}
+  .scope .coord{position:absolute;left:8px;bottom:7px;font-family:var(--mono);font-size:8px;letter-spacing:.04em;color:var(--t2)}
+  .readout{flex:1;display:flex;flex-direction:column;min-width:0}
+  .ro-top{display:flex;align-items:baseline;justify-content:space-between}
+  .ro-lab{font-family:var(--mono);font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3)}
+  .ro-num{font-family:var(--disp);font-size:38px;font-weight:600;line-height:.95;letter-spacing:-.02em;
+    font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .ro-delta{font-family:var(--mono);font-size:10px;color:var(--ok)}
+  .ro-rows{margin-top:11px;display:flex;flex-direction:column;gap:7px}
+  .ro-row{display:grid;grid-template-columns:34px 38px 1fr;align-items:center;gap:8px}
+  .ro-row .k{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--t2);text-transform:uppercase}
+  .ro-row .v{font-family:var(--mono);font-size:13px;color:var(--t0);text-align:right;font-variant-numeric:tabular-nums}
+  .ro-row .t{height:3px;background:var(--s3);border-radius:99px;overflow:hidden}
+  .ro-row .t i{display:block;height:100%;background:var(--amber);border-radius:99px}
+  .ro-row.ok .t i{background:var(--ok)}
+
+  /* ---- stage rail ---- */
+  .rail{position:relative;z-index:2;display:flex;gap:8px;padding:16px 16px 4px}
+  .stg{flex:1;cursor:pointer;display:flex;flex-direction:column;gap:7px}
+  .stg .bar{height:3px;background:var(--s3);border-radius:99px;position:relative;overflow:hidden}
+  .stg .bar i{position:absolute;inset:0;width:0;background:var(--amber);border-radius:99px;transition:width .4s var(--ease)}
+  .stg.done .bar i{width:100%;background:var(--ok)}
+  .stg.active .bar i{width:60%}
+  .stg .meta{display:flex;align-items:center;justify-content:space-between}
+  .stg .nm{font-family:var(--disp);font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--t2)}
+  .stg.active .nm{color:var(--t0)} .stg.done .nm{color:var(--t1)}
+  .stg .ix{font-family:var(--mono);font-size:9px;color:var(--t3)}
+  .stg.active .ix{color:var(--amber)}
+
+  /* ---- phase body ---- */
+  .phase{position:relative;z-index:2;padding:16px;display:none;flex-direction:column;gap:13px}
+  .phase.show{display:flex}
+  .lbl{font-family:var(--mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--t3);
+    display:flex;align-items:center;justify-content:space-between}
+  .pill{font-family:var(--mono);font-size:9px;letter-spacing:.05em;padding:2px 7px;border-radius:99px;
+    background:var(--amber-dim);color:var(--amber)}
+  .pill.warn{background:oklch(0.78 0.13 60 / .15);color:var(--warn)}
+  .pill.err{background:oklch(0.68 0.15 28 / .16);color:var(--err)}
+
+  .btn{font-family:var(--disp);font-size:13px;font-weight:600;letter-spacing:.01em;border-radius:var(--r);
+    height:42px;padding:0 16px;cursor:pointer;border:1px solid transparent;width:100%;
+    display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:.16s var(--ease)}
+  .btn svg{width:15px;height:15px}
+  .btn-go{background:linear-gradient(180deg, oklch(0.86 0.15 80), var(--amber));color:oklch(0.2 0.03 72);
+    box-shadow:0 1px 0 oklch(1 0 0 / .3) inset, 0 6px 16px -8px var(--amber)}
+  .btn-go:hover{filter:brightness(1.05)}
+  .btn-stop{background:transparent;color:var(--err);border-color:oklch(0.68 0.15 28 / .4)}
+  .btn-stop:hover{background:oklch(0.68 0.15 28 / .08)}
+  .btn-sec{background:var(--s2);color:var(--t0);border-color:var(--hair);box-shadow:0 1px 0 oklch(1 0 0 / .03) inset}
+  .btn-sec:hover{background:var(--s3)}
+  .btn-ok{background:var(--ok);color:oklch(0.2 0.04 168)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .btn.sm{height:36px;font-size:12px;padding:0 12px}
+
+  /* surfaces (borderless elevation) */
+  .surf{background:var(--s2);border-radius:var(--r);padding:13px;box-shadow:0 1px 0 oklch(1 0 0 / .03) inset}
+  .prog .pt{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}
+  .prog .cur{font-family:var(--mono);font-size:11px;color:var(--t1);max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .prog .pct{font-family:var(--disp);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+  .track{height:5px;background:var(--s0);border-radius:99px;overflow:hidden}
+  .track i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),oklch(0.88 0.14 88));border-radius:99px;transition:width .3s var(--ease)}
+  .prog .meta{display:flex;justify-content:space-between;margin-top:9px;font-family:var(--mono);font-size:10px;color:var(--t3)}
+
+  .triple{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+  .met{background:var(--s2);border-radius:var(--r);padding:11px;box-shadow:0 1px 0 oklch(1 0 0 / .03) inset}
+  .met.click{cursor:pointer;transition:.16s var(--ease)} .met.click:hover{background:var(--s3)}
+  .met .k{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+  .met .v{font-family:var(--disp);font-size:18px;font-weight:600;margin-top:5px;font-variant-numeric:tabular-nums}
+  .met .v.ok{color:var(--ok)} .met .v.err{color:var(--err)} .met .v.amb{color:var(--amber)}
+
+  .note{display:flex;gap:10px;align-items:center;background:var(--amber-dim);border-radius:var(--r);padding:10px 12px;font-size:12px;color:var(--t1)}
+  .note.err{background:oklch(0.68 0.15 28 / .08)}
+  .note b{font-family:var(--mono)}
+  .note .btn{width:auto;margin-left:auto}
+
+  .drop{border:1px dashed var(--hair);border-radius:var(--r);padding:15px;text-align:center;color:var(--t3);transition:.16s var(--ease)}
+  .drop:hover{border-color:var(--amber-line);color:var(--t2)}
+  .drop svg{width:19px;height:19px;margin-bottom:6px}
+  .drop .t{font-family:var(--disp);font-size:12px;color:var(--t1);font-weight:500}
+  .drop .h{font-family:var(--mono);font-size:9px;margin-top:4px;letter-spacing:.04em}
+
+  /* diagnostics (live stats) */
+  .diag{border-radius:var(--r);overflow:hidden;background:var(--s2)}
+  .diag .dh{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;cursor:pointer}
+  .diag .dh .l{font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--t2);display:flex;align-items:center;gap:8px}
+  .diag .dh .l .p{width:6px;height:6px;border-radius:50%;background:var(--ok);animation:beacon 1.6s var(--ease) infinite;--amber:var(--ok)}
+  .chev{color:var(--t3);transition:.2s var(--ease)} .diag.open .chev{transform:rotate(180deg)}
+  .dg{display:none;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--hair)}
+  .diag.open .dg{display:grid}
+  .dc{background:var(--s1);padding:10px 11px}
+  .dc .k{font-family:var(--mono);font-size:8px;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+  .dc .v{font-family:var(--mono);font-size:13px;margin-top:3px;color:var(--t0);font-variant-numeric:tabular-nums}
+
+  /* quality ring */
+  .qual{display:flex;gap:16px;align-items:center;background:var(--s2);border-radius:var(--r);padding:16px;box-shadow:0 1px 0 oklch(1 0 0 / .03) inset}
+  .qw{position:relative;width:88px;height:88px;flex-shrink:0}
+  .qw svg{transform:rotate(-90deg)}
+  .qv{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .qv b{font-family:var(--disp);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+  .qv span{font-family:var(--mono);font-size:8px;letter-spacing:.12em;text-transform:uppercase;color:var(--t3)}
+  .qb{flex:1;display:flex;flex-direction:column;gap:8px}
+  .ql{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:10px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em}
+  .ql .bar{flex:1;height:4px;background:var(--s0);border-radius:99px;overflow:hidden}
+  .ql .bar i{display:block;height:100%;border-radius:99px}
+  .ql .n{font-family:var(--mono);width:30px;text-align:right;color:var(--t1)}
+
+  /* footer */
+  .ft{position:relative;z-index:2;background:linear-gradient(0deg,var(--s1),oklch(0.19 0.012 72 / 0))}
+  .ft::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--hair)}
+  .log{padding:13px 16px}
+  .logl{display:flex;flex-direction:column;gap:9px;margin-top:11px}
+  .le{display:flex;gap:10px;align-items:flex-start}
+  .le .g{width:7px;height:7px;flex-shrink:0;margin-top:5px;transform:rotate(45deg);border-radius:1px}
+  .le .g.ok{background:var(--ok)} .le .g.info{background:var(--amber)} .le .g.err{background:var(--err)}
+  .le .x{flex:1;font-size:12px;color:var(--t0);line-height:1.4}
+  .le .x s{display:block;font-family:var(--mono);font-size:10px;color:var(--t3);text-decoration:none;margin-top:2px}
+  .le .ts{font-family:var(--mono);font-size:9px;color:var(--t3);margin-top:3px}
+  .vault{display:flex;align-items:center;gap:11px;padding:11px 16px;cursor:pointer;position:relative}
+  .vault::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--hair)}
+  .vault:hover{background:var(--s2)}
+  .vault .l{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--t3)}
+  .vault .t{flex:1;height:4px;background:var(--s0);border-radius:99px;overflow:hidden}
+  .vault .t i{display:block;height:100%;width:34%;background:var(--amber);border-radius:99px}
+  .vault .n{font-family:var(--mono);font-size:10px;color:var(--t2);font-variant-numeric:tabular-nums}
+
+  /* settings overlay */
+  .ov{position:absolute;inset:0;z-index:30;background:oklch(0.12 0.01 72 / .7);backdrop-filter:blur(2px);display:none;align-items:flex-end}
+  .ov.show{display:flex}
+  .sheet{width:100%;max-height:90%;background:var(--s1);border-radius:18px 18px 0 0;display:flex;flex-direction:column;
+    overflow:hidden;box-shadow:0 -20px 50px -10px oklch(0 0 0 / .6), 0 1px 0 oklch(1 0 0 / .06) inset}
+  .sh-h{display:flex;align-items:center;justify-content:space-between;padding:15px 16px}
+  .sh-h b{font-family:var(--disp);font-size:15px;font-weight:600}
+  .tabs{display:flex;gap:3px;padding:0 16px}
+  .tab{font-family:var(--mono);font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);
+    padding:9px 9px;cursor:pointer;border-bottom:2px solid transparent}
+  .tab.on{color:var(--t0);border-bottom-color:var(--amber)}
+  .shb{padding:16px;overflow-y:auto}
+  .fld{margin-bottom:15px}
+  .fld label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--t2);margin-bottom:7px}
+  .fld .r{display:flex;align-items:center;gap:11px}
+  .fld input[type=range]{flex:1;accent-color:var(--amber)}
+  .fld .rv{font-family:var(--mono);font-size:13px;width:32px;text-align:right;color:var(--amber)}
+  .fld input[type=text]{width:100%;background:var(--s0);border:1px solid var(--hair);color:var(--t0);border-radius:var(--r-sm);padding:10px;font-family:var(--mono);font-size:12px}
+  .fld input[type=text]:focus{outline:none;border-color:var(--amber-line)}
+  .shf{padding:13px 16px;display:flex;gap:9px;box-shadow:0 -1px 0 var(--hair)}
+  .shf .btn{height:40px}
+
+  .toasts{position:absolute;left:16px;right:16px;bottom:16px;z-index:40;display:flex;flex-direction:column;gap:9px;pointer-events:none}
+  .toast{background:var(--s3);border-radius:var(--r);padding:12px 14px;font-size:12px;display:flex;gap:10px;align-items:center;
+    box-shadow:0 12px 30px -8px oklch(0 0 0 / .6), 0 0 0 1px var(--hair);animation:tin .2s var(--ease)}
+  .toast .g{width:7px;height:7px;transform:rotate(45deg);background:var(--ok);flex-shrink:0}
+  @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  /* blueprint */
+  body.bp [data-maps-to]{outline:1px dashed var(--amber-line);outline-offset:1px}
+  body.bp [data-maps-to]::after{content:attr(data-maps-to);position:absolute;z-index:60;margin:-2px 0 0 0;
+    font-family:var(--mono);font-size:8px;line-height:1.25;color:oklch(0.92 0.03 80);
+    background:oklch(0.28 0.06 75 / .97);border:1px solid var(--amber-line);border-radius:3px;padding:1px 4px;
+    max-width:220px;white-space:pre-wrap;pointer-events:none;transform:translateY(-2px)}
+  body:not(.bp) .bp-only{display:none}
+
+  /* legend */
+  .legend{max-width:1000px;background:var(--s1);border-radius:14px;padding:20px 22px;box-shadow:0 1px 0 oklch(1 0 0 / .04) inset}
+  .legend h2{font-family:var(--disp);font-size:16px;font-weight:600}
+  .legend p{font-size:12px;color:var(--t1);margin:6px 0 14px}
+  .legend table{width:100%;border-collapse:collapse;font-size:12px}
+  .legend th,.legend td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--hair);vertical-align:top}
+  .legend th{font-family:var(--mono);color:var(--t3);font-weight:400;text-transform:uppercase;font-size:9px;letter-spacing:.08em}
+  .legend td.c{font-family:var(--mono);font-size:11px;color:var(--amber)}
+  .legend td.m{font-family:var(--mono);font-size:11px;color:var(--t1)}
+  .legend .grp td{font-family:var(--disp);color:var(--t0);font-weight:600;background:var(--s2)}
+  @media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+
+<div class="ch">
+  <div class="kick">Cartographer's Console · UI/UX redesign</div>
+  <h1>GhostMap Pro</h1>
+  <p>Concept: uno <b>strumento da rilevamento cartografico</b> che registra lead muovendosi sulla mappa. Graphite caldo (rampa OKLCH), <b>un solo segnale amber-phosphor</b>, <b>curve di livello</b> come materiale-firma, type Space Grotesk + Space Mono. Niente dark-dashboard generico. Attiva <b style="color:var(--amber)">Blueprint</b> per la mappatura <code>componente → wiring</code>.</p>
+  <div class="toolbar">
+    <button class="tbtn on" data-go="1">01 · Discover</button>
+    <button class="tbtn" data-go="2">02 · Extract</button>
+    <button class="tbtn" data-go="3">03 · Export</button>
+    <span class="tdiv"></span>
+    <button class="tbtn" id="t-set">Settings</button>
+    <button class="tbtn" id="t-live">Diagnostics</button>
+    <button class="tbtn" id="t-toast">Toast</button>
+    <button class="tbtn" id="t-mon">Monitoring</button>
+    <span class="tdiv"></span>
+    <button class="tbtn" id="t-bp">Blueprint</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="panel" id="panel">
+    <!-- contour signature material -->
+    <svg class="contour" viewBox="0 0 380 752" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <defs>
+        <path id="cl" d="M190 60 C266 66 332 120 336 206 C340 300 286 372 190 384 C104 394 48 320 44 226 C40 130 116 54 190 60 Z"/>
+      </defs>
+      <use href="#cl" transform="translate(0 0) scale(1)"/>
+      <use href="#cl" transform="translate(190 222) scale(0.82) translate(-190 -222)"/>
+      <use href="#cl" transform="translate(190 222) scale(0.64) translate(-190 -222)"/>
+      <use href="#cl" transform="translate(190 222) scale(0.46) translate(-190 -222)"/>
+      <use href="#cl" transform="translate(190 222) scale(0.28) translate(-190 -222)"/>
+      <use href="#cl" transform="translate(190 222) scale(1.2) translate(-190 -222)"/>
+      <use href="#cl" transform="translate(190 222) scale(1.42) translate(-190 -222)"/>
+    </svg>
+
+    <!-- MASTHEAD -->
+    <div class="mast">
+      <div class="mark">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M7 27V13a9 9 0 0 1 18 0v14l-3-2-3 2-3-2-3 2-3-2Z"/>
+          <circle cx="12.5" cy="14" r="1.3" fill="currentColor" stroke="none"/>
+          <circle cx="19.5" cy="14" r="1.3" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+      <div>
+        <div class="wm">GHOST<span>MAP</span></div>
+        <small>FIELD SURVEY · PRO</small>
+      </div>
+      <div class="sp"></div>
+      <div class="led" id="led" data-maps-to="#statusIndicator + #statusText">
+        <span class="b"></span><span id="ledTxt">Standby</span>
+      </div>
+      <button class="ic" id="setBtn" data-maps-to="#settingsBtn → openSettings()" title="Impostazioni">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+      </button>
+      <button class="ic" id="resetBtn" data-maps-to="#globalResetBtn → factory_reset" title="Reset">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+    </div>
+
+    <!-- HERO survey readout -->
+    <div class="hero" data-maps-to="#heroCard">
+      <div class="scope idle" id="scope">
+        <svg class="grid" viewBox="0 0 120 120"><line x1="60" y1="0" x2="60" y2="120"/><line x1="0" y1="60" x2="120" y2="60"/><circle cx="60" cy="60" r="38" fill="none" stroke="oklch(0.5 0.03 75 / .3)" stroke-width=".5"/><circle cx="60" cy="60" r="20" fill="none" stroke="oklch(0.5 0.03 75 / .3)" stroke-width=".5"/></svg>
+        <div class="sweep"></div>
+        <span class="blip b1"></span><span class="blip b2"></span><span class="blip b3"></span>
+        <span class="coord">45.464°N · 9.190°E</span>
+      </div>
+      <div class="readout">
+        <div class="ro-top">
+          <span class="ro-lab">Lead rilevati</span>
+          <span class="ro-delta" data-maps-to="stats delta">▲ 12 oggi</span>
+        </div>
+        <div class="ro-num" id="heroNumber" data-maps-to="#heroNumber ← get_stats.total">247</div>
+        <div class="ro-rows">
+          <div class="ro-row" data-maps-to="#emailCount ← stats.withEmail"><span class="k">Mail</span><span class="v">198</span><span class="t"><i style="width:80%"></i></span></div>
+          <div class="ro-row ok" data-maps-to="#websiteCount ← stats.withWebsite"><span class="k">Sito</span><span class="v">173</span><span class="t"><i style="width:70%"></i></span></div>
+          <div class="ro-row" data-maps-to="#phoneCount ← stats.withPhone"><span class="k">Tel</span><span class="v">221</span><span class="t"><i style="width:90%"></i></span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE RAIL -->
+    <div class="rail" id="rail" data-maps-to=".phase-item ×3 → switchPhase()">
+      <div class="stg active" data-step="1"><div class="bar"><i></i></div><div class="meta"><span class="nm">Discover</span><span class="ix" data-maps-to="#phaseCount1">247</span></div></div>
+      <div class="stg" data-step="2"><div class="bar"><i></i></div><div class="meta"><span class="nm">Extract</span><span class="ix" data-maps-to="#phaseCount2">132</span></div></div>
+      <div class="stg" data-step="3"><div class="bar"><i></i></div><div class="meta"><span class="nm">Export</span><span class="ix" data-maps-to="#phaseCount3">198</span></div></div>
+    </div>
+
+    <div class="scroll-inner" style="flex:1;overflow-y:auto;position:relative;z-index:2">
+      <!-- PHASE 1 -->
+      <div class="phase show" data-phase="1">
+        <button class="btn btn-go" id="startBtn" data-maps-to="#startBtn → start_scraping (content)">
+          <svg viewBox="0 0 24 24" fill="none"><polygon points="7 5 19 12 7 19" fill="currentColor"/></svg>Avvia rilevamento
+        </button>
+        <button class="btn btn-stop" id="stopBtn" style="display:none" data-maps-to="#stopBtn → stop_scraping (content)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Ferma rilevamento
+        </button>
+
+        <div>
+          <div class="lbl">Arricchimento <span class="pill warn" data-maps-to="#missingWebsiteBadge">74 senza sito</span></div>
+          <div class="row2" style="margin-top:9px">
+            <button class="btn btn-sec sm" data-maps-to="#extractWebsitesBtn → extract_missing_websites">Estrai siti</button>
+            <button class="btn btn-sec sm" data-maps-to="#areaSearchBtn → openAreaSearch()">Ricerca area</button>
+          </div>
+          <div class="surf prog bp-only" style="margin-top:9px" data-maps-to="#websiteProgressSection ← website_progress">
+            <div class="pt"><span class="cur">trattoria-da-mario.it</span><span class="pct">62%</span></div>
+            <div class="track"><i style="width:62%"></i></div>
+          </div>
+        </div>
+
+        <div class="drop" data-maps-to="#btnImportFile → import_url_batch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 15V3m0 0 4 4m-4-4-4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <div class="t">Importa lista URL</div><div class="h">.csv / .txt · max 5000 · dedup</div>
+        </div>
+
+        <div class="note" data-maps-to="#extractTransition ← stats.queue > 0">
+          <span><b style="color:var(--t0)" data-maps-to="#queueCount">132</b> in coda, pronte</span>
+          <button class="btn btn-go sm" id="goExtract" data-maps-to="#goToExtractBtn → switchPhase(2)">Estrai →</button>
+        </div>
+      </div>
+
+      <!-- PHASE 2 -->
+      <div class="phase" data-phase="2">
+        <button class="btn btn-go" id="emailBtn" data-maps-to="#emailBtn → start_email_scraping">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8l9 6 9-6"/><rect x="3" y="5" width="18" height="14" rx="2"/></svg>Estrai email
+        </button>
+        <div class="surf prog" data-maps-to="#emailProgressSection ← email_scrape_progress / phase2_heartbeat">
+          <div class="pt"><span class="cur" data-maps-to="#emailCurrentItemText">pizzeria-bella-napoli.it</span><span class="pct" data-maps-to="#emailProgressPercent">58%</span></div>
+          <div class="track"><i style="width:58%"></i></div>
+          <div class="meta"><span data-maps-to="#emailProgressStats">76 / 132</span><span data-maps-to="#emailProgressETA">ETA 2m 10s</span></div>
+        </div>
+        <div class="triple">
+          <div class="met" data-maps-to="#successRate"><div class="k">Successo</div><div class="v ok">87%</div></div>
+          <div class="met" data-maps-to="#avgTime"><div class="k">Medio</div><div class="v">3.2s</div></div>
+          <div class="met click" data-maps-to="#failedStatCard → failed-modal"><div class="k">Falliti</div><div class="v err">9</div></div>
+        </div>
+        <div class="note err" data-maps-to="#retrySection ← stats.failed > 0">
+          <span><b style="color:var(--err)" data-maps-to="#retryCount">9</b> recuperabili</span>
+          <button class="btn btn-sec sm" data-maps-to="#retryFailedBtn → retry_failed_businesses">Riprova</button>
+        </div>
+        <div class="diag" id="diag" data-maps-to="#liveStatsBoard → get_live_stats + get_autoscaler_stats">
+          <div class="dh" id="diagToggle" data-maps-to="#liveStatsToggle">
+            <span class="l"><span class="p"></span>Diagnostica live</span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <div class="dg">
+            <div class="dc"><div class="k">Runtime</div><div class="v">04:12</div></div>
+            <div class="dc"><div class="k">Req</div><div class="v">76/132</div></div>
+            <div class="dc"><div class="k">Mail/min</div><div class="v">18.4</div></div>
+            <div class="dc"><div class="k">Velocità</div><div class="v">2.1/s</div></div>
+            <div class="dc"><div class="k">Scaricati</div><div class="v">14 MB</div></div>
+            <div class="dc"><div class="k">CF block</div><div class="v">3</div></div>
+            <div class="dc"><div class="k">Rate-lim</div><div class="v">1</div></div>
+            <div class="dc"><div class="k">Timeout</div><div class="v">2</div></div>
+            <div class="dc"><div class="k">Sessioni</div><div class="v">5/2</div></div>
+            <div class="dc"><div class="k">Concorr.</div><div class="v">5</div></div>
+            <div class="dc"><div class="k">Mem peak</div><div class="v">62MB</div></div>
+            <div class="dc"><div class="k">Scale ±</div><div class="v">3/1</div></div>
+          </div>
+        </div>
+        <div class="note" data-maps-to="#exportTransition ← email 100% / email_scraping_finished">
+          <span>Estrazione completata</span>
+          <button class="btn btn-ok sm" id="goExport" data-maps-to="#goToExportBtn → switchPhase(3)">Esporta →</button>
+        </div>
+      </div>
+
+      <!-- PHASE 3 -->
+      <div class="phase" data-phase="3">
+        <div class="qual" data-maps-to="#qualityArc/#qualityValue ← updateQualityGauge()">
+          <div class="qw">
+            <svg width="88" height="88" viewBox="0 0 88 88">
+              <circle cx="44" cy="44" r="38" fill="none" stroke="var(--s0)" stroke-width="7"/>
+              <circle cx="44" cy="44" r="38" fill="none" stroke="var(--amber)" stroke-width="7" stroke-linecap="round" stroke-dasharray="239" stroke-dashoffset="55"/>
+            </svg>
+            <div class="qv"><b>77</b><span data-maps-to="#qualityLabel">Qualità</span></div>
+          </div>
+          <div class="qb">
+            <div class="ql"><span style="width:32px">Mail</span><span class="bar"><i style="width:80%;background:var(--amber)"></i></span><span class="n">40%</span></div>
+            <div class="ql"><span style="width:32px">Sito</span><span class="bar"><i style="width:70%;background:var(--ok)"></i></span><span class="n">30%</span></div>
+            <div class="ql"><span style="width:32px">Tel</span><span class="bar"><i style="width:90%;background:var(--warn)"></i></span><span class="n">30%</span></div>
+          </div>
+        </div>
+        <div class="triple">
+          <div class="met" data-maps-to="#previewEmails"><div class="k">Mail</div><div class="v">198</div></div>
+          <div class="met" data-maps-to="#previewWebsites"><div class="k">Siti</div><div class="v">173</div></div>
+          <div class="met" data-maps-to="#previewPhones"><div class="k">Tel</div><div class="v">221</div></div>
+        </div>
+        <div class="triple">
+          <div class="met" data-maps-to="#previewTotal"><div class="k">Totale</div><div class="v">247</div></div>
+          <div class="met" data-maps-to="(planned) lib/piva-validator.js — capability #1"><div class="k" style="color:var(--ok)">P.IVA ok</div><div class="v ok">231</div></div>
+          <div class="met" data-maps-to="(planned) lib/piva-validator.js — capability #1"><div class="k" style="color:var(--warn)">Rivedere</div><div class="v amb">16</div></div>
+        </div>
+        <div class="row2">
+          <button class="btn btn-go sm" data-maps-to="#exportCsvBtn → export_data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>CSV</button>
+          <button class="btn btn-sec sm" data-maps-to="#exportMdBtn → export_emails_markdown">Markdown</button>
+        </div>
+        <div class="row2">
+          <button class="btn btn-sec sm" data-maps-to="#viewFailedBtn → failed-modal">Vedi falliti</button>
+          <button class="btn btn-stop sm" data-maps-to="#resetBtn → factory_reset">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FOOTER -->
+    <div class="ft">
+      <div class="log" data-maps-to="#activityList ← log_message / business_found / email_found / scraping_failed">
+        <div class="lbl">Survey log <span style="cursor:pointer;color:var(--t2)" data-maps-to="#toggleActivityBtn">espandi</span></div>
+        <div class="logl">
+          <div class="le"><span class="g ok"></span><div class="x">Mail catturata · pizzeria-bella-napoli.it<s>info@bellanapoli.it</s></div><span class="ts">now</span></div>
+          <div class="le"><span class="g info"></span><div class="x">Nuovo lead · Trattoria da Mario<s>via Roma 14, Milano</s></div><span class="ts">2s</span></div>
+          <div class="le"><span class="g err"></span><div class="x">Fallito · sito-non-raggiungibile.it<s>timeout</s></div><span class="ts">8s</span></div>
+        </div>
+      </div>
+      <div class="vault" id="vault" data-maps-to="#storageDetailsBtn → storage-modal ← stats.storage*">
+        <span class="l">Vault</span>
+        <span class="t"><i></i></span>
+        <span class="n">3.4 / 10 MB</span>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="ov" id="ov" data-maps-to="#settingsModal">
+      <div class="sheet">
+        <div class="sh-h"><b>Impostazioni</b><button class="ic" id="closeSet" data-maps-to="#closeSettingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+        <div class="tabs" data-maps-to="#tabBtns">
+          <div class="tab on" data-tab="g">Generale</div><div class="tab" data-tab="s">Selettori</div><div class="tab" data-tab="o">Opportuni</div><div class="tab" data-tab="f">Flags</div>
+        </div>
+        <div class="shb">
+          <div class="tc" data-tc="g">
+            <div class="fld" data-maps-to="#settingRateLimit"><label>Rate limit · req/min</label><div class="r"><input type="range" min="1" max="30" value="12"><span class="rv">12</span></div></div>
+            <div class="fld" data-maps-to="#settingMaxConcurrent"><label>Concorrenza max</label><div class="r"><input type="range" min="1" max="10" value="5"><span class="rv">5</span></div></div>
+            <div class="fld" data-maps-to="#settingTimeout"><label>Timeout · s</label><div class="r"><input type="range" min="5" max="60" value="30"><span class="rv">30</span></div></div>
+          </div>
+          <div class="tc" data-tc="s" style="display:none">
+            <div class="fld" data-maps-to="#selTitle"><label>Selettore titolo</label><input type="text" value="h1.DUwDvf"></div>
+            <div class="fld" data-maps-to="#selPhone"><label>Selettore telefono</label><input type="text" value="[data-tooltip='Copia telefono']"></div>
+            <div class="fld" data-maps-to="#selWebsite"><label>Selettore sito</label><input type="text" value="a[data-tooltip='Apri sito']"></div>
+          </div>
+          <div class="tc" data-tc="o" style="display:none">
+            <div class="fld" data-maps-to="opportuni_settings"><label>Endpoint Worker</label><input type="text" value="https://opportuni.workers.dev/api/sync"></div>
+            <div class="fld" data-maps-to="opportuni_auth"><label>Token</label><input type="text" value="••••••••••••"></div>
+            <button class="btn btn-sec sm" style="width:auto" data-maps-to="syncBtn → sync_to_opportuni">Sincronizza</button>
+          </div>
+          <div class="tc" data-tc="f" style="display:none">
+            <div class="fld" data-maps-to="ghostmap_feature_flags"><label>Feature flags</label><input type="text" value="adaptiveCircuitBands=off"></div>
+          </div>
+        </div>
+        <div class="shf"><button class="btn btn-sec" id="cancelSet" data-maps-to="#cancelSettingsBtn">Annulla</button><button class="btn btn-go" data-maps-to="#saveSettingsBtn → update_settings">Salva</button></div>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" data-maps-to="#toastContainer → showToast()"></div>
+  </div>
+
+  <!-- LEGEND -->
+  <div class="legend">
+    <h2>Mappatura componente → wiring sottostante</h2>
+    <p>Ogni componente è ancorato a un elemento/azione esistente (<code>docs/codebase-map/functions/ui/sidepanel.md</code>). Unica eccezione marcata: i 2 chip <i>P.IVA</i> (capability #1 pianificata).</p>
+    <table>
+      <tr><th>Componente</th><th>DOM id reale</th><th>Azione / broadcast</th></tr>
+      <tr class="grp"><td colspan="3">Masthead</td></tr>
+      <tr><td>LED stato</td><td class="c">#statusIndicator + #statusText</td><td class="m">← isMonitoring / isExtracting</td></tr>
+      <tr><td>Settings / Reset</td><td class="c">#settingsBtn · #globalResetBtn</td><td class="m">openSettings() · factory_reset</td></tr>
+      <tr class="grp"><td colspan="3">Hero — survey readout</td></tr>
+      <tr><td>Numero lead</td><td class="c">#heroNumber</td><td class="m">← get_stats.total</td></tr>
+      <tr><td>Readout Mail/Sito/Tel</td><td class="c">#emailCount · #websiteCount · #phoneCount</td><td class="m">← stats.with*</td></tr>
+      <tr class="grp"><td colspan="3">Stage rail</td></tr>
+      <tr><td>3 stage + indici</td><td class="c">.phase-item · #phaseCount1-3</td><td class="m">switchPhase() · getMaxAvailablePhase()</td></tr>
+      <tr class="grp"><td colspan="3">01 · Discover</td></tr>
+      <tr><td>Avvia / Ferma</td><td class="c">#startBtn · #stopBtn</td><td class="m">start_scraping / stop_scraping</td></tr>
+      <tr><td>Estrai siti + progress + badge</td><td class="c">#extractWebsitesBtn · #websiteProgressSection · #missingWebsiteBadge</td><td class="m">extract_missing_websites · ← website_progress</td></tr>
+      <tr><td>Ricerca area · Importa</td><td class="c">#areaSearchBtn · #btnImportFile</td><td class="m">openAreaSearch() · import_url_batch</td></tr>
+      <tr><td>Coda → Estrai</td><td class="c">#queueCount · #extractTransition · #goToExtractBtn</td><td class="m">← stats.queue · switchPhase(2)</td></tr>
+      <tr class="grp"><td colspan="3">02 · Extract</td></tr>
+      <tr><td>Estrai / Ferma email</td><td class="c">#emailBtn · #stopEmailBtn</td><td class="m">start_email_scraping / stop_email_scraping</td></tr>
+      <tr><td>Progress · item · ETA</td><td class="c">#emailProgressSection · #emailCurrentItemText · #emailProgressETA</td><td class="m">← email_scrape_progress · phase2_heartbeat</td></tr>
+      <tr><td>Successo / Medio / Falliti</td><td class="c">#successRate · #avgTime · #failedStatCard</td><td class="m">← stats · click → failed-modal</td></tr>
+      <tr><td>Retry</td><td class="c">#retrySection · #retryFailedBtn · #retryCount</td><td class="m">retry_failed_businesses</td></tr>
+      <tr><td>Diagnostica live (12+)</td><td class="c">#liveStatsToggle · #liveStatsBoard</td><td class="m">get_live_stats + get_autoscaler_stats</td></tr>
+      <tr class="grp"><td colspan="3">03 · Export</td></tr>
+      <tr><td>Anello qualità</td><td class="c">#qualityArc · #qualityValue · #qualityLabel</td><td class="m">updateQualityGauge()</td></tr>
+      <tr><td>Preview counts</td><td class="c">#previewTotal/Emails/Websites/Phones</td><td class="m">updateExportPreview()</td></tr>
+      <tr><td>P.IVA ok / Rivedere</td><td class="c">(planned) lib/piva-validator.js</td><td class="m">capability #1 — non implementata</td></tr>
+      <tr><td>Export CSV / MD · Falliti · Reset</td><td class="c">#exportCsvBtn · #exportMdBtn · #viewFailedBtn · #resetBtn</td><td class="m">export_data · export_emails_markdown · failed-modal · factory_reset</td></tr>
+      <tr class="grp"><td colspan="3">Footer · Overlay</td></tr>
+      <tr><td>Survey log</td><td class="c">#activityList · #toggleActivityBtn</td><td class="m">← log_message/business_found/email_found/scraping_failed</td></tr>
+      <tr><td>Vault (storage)</td><td class="c">#storageText · #storageFill · #storageDetailsBtn</td><td class="m">← stats.storage* → storage-modal</td></tr>
+      <tr><td>Settings (4 tab) · Toast</td><td class="c">#settingsModal · #saveSettingsBtn · #toastContainer</td><td class="m">update_settings · sync_to_opportuni · showToast()</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+  const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+  function go(n){
+    $$('.phase').forEach(p=>p.classList.toggle('show',p.dataset.phase==n));
+    $$('.stg').forEach(s=>{const k=+s.dataset.step;s.classList.toggle('active',k==n);s.classList.toggle('done',k<n)});
+    $$('.tbtn[data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go==n));
+  }
+  $$('.tbtn[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+  $$('.stg').forEach(s=>s.onclick=()=>go(s.dataset.step));
+  $('#goExtract').onclick=()=>go(2); $('#goExport').onclick=()=>go(3);
+  let mon=false;
+  function setMon(v){mon=v;
+    $('#startBtn').style.display=v?'none':'inline-flex';
+    $('#stopBtn').style.display=v?'inline-flex':'none';
+    $('#led').classList.toggle('live',v);
+    $('#scope').classList.toggle('idle',!v);
+    $('#ledTxt').textContent=v?'Rilevamento':'Standby';
+  }
+  $('#startBtn').onclick=()=>setMon(true); $('#stopBtn').onclick=()=>setMon(false); $('#t-mon').onclick=()=>setMon(!mon);
+  $('#setBtn').onclick=$('#t-set').onclick=()=>$('#ov').classList.add('show');
+  $('#closeSet').onclick=$('#cancelSet').onclick=()=>$('#ov').classList.remove('show');
+  $$('.tab').forEach(t=>t.onclick=()=>{$$('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');$$('.tc').forEach(c=>c.style.display=c.dataset.tc==t.dataset.tab?'block':'none')});
+  $$('.fld input[type=range]').forEach(r=>r.oninput=()=>r.parentElement.querySelector('.rv').textContent=r.value);
+  $('#diagToggle').onclick=()=>$('#diag').classList.toggle('open');
+  $('#t-live').onclick=()=>{go(2);$('#diag').classList.add('open');$('#diag').scrollIntoView({behavior:'smooth',block:'center'})};
+  $('#t-toast').onclick=()=>{const t=document.createElement('div');t.className='toast';t.innerHTML='<span class="g"></span>Esportati 247 lead in CSV';$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3000)};
+  $('#t-bp').onclick=()=>{document.body.classList.toggle('bp');$('#t-bp').classList.toggle('on')};
+</script>
+</body>
+</html>

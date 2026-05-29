@@ -1,0 +1,20 @@
+{
+  "note": "Baseline for detail-fetcher replay. presence = which fields the REAL regex parser extracts from the frozen /preview/place body. A field flipping true→false means a regex anchor regressed or Google moved the field. Anchors = exact values from the independent JSPB oracle. Regenerate with GMP_UPDATE_BASELINE=1.",
+  "business": "San Giorgio",
+  "capturedAt": "2026-05-29",
+  "presence": {
+    "phone": true,
+    "address": true,
+    "website": true,
+    "rating": false,
+    "reviewCount": false,
+    "hoursRaw": true
+  },
+  "anchors": {
+    "phone": "+39 02 9194 7840",
+    "website": "http://pizzeriasangiorgiocasati.it/",
+    "rating": 4.8,
+    "reviewCount": 3910,
+    "addressFormatted": "Via Felice Casati, 23, 20124 Milano MI"
+  }
+}
