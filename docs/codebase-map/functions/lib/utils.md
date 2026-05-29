@@ -9,7 +9,7 @@
 
 ### Constants
 - **`broadcastThrottle = new Map()`** (line 34) — `level → lastBroadcastTimestamp`.
-- **`THROTTLE_MS`** (lines 36–41) — per-level throttle bounds in ms.
+- **`THROTTLE_MS`** (lines 36–44) — per-level broadcast-log throttle bounds in ms: `error:0, warn:1, info:100, debug:5`. **B11-5 FIX (2026-05-29):** `info` raised 0 → 100 (cap ~10 logs/sec) to stop dev-log-bridge flooding during scrape bursts; errors/warns stay near-unthrottled. Test: `tests/run-wave4-cleanup-node.mjs`.
 
 ## Throttle map per log level — lines 36–41 (BUG FIX #7)
 | Level | Throttle (ms) |

@@ -83,27 +83,10 @@ function stopMonitoring() {
     }
 }
 
-/**
- * Get current status
- */
-function getStatus() {
-    return {
-        isMonitoring,
-        stats: observer?.getStats() || { processed: 0 },
-        pageUrl: window.location.href
-    };
-}
-
-/**
- * Reset observer (clear processed businesses)
- */
-function reset() {
-    if (observer) {
-        observer.reset();
-        return { status: 'reset' };
-    }
-    return { status: 'no_observer' };
-}
+// B12-5 FIX (2026-05-29): removed dead helpers getStatus() and reset() — their
+// only callers were the deprecated 'get_status'/'reset' message cases (also
+// removed below). Audited 2026-05-07 as DevTools-console-only with no UI caller;
+// a repo-wide grep confirmed zero senders before removal.
 
 // ─── B2-7 FIX: localStorage queue for failed business sends ──────────────
 // Pre-fix: if all 3 sendMessage retries failed (200+400+800ms = 1.4s),
@@ -320,38 +303,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 response = startMonitoring();
                 break;
 
-            // @deprecated 2026-05-07 (audit): no UI caller located in ui/*.js.
-            // Likely DevTools-console-only. Candidate for removal in v9.13 if logs
-            // confirm zero invocations across users.
-            case 'force_collect_all':
-                // Force immediate collection of all businesses (Turbo mode)
-                if (!observer) {
-                    initialize();
-                }
-                if (!isMonitoring) {
-                    observer.start();
-                    isMonitoring = true;
-                }
-                const collectResult = observer.forceCollectAll();
-                response = {
-                    status: 'collected',
-                    ...collectResult
-                };
-                break;
-
             case 'stop_scraping':
                 response = stopMonitoring();
                 break;
 
-            // @deprecated 2026-05-07 (audit): no UI caller located. DevTools-only.
-            case 'get_status':
-                response = getStatus();
-                break;
-
-            // @deprecated 2026-05-07 (audit): no UI caller located. DevTools-only.
-            case 'reset':
-                response = reset();
-                break;
+            // B12-5 FIX (2026-05-29): removed deprecated cases 'force_collect_all',
+            // 'get_status', 'reset' (audited 2026-05-07 as DevTools-only, zero UI
+            // callers; repo-wide grep confirmed zero senders). start/stop_scraping
+            // are the live message contract.
 
             default:
                 // Don't respond to unknown actions to avoid race conditions

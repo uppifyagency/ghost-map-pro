@@ -5,7 +5,8 @@
 `DOMObserver` to the SW, owns the per-business send-with-retry +
 localStorage durability path (B2-7), and exposes the
 `chrome.runtime.onMessage` command surface for `start_scraping` /
-`stop_scraping` / `force_collect_all` / `get_status` / `reset`. Loaded by
+`stop_scraping` (B12-5 FIX 2026-05-29 removed the deprecated `force_collect_all`
+/ `get_status` / `reset` actions — zero senders). Loaded by
 `loader.js` via dynamic `import()`.
 
 **This is NOT a barrel export.** It is the actual entry point that
@@ -31,14 +32,12 @@ durable queue, and tears down on unload.
 None exported. All surface is via `chrome.runtime.onMessage` (L302–L368)
 and side-effects of module evaluation.
 
-### Message handler actions (L318–L359)
-- `start_scraping` → `startMonitoring()` (L319–L321)
-- `stop_scraping` → `stopMonitoring()` (L342–L344)
-- `force_collect_all` → ensures init+start, then `observer.forceCollectAll()`
-  (L323–L340). **Flagged @deprecated** in source comment L323–L325: no UI
-  caller located; DevTools-only path.
-- `get_status` → `getStatus()` (L346–L349). **Flagged @deprecated** L346.
-- `reset` → `reset()` (L351–L354). **Flagged @deprecated** L351.
+### Message handler actions
+- `start_scraping` → `startMonitoring()`
+- `stop_scraping` → `stopMonitoring()`
+- **B12-5 FIX (2026-05-29):** the deprecated `force_collect_all` / `get_status` /
+  `reset` cases and their `getStatus()` / `reset()` helpers were REMOVED (audited
+  2026-05-07 as DevTools-only, zero UI callers; repo-wide grep confirmed no senders).
 - Messages with `target === 'offscreen'` are ignored (L304–L306, AUDIT
   FIX #2) — prevents racing with the offscreen document on shared
   channels.
@@ -58,9 +57,8 @@ and side-effects of module evaluation.
   'error'}`.
 - `stopMonitoring()` (L67–L84) — `observer.stop()`, returns
   `observer.getStats()` in the response payload.
-- `getStatus()` (L89–L95) — returns `{isMonitoring, stats, pageUrl}`.
-- `reset()` (L100–L106) — delegates to `observer.reset()` (clears the
-  processed-business dedup set).
+- ~~`getStatus()` / `reset()`~~ — **REMOVED by B12-5 FIX (2026-05-29)** along with
+  their only callers (the deprecated `get_status` / `reset` message cases).
 
 ### B2-7 durable-queue helpers (L121–L189)
 - `_readPendingBusinesses()` (L121–L132) — defensive read; returns `[]` on
@@ -127,10 +125,10 @@ multi-hour Maps sessions.
   entire lifetime.
 
 ## Dead code / unused exports
-- `force_collect_all`, `get_status`, `reset` message actions are flagged
-  `@deprecated 2026-05-07 (audit)` in source comments (L323–L325, L346,
-  L351). Audit found no UI callers — DevTools-console-only. Candidates
-  for removal in v9.13 per the comments.
+- `force_collect_all`, `get_status`, `reset` message actions + `getStatus()` /
+  `reset()` helpers — **REMOVED by B12-5 FIX (2026-05-29)**. Audited 2026-05-07 as
+  DevTools-only with zero UI callers; a repo-wide grep confirmed no senders before
+  removal. `observer.forceCollectAll()` (the method) remains.
 
 ## Cross-references
 - Imports: `./observer.js` (DOMObserver), `../../lib/config.js` (CONFIG),

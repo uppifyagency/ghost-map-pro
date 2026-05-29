@@ -6,8 +6,16 @@
  * 5 fixes bundled per audit explicit annotation "batch merge, low-risk":
  *
  *   B11-5 (P2): lib/utils.js THROTTLE_MS.info: 0 → 100 (max 10 logs/sec).
- *   B11-3 (P3): lib/urlNormalizer.js encodeURIComponent on placeIdentifier
- *               + placeId in the dataMatch branch.
+ *   B11-3 (P3): RETIRED 2026-05-29 — the original intent (encodeURIComponent
+ *               the placeIdentifier+placeId in the dataMatch branch) is HARMFUL,
+ *               not low-risk: that branch feeds getCanonicalDbKey, whose
+ *               explicit contract (urlNormalizer.js:241 "DO NOT REFACTOR to
+ *               encodeURIComponent ... silently orphans existing data") forbids
+ *               it. e.g. 'Bar+Sport' → encode → 'Bar%2BSport' ≠ existing key →
+ *               mass dedup failure (v9.8.1 silent-loss class). Also moot: the
+ *               extraction regex [^/?#@]+ already excludes ?/#. The assertion is
+ *               inverted into a REGRESSION GUARD that the dataMatch branch stays
+ *               raw and the DO-NOT-REFACTOR guard remains.
  *   B12-5 (P3): content/gmb/index.js — removed deprecated cases
  *               force_collect_all, get_status, reset + getStatus + reset
  *               private helpers.
@@ -33,7 +41,8 @@
  *   • Runtime DOM/chrome.* tests for B12-5/B7-MOD/B9-1 (deletions only —
  *     existence/non-existence is the test).
  *
- * LAST-SYNCED: 2026-05-10 with all 5 source/file modifications.
+ * LAST-SYNCED: 2026-05-29. B11-5 + B12-5 applied to production; B11-3 retired
+ *   (inverted into a regression guard — see above); B7-MOD + B9-1 already done.
  */
 
 import { readFileSync, existsSync } from 'node:fs';
@@ -73,25 +82,28 @@ if (throttleMatch) {
         /B11-5 FIX/.test(utilsSrc));
 }
 
-// ─── B11-3: urlNormalizer encoding ─────────────────────────────────────────
-console.log('\n━━━ B11-3: lib/urlNormalizer.js encoding ━━━');
+// ─── B11-3 (RETIRED → regression guard): urlNormalizer canonical-key contract ─
+console.log('\n━━━ B11-3 (guard): lib/urlNormalizer.js dataMatch stays RAW ━━━');
 const urlNormSrc = readFileSync(resolve(root, 'lib/urlNormalizer.js'), 'utf8');
 
-// dataMatch branch must encodeURIComponent the placeIdentifier + placeId
+// The dataMatch branch feeds getCanonicalDbKey, whose canonical byte sequence
+// keys thousands of existing IndexedDB rows. Pre-encoding the placeIdentifier
+// here (the original B11-3 ask) would change that key and orphan all of them.
+// GUARD: assert the branch stays RAW and the DO-NOT-REFACTOR contract remains.
 const dataMatchBranch = urlNormSrc.match(
     /if\s*\(dataMatch\)[\s\S]*?return\s+`https:[\s\S]*?`;/
 );
 checkTrue('dataMatch branch extracted', !!dataMatchBranch);
 if (dataMatchBranch) {
     const blk = dataMatchBranch[0];
-    checkTrue('decodeURIComponent + encodeURIComponent on placeIdentifier',
+    checkFalse('dataMatch branch does NOT encodeURIComponent the placeIdentifier (would orphan keys)',
         /encodeURIComponent\(decodeURIComponent\(placeIdentifier\)\)/.test(blk),
-        'pre-fix: raw placeIdentifier could contain ? # & breaking URL');
-    checkTrue('encodeURIComponent on placeId',
-        /encodeURIComponent\(placeId\)/.test(blk));
-    checkTrue('B11-3 FIX comment present',
-        /B11-3 FIX/.test(blk) || /B11-3 FIX/.test(urlNormSrc));
+        'B11-3 was RETIRED — encoding here breaks the canonical DB key');
+    checkTrue('dataMatch returns the RAW placeIdentifier (canonical contract)',
+        /place\/\$\{placeIdentifier\}\?cid=/.test(blk));
 }
+checkTrue('getCanonicalDbKey retains the DO-NOT-REFACTOR-to-encodeURIComponent guard',
+    /DO NOT REFACTOR to encodeURIComponent/.test(urlNormSrc));
 
 // ─── B12-5: deprecated content-script actions removed ──────────────────────
 console.log('\n━━━ B12-5: content/gmb/index.js deprecated removals ━━━');
@@ -215,39 +227,26 @@ function makeFakeBroadcastLog(throttleMs) {
     check('error throttle 0 → all pass', permitted, 100);
 }
 
-// ─── PURE LOGIC: B11-3 URL encoding ────────────────────────────────────────
-console.log('\n━━━ Pure logic: B11-3 URL encoding ━━━');
+// ─── PURE LOGIC: B11-3 retirement rationale (why encoding breaks the key) ────
+console.log('\n━━━ Pure logic: B11-3 encode would orphan canonical keys ━━━');
 
-function fakeNormalize(placeIdentifier, placeId) {
-    let cleanIdentifier = placeIdentifier;
-    try {
-        cleanIdentifier = encodeURIComponent(decodeURIComponent(placeIdentifier));
-    } catch { /* keep original */ }
-    return `https://www.google.com/maps/place/${cleanIdentifier}?cid=${encodeURIComponent(placeId)}`;
-}
-
-// Test: business name with `?` is properly encoded
+// Demonstrates the concrete harm that retired B11-3: a place identifier with
+// '+' (extremely common — Maps uses '+' for spaces in the /place/ segment)
+// changes byte sequence under encodeURIComponent, diverging from the existing
+// canonical key produced by URL.toString() in getCanonicalDbKey.
 {
-    const url = fakeNormalize('Pizzeria%20Da%20Mario%3F', '0x123:0xabc');
-    checkTrue('encodes ? in placeIdentifier (was %3F, stays %3F)',
-        url.includes('%3F'),
-        `actual: ${url}`);
+    const raw = 'Bar+Sport';
+    const encoded = encodeURIComponent(decodeURIComponent(raw)); // the B11-3 transform
+    checkTrue("encodeURIComponent mutates 'Bar+Sport' → 'Bar%2BSport' (key divergence)",
+        encoded === 'Bar%2BSport' && encoded !== raw,
+        `encoded=${encoded}`);
 }
-
-// Test: business name with `&`
+// And the raw form is what survives URL path serialization unchanged:
 {
-    const url = fakeNormalize('B%26B%20Hotel', '0x1:0x2');
-    checkTrue('encodes & properly',
-        url.includes('B%26B'),
-        `actual: ${url}`);
-}
-
-// Test: placeId with special chars (rare but possible)
-{
-    const url = fakeNormalize('Cafe', '0x123:0x456&extra');
-    checkTrue('placeId & encoded',
-        url.includes('%26extra'),
-        `actual: ${url}`);
+    const u = new URL('https://www.google.com/maps/place/Bar+Sport?cid=0x1:0x2');
+    checkTrue("raw 'Bar+Sport' survives URL.toString() unchanged (existing key shape)",
+        u.toString().includes('/place/Bar+Sport'),
+        `actual: ${u.toString()}`);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────
