@@ -213,7 +213,7 @@ function parseHTML(html, url) {
  * Clean email by removing concatenated URLs, P.IVA, and other garbage
  * CRITICAL FIX (18 Dec 2025 - NSA Level): Scan ALL segments LEFT-TO-RIGHT
  * Examples:
- *   altolario@hotmail.comwww.agenziaaltolario.com → altolario@hotmail.com
+ *   agenzia@hotmail.comwww.agenzia-esempio.com → agenzia@hotmail.com
  *   info@dove.itp.iva → info@dove.it
  */
 function cleanTLD(email) {
@@ -227,7 +227,7 @@ function cleanTLD(email) {
     // CO-11 FIX (2026-05-10) + OF-1 FIX (2026-05-27): pre-CO-11 the function
     // scanned left-to-right and trimmed at the FIRST valid-TLD segment. That
     // correctly cleaned garbage-attached cases like
-    // "hotmail.comwww.agenziaaltolario.com" → "hotmail.com" BUT incorrectly
+    // "hotmail.comwww.agenzia-esempio.com" → "hotmail.com" BUT incorrectly
     // truncated legitimate subdomain emails such as
     //   info@app.dev.example.com   → info@app.dev          (3 segments lost)
     //   foo@webmail.pro.brand.it   → foo@webmail.pro       (lost)

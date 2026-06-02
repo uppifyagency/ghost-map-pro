@@ -1043,7 +1043,7 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
      * Clean email by removing concatenated URLs, P.IVA, and other garbage
      * CRITICAL FIX (18 Dec 2025 - NSA Level): Scan ALL segments LEFT-TO-RIGHT
      * Examples:
-     *   altolario@hotmail.comwww.agenziaaltolario.com → altolario@hotmail.com
+     *   agenzia@hotmail.comwww.agenzia-esempio.com → agenzia@hotmail.com
      *   info@dove.itp.iva → info@dove.it
      *   marco@site.itwww.site.it → marco@site.it
      */
@@ -1057,8 +1057,8 @@ function extractEmailsFromDOM(emailPatternSource, blacklist) {
         // ═══════════════════════════════════════════════════════════════════════════════
         // CRITICAL FIX: Scan ALL segments LEFT-TO-RIGHT, stop at FIRST valid TLD
         // Previous logic only checked LAST segment, allowing intermediate garbage:
-        //   altolario@hotmail.comwww.agenziaaltolario.com
-        //   → segments: ["hotmail", "comwww", "agenziaaltolario", "com"]
+        //   agenzia@hotmail.comwww.agenzia-esempio.com
+        //   → segments: ["hotmail", "comwww", "agenzia-esempio", "com"]
         //   → old code: checked only "com" (valid) → returned dirty email!
         //
         // New logic: Find FIRST valid TLD from left, cut everything after it
