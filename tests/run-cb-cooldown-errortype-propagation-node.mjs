@@ -50,40 +50,41 @@ callSites.forEach(cs => console.log(`  line ${cs.lineNo}: ${cs.line}`));
 // We expect EXACTLY 4 call sites (matches RCA inventory).
 check('total call sites = 4 (no new orphans added)', callSites.length, 4);
 
-// Step 1 call sites: 1127 (post-hook block) and 1151 (Cloudflare challenge).
-// Find them by line range tolerance (±15 lines for refactor resilience — the
-// comment-block additions in Step 1 itself shift later lines by ~6, so the
-// window must accommodate cumulative shifts across future small refactors).
-const cs1127 = callSites.find(cs => Math.abs(cs.lineNo - 1127) <= 15);
-const cs1151 = callSites.find(cs => Math.abs(cs.lineNo - 1151) <= 15);
-const cs1223 = callSites.find(cs => Math.abs(cs.lineNo - 1223) <= 15);
-const cs1925 = callSites.find(cs => Math.abs(cs.lineNo - 1925) <= 15);
+// Identify the four call sites by CONTENT, not by line number. This file is
+// edited often and the previous line-anchored lookups (±15 windows around
+// 1127/1151/1223/1925) went stale — the 2026-06-10 MAN-01 follow-through
+// shifted every site by ~28 lines. Content matching is refactor-proof:
+//   • post-hook block  → the 2-arg site referencing `blockReason`
+//   • Cloudflare site  → the 2-arg site hard-coding `CLOUDFLARE_PROTECTED`
+//   • two deferred     → the single-arg sites (DEBT-2 pending)
+const csBlockReason = callSites.find(cs => /blockReason/.test(cs.args));
+const csCloudflare  = callSites.find(cs => /CLOUDFLARE_PROTECTED/.test(cs.args));
+const deferredSites = callSites.filter(cs => !/,/.test(cs.args)); // single-arg
 
-check('call site near line 1127 exists', !!cs1127, true);
-check('call site near line 1151 exists', !!cs1151, true);
-check('call site near line 1223 exists (DEBT-2, deferred)', !!cs1223, true);
-check('call site near line 1925 exists (DEBT-2, deferred)', !!cs1925, true);
+check('post-hook (blockReason) call site present', !!csBlockReason, true);
+check('Cloudflare-challenge call site present', !!csCloudflare, true);
+check('exactly 2 deferred single-arg call sites (DEBT-2 pending)', deferredSites.length, 2);
 
 // ━━━ Step 1 propagation assertions (FIX TARGETS) ━━━
 check(
-    'cs1127 (post-hook block) passes 2 args (blockReason propagated)',
-    /,/.test(cs1127.args),
+    'post-hook block passes 2 args (blockReason propagated)',
+    /,/.test(csBlockReason?.args ?? ''),
     true
 );
 check(
-    'cs1127 args reference blockReason',
-    /blockReason/.test(cs1127.args),
+    'post-hook block args reference blockReason',
+    /blockReason/.test(csBlockReason?.args ?? ''),
     true
 );
 
 check(
-    'cs1151 (Cloudflare challenge) passes 2 args (CLOUDFLARE_PROTECTED hard-coded)',
-    /,/.test(cs1151.args),
+    'Cloudflare challenge passes 2 args (CLOUDFLARE_PROTECTED hard-coded)',
+    /,/.test(csCloudflare?.args ?? ''),
     true
 );
 check(
-    'cs1151 hard-codes CLOUDFLARE_PROTECTED',
-    /CLOUDFLARE_PROTECTED/.test(cs1151.args),
+    'Cloudflare challenge hard-codes CLOUDFLARE_PROTECTED',
+    /CLOUDFLARE_PROTECTED/.test(csCloudflare?.args ?? ''),
     true
 );
 
@@ -92,13 +93,13 @@ check(
 // that DEBT-2 is pending. If a future PR adds errorType here, the test
 // must be updated as part of Step 2 rollout.
 check(
-    'cs1223 (catch block) DEFERRED — still single-arg until DEBT-2',
-    /,/.test(cs1223.args),
+    'deferred site #1 (catch block) still single-arg until DEBT-2',
+    /,/.test(deferredSites[0]?.args ?? ''),
     false
 );
 check(
-    'cs1925 (end-of-scrape) DEFERRED — still single-arg until DEBT-2',
-    /,/.test(cs1925.args),
+    'deferred site #2 (end-of-scrape) still single-arg until DEBT-2',
+    /,/.test(deferredSites[1]?.args ?? ''),
     false
 );
 

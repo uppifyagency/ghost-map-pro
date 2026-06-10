@@ -19,27 +19,29 @@ None.
 ### `normalizePhone(phone, options = {})` — line 22
 - **Params:**
   - `phone: string|any` — raw phone string (may include spaces/dots/dashes/parens).
-  - `options.country: 'IT'|'FR'|undefined` — disambiguation hint for the 06/07 collision.
+  - `options.country: 'IT'|'FR'|string` — disambiguation hint for the 06/07 collision. **Defaults to `'IT'`** when omitted (PHONE-01) — this module only ever sees Italian numbers (Italian Maps pipeline + CSV exporter).
 - **Returns:** `string` — normalized number, or empty string for falsy input.
 - **Algorithm (ordered country-code resolution):**
   1. Falsy → `''`. Cast to string + trim.
   2. **Already prefixed:** starts with `+` → return as-is.
   3. **Strip formatting:** `replace(/[\s\.\-()]/g, '')` builds a digits-only `cleaned` form.
   4. **IT mobile** `^3\d{9}$` (10 digits, starts with 3): prepend `+39`.
-  5. **M6-FLAW2 disambiguation** `^0[67]\d{8}$` (10 digits, starts with 06/07):
-     - `options.country === 'IT'` → `+39 <2-digit area> <8-digit subscriber>` (Italian landline; Rome=06, others e.g. Genova=07).
-     - `options.country === 'FR'` → `+33 <1-digit> <8-digit subscriber>` (French mobile; drop leading 0, single-digit after country code).
-     - No context → backward-compatible legacy behavior: `+33<cleaned[1:]>` (treats as French mobile without spaces).
+  5. **M6-FLAW2 disambiguation** `^0[67]\d{8}$` (10 digits, starts with 06/07). `const country = options.country || 'IT'` (PHONE-01: IT is the default):
+     - `country === 'IT'` (incl. no-context default) → `+39 <2-digit area> <8-digit subscriber>` (Italian landline; Rome=06, others e.g. Genova=07).
+     - `country === 'FR'` → `+33 <1-digit> <8-digit subscriber>` (French mobile; drop leading 0, single-digit after country code).
+     - Any other explicit country → return ORIGINAL `phoneStr` unchanged (does NOT fabricate a `+33` number).
   6. **DE mobile** `^01[567]\d{7,9}$` (10–12 digits, German mobile prefixes 015x/016x/017x): `+49<cleaned[1:]>` (drop leading 0).
   7. **ES mobile** `^[67]\d{8}$` (9 digits, starts with 6 or 7): `+34<cleaned>`.
   8. **UK mobile** `^07\d{9}$` (11 digits): `+44<cleaned[1:]>` (drop leading 0).
   9. **Fallback for landlines / unrecognized:** return ORIGINAL `phoneStr` (preserves leading 0 — crucial for Italian landlines stored without country context).
 
-### `formatPhoneForCsv(phone)` — line 96
-- **Params:** `phone: string` — phone (raw or already normalized).
+### `formatPhoneForCsv(phone, options = {})` — line 100
+- **Params:**
+  - `phone: string` — phone (raw or already normalized).
+  - `options.country` — forwarded verbatim to `normalizePhone` (PHONE-01); defaults to IT there.
 - **Returns:** `string` — Excel formula `"=""<normalized>"""` wrapped in CSV quotes. Empty string for falsy input.
 - **Algorithm:**
-  1. `normalizePhone(phone)` first.
+  1. `normalizePhone(phone, options)` first.
   2. Wrap in `="value"` Excel formula.
   3. CSV-escape: double-quote internal quotes, surround in quotes. Final on-disk form: `"=""+393939896577"""`.
   4. Excel parses this as text formula `="+393939896577"` and displays the literal string, preserving `+` and leading zeros.
@@ -65,7 +67,8 @@ None.
 | `^3\d{9}$` | IT mobile | `+39<10digits>` | 10 digits, starts with 3 |
 | `^0[67]\d{8}$` + `country:'IT'` | IT landline | `+39 0X XXXXXXXX` | Rome/Genova area codes |
 | `^0[67]\d{8}$` + `country:'FR'` | FR mobile | `+33 X XXXXXXXX` | Drop leading 0 |
-| `^0[67]\d{8}$` (no context) | FR mobile (default) | `+33<9digits>` | Legacy fallback (no spaces) |
+| `^0[67]\d{8}$` (no context) | IT landline (default) | `+39 0X XXXXXXXX` | PHONE-01: IT is the default (was silent `+33`) |
+| `^0[67]\d{8}$` + other explicit country | preserved | unchanged | No `+33` fabrication |
 | `^01[567]\d{7,9}$` | DE mobile | `+49<rest>` | 015x/016x/017x |
 | `^[67]\d{8}$` | ES mobile | `+34<9digits>` | 9 digits |
 | `^07\d{9}$` | UK mobile | `+44<rest>` | 11 digits |
@@ -76,9 +79,10 @@ Italian landlines (Rome = 06, several Northern provinces = 07x) and French mobil
 
 - Italian context (`'IT'`) → landline shape, prefix `+39 0X `.
 - French context (`'FR'`) → mobile shape, prefix `+33 X `, leading 0 dropped.
-- No context → French-mobile default (the historical behavior; documented as backward-compatible).
+- No context → **IT landline default** (PHONE-01, 2026-06-09; `options.country || 'IT'`). The previous silent French-mobile (`+33`) default was a corruption bug for Rome (06) and 07 landlines and has been removed.
+- Any other explicit country → number preserved unchanged (the function no longer fabricates a `+33` number for non-IT/FR callers).
 
-This means the caller's domain knowledge (Maps locale, scraped country) must be threaded through to make the right call. Without it, the function will misclassify Italian Rome landlines as French mobiles.
+The caller MAY thread its domain knowledge (Maps locale, scraped country) to override the default, but the default is now correct for this codebase: every consumer (the Italian Maps pipeline and the CSV exporter) only sees Italian numbers, so the no-context path produces an Italian landline rather than a mis-classified French mobile.
 
 ### Excel CSV preservation
 - Bare phone `+393939896577` written to CSV would be coerced to a number by Excel → loses `+` and may switch to scientific notation.
@@ -94,3 +98,4 @@ This means the caller's domain knowledge (Maps locale, scraped country) must be 
 ## Recent fixes referenced
 - **BUG-011** — added German/Spanish/UK mobile patterns.
 - **M6-FLAW2** — context-aware `country` option for 06/07 IT/FR disambiguation.
+- **PHONE-01 (2026-06-09)** — `normalizePhone` now defaults `options.country` to `'IT'` (was `undefined`). The 06/07 no-context input is now treated as an Italian landline (`+39 0X XXXXXXXX`) instead of the old silent French `+33<9digits>` default; French remains available via explicit `{country:'FR'}`, and any other explicit country preserves the number instead of fabricating `+33`. `formatPhoneForCsv(phone, options = {})` now accepts and forwards `options` to `normalizePhone`.

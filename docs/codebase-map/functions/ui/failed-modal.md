@@ -92,8 +92,10 @@ Lines 564–567:
 
 ### `retryFailedFromModal()` — line 412
 - **Outgoing:** raw `chrome.runtime.sendMessage({ action: 'retry_failed_businesses' })` (line 421) — **not** wrapped with timeout.
-- On `status === 'retrying'`: alert + close modal + call `refreshStats` if defined globally.
-- On `status === 'no_targets'`: informational alert.
+- **Response shape:** matches the actual `retry_failed_businesses` handler — `{ success, count }` / `{ noFailed }` / `{ success: false, error }`. **UI-01 fix** (2026-06-09), see below.
+- On `response?.success`: alert `Retrying {count} failed businesses` + close modal + call `refreshStats` if defined globally (lines 429–436).
+- On `response?.noFailed`: informational alert "No failed businesses to retry." (lines 437–438).
+- Else: `alert('Error: ' + (response?.error || 'Could not start retry'))` (lines 439–440).
 
 ### `exportFailedBusinesses()` — line 450
 - **Outgoing:** `sendMessageWithRetry({ action: 'get_all_businesses' })` (line 458).
@@ -153,6 +155,14 @@ which the MV3 default CSP (`script-src 'self'`) blocked exactly like UI-1 in `st
 
 - The `failed-item` / `.business-info` / `.business-name` CSS classes (lines 608–633) appear unused — the actual row markup in `renderBusinessItem` uses `failed-business-item` / `failed-business-header` / `failed-business-details`. **Candidate for CSS cleanup.**
 - Stray `}` at line 774 inside the `<style>` block — orphan closing brace after the BLOCK-10 LOW-020 comment about removed properties. Does not break CSS parsing (browsers tolerate it as an unmatched block boundary) but is a code-smell. Worth tidying.
+
+---
+
+## Recent fixes referenced
+
+- **UI-01 (2026-06-09):** `retryFailedFromModal` now branches on `response?.success` / `response?.noFailed` / `response?.error` — the real shape returned by the `retry_failed_businesses` handler (`{success,count}` / `{noFailed}` / `{success:false,error}`). It previously matched the dead `response.status === 'retrying'` / `'no_targets'` (the shape of the deprecated `retry_failed_jobs`), so the modal always showed a false "Could not start retry" error even when the retry had started. Aligned with the correct consumer in `ui/sidepanel.js:723–731`. Comment block at lines 423–428.
+- **UI-4 (2026-05-10):** replaced inline `onclick="loadFailedBusinesses()"` in the error-state Retry button (blocked by MV3 CSP `script-src 'self'`) with `id="failedModalRetryBtn"` + `addEventListener`. See CSP audit above.
+- **UI-002:** `safeHref` blocks `javascript:` / `data:` / `vbscript:` schemes in rendered URLs.
 
 ---
 

@@ -59,9 +59,9 @@ if (fnMatch) {
     checkTrue('confirmClearAll is async',
         /async\s+function\s+confirmClearAll/.test(blk),
         'must be async to await response');
-    checkTrue('awaits chrome.runtime.sendMessage',
-        /await\s+chrome\.runtime\.sendMessage\(\{[^}]*action:\s*['"]clear_data['"]/.test(blk),
-        'pre-fix was fire-and-forget');
+    checkTrue('awaits the clear_data round-trip (via sendMessageWithTimeout)',
+        /await\s+(?:window\.)?sendMessageWithTimeout\(\{[^}]*action:\s*['"]clear_data['"]/.test(blk),
+        'UI-3 refactor: raw chrome.runtime.sendMessage replaced by the timeout-protected helper');
     checkTrue('wraps in try/catch',
         /try\s*\{[\s\S]*?catch\s*\(/.test(blk));
     checkTrue('branches on success/failure',

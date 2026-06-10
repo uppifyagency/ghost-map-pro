@@ -33,7 +33,7 @@
 
 `this.*` fields, in declaration order:
 - `queue` (Array) — pending jobs, priority-sorted desc.
-- `activeJobs` (Set<string>) — IDs of currently-executing jobs. **Note:** stores **IDs only**, not job objects — confirmed by `delete(job.id)` calls everywhere. The `saveQueue` line 1380 (`Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` will always be empty in practice; see "Bugs/Smells" below.
+- `activeJobs` (Map<string, job>) — currently-executing jobs, keyed by `job.id` → full job object (**JQ-01**, 2026-06-09; previously `Set<string>` of IDs). Dispatch does `activeJobs.set(job.id, job)` (line 625); all other call-sites (`.size`, `.delete(job.id)`, `.has(job.id)`) are Map-compatible and unchanged. Because the values are now real job objects, `saveQueue`'s `Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` (line 1387) now yields the in-flight typed jobs — the union-persist branch is live, not dead code.
 - `failedJobs` (Array) — bounded by `MAX_FAILED_JOBS`, pruned by `_enforceFailedJobsCap`.
 - `mutex` (Mutex) — guards `_processQueue` body.
 - `testMode` (boolean) — disables Gaussian delay, same-domain wait, sets backoff to 10 ms.
@@ -129,9 +129,9 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - Like `add`, but produces a **persistable** job with `type`, `params`, `persistable: true`. Throws if type is unregistered.
 - This is the **canonical** path post-793bb95 — closure jobs cannot survive SW eviction.
 
-#### `async saveQueue()` — line 1351
-- Serializes union(`activeJobs`, `queue`) of persistable jobs into `chrome.storage.local[_persistKey]` (2026-05-15 fix). Active jobs get `retries+1` on serialize to bound infinite restart loops. Truncates at `MAX_PERSIST_JOBS=500`. Returns count saved.
-- **Caveat (latent bug):** `Array.from(this.activeJobs.values())` (line 1380) iterates a Set of **string IDs**, not job objects — `.filter(job => job.persistable && job.type)` always yields `[]`. The redundant `_activeJobsPersistKey` (session storage) path is the one actually saving in-flight typed jobs.
+#### `async saveQueue()` — line 1358
+- Serializes union(`activeJobs`, `queue`) of persistable jobs into `chrome.storage.local[_persistKey]` (2026-05-15 fix). Active jobs get `retries+1` on serialize to bound infinite restart loops. Dedup by id (active wins). Truncates at `MAX_PERSIST_JOBS=500`. Returns count saved.
+- **JQ-01 (2026-06-09):** now that `activeJobs` is a `Map<id, job>`, `Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` (line 1387) yields real job objects, so the union-persist branch is **live** — in-flight typed jobs survive a browser crash/restart via `chrome.storage.local`. Previously (Set of IDs) the filter always returned `[]` and this branch was dead code; the `_activeJobsPersistKey` (session storage) path remains the SW-eviction recovery mechanism and now overlaps with this one.
 
 #### `async loadQueue()` — line 1444
 - Reads `_persistKey`, drops jobs older than 24 h, reconstructs `fn` via `_jobRegistry`, dedupes by id, restores `stats`, then calls `_recoverOrphanedActiveJobs` for the session-storage active set. Returns `loaded + recovered`.
@@ -176,7 +176,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
   4. **Shift next job** (562); on empty + no actives → fire `onQueueEmpty` and break after 100 ms debounce.
   5. **Domain retry budget** (588): push to `failedJobs` with `reason: 'domain_rate_limited'` if exceeded.
   6. **Domain token** (604): if no token, push job back, re-sort by priority (M4-FLAW1), sleep 50 ms.
-  7. **Synchronously** `activeJobs.add(job.id)` (618) — critical ordering before async dispatch to avoid empty-queue false signal.
+  7. **Synchronously** `activeJobs.set(job.id, job)` (625, JQ-01 — was `.add(job.id)`) — critical ordering before async dispatch to avoid empty-queue false signal; stores the job object so `saveQueue` can serialize it.
   8. `_persistActiveJob(job)` (fire-and-forget, B6-1).
   9. `_executeJob(job)` (fire-and-forget — concurrent execution).
   10. Gaussian inter-dispatch delay.
@@ -248,8 +248,8 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 ### Typed-persistable jobs (793bb95)
 - Pre-fix: `add(jobFn)` only — closure with no metadata, impossible to reconstruct after eviction.
 - Post-fix: dual API — `add()` keeps closure path (legacy, non-persistable), and **`addTypedJob(type, params, options)`** stores `{ type, params, persistable: true, fn: factory(params) }`. The factory is registered at boot via `registerJobType(type, factory)`.
-- Serialization shape (line 1408): `{ version: 1, timestamp, stats, jobs: [{ id, type, params, priority, retries, maxRetries, addedAt, domain }] }`. The `fn` is intentionally omitted — it is reconstructed via `factory(params)` on load.
-- Closure jobs are silently filtered out in `saveQueue` (line 1384 `j.persistable && j.type`) — documented as B6-2 (P1) follow-up.
+- Serialization shape (line 1415): `{ version: 1, timestamp, stats, jobs: [{ id, type, params, priority, retries, maxRetries, addedAt, domain }] }`. The `fn` is intentionally omitted — it is reconstructed via `factory(params)` on load.
+- Closure jobs are silently filtered out in `saveQueue` (line 1388/1391 `j.persistable && j.type`) — documented as B6-2 (P1) follow-up.
 
 ### Active-jobs persistence (418919a / B6-1)
 - Separate storage key (`_activeJobsPersistKey`) on `chrome.storage.session` so it has SW-lifetime, not browser-lifetime — appropriate for "in-flight at moment of eviction".
@@ -336,6 +336,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 
 ## Recent fixes referenced
 
+- **JQ-01** (2026-06-09, lines 43-49, 625, 1387-1389) — `this.activeJobs` changed from `Set<jobId>` to `Map<jobId, job>`; dispatch now does `activeJobs.set(job.id, job)` (was `.add(job.id)`). All other call-sites (`.size`, `.delete(job.id)`, `.has(job.id)`) are Map-compatible and unchanged. Effect: `saveQueue`'s `Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` now yields real job objects, so the union(activeJobs, queue) persistence — previously dead code because the Set held bare id strings — is now live; in-flight typed jobs survive a browser crash/restart via `chrome.storage.local`.
 - **BG-7** (2026-05-10, lines 19-33, 320-378, 689, 768, 500, 530) — circuit-breaker state moved from instance fields to module-scope `chrome.storage.session` snapshot so eviction during the 60 s cooldown no longer silently re-allows traffic.
 - **793bb95** (typed-persistable jobs, lines 1088-1142, 1408-1421) — `registerJobType` + `addTypedJob` + `{ type, params, persistable: true }` shape. Replaces closures with reconstructable factories so jobs can survive serialization.
 - **418919a / B6-1** (active jobs persist + anemic-state cap, lines 1144-1344, 622, 671, 779-781, 1499-1503) — separate session-storage entry for in-flight jobs; on boot, recovery re-enqueues with `retries+1`, age cap 1 h, priority=10. The +1 retry on every recovery cycle is the "anemic-state reload" cap that bounds infinite-resurrect loops on jobs that crash the SW.
@@ -355,4 +356,4 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 
 ### Bug / smell to flag for caller
 
-`saveQueue` line 1380 (`Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)`) iterates a `Set<string>` of IDs, so the filter always returns `[]`. The 2026-05-15 fix's intent (persist union(active, pending)) is actually delivered via the **separate** `_activeJobsPersistKey` (`chrome.storage.session`) path on dispatch — `saveQueue`'s active-jobs branch is dead code. Suggests either: (a) change `activeJobs` to `Map<id, job>` so the filter works, or (b) remove the dead branch and document that `chrome.storage.session.active_jobs` is the canonical in-flight survival mechanism.
+**JQ-01 (RESOLVED 2026-06-09):** previously `saveQueue`'s `Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` iterated a `Set<string>` of IDs so the filter always returned `[]` — the 2026-05-15 union(active, pending) intent was dead code, delivered only via the separate `_activeJobsPersistKey` (`chrome.storage.session`) path. Option (a) was applied: `activeJobs` is now a `Map<id, job>` and the filter works, so the `chrome.storage.local` snapshot once again carries in-flight typed jobs (browser crash/restart survival). The `_activeJobsPersistKey` session path is retained for SW-eviction recovery and now overlaps the local snapshot for in-flight jobs (both add `retries+1` on recovery, so dedup-by-id keeps the count bounded).

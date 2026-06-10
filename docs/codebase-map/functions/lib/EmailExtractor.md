@@ -1,4 +1,4 @@
-# lib/EmailExtractor.js (950 LOC)
+# lib/EmailExtractor.js (972 LOC)
 
 > **Role:** Multi-tier email extractor for arbitrary HTML pages reached via website enrichment. Combines a FAST path (regex over raw HTML — mailto and simple-regex on serialized markup) with a SLOW path (full DOM walk: strict-regex on innerText, mailto links, data-* attributes, URL-encoded hrefs, full HTML source, deobfuscated text, R7 Cloudflare hex decode). Followed by per-email normalization: invisible-char strip, prefix cleanup (`mailto:`/`email:`/`web`/`tel:`/phone artifacts/`%20`/Italian filler), TLD repair (`comlucca`→`com`, `comwww.foo.com`→`com`), Gmail-style dot-fold dedup, OBS-3 Italian CF/P.IVA prefix stripping, then `isValidEmail()` 19-filter blacklist gauntlet. Sanitizes the final survivor against XSS.
 > **Consumed by:** `offscreen/parser.js`, `background/services/email-enrichment.js`, anything calling `getEmailExtractor()`.
@@ -13,7 +13,7 @@
 - `emailRegex` (line 21) — strict, boundary-prefixed: `/(?:^|[\s(<"':;,\[\]])([a-zA-Z][a-zA-Z0-9._%+-]{0,63}@[a-zA-Z0-9][-a-zA-Z0-9.]*\.[a-zA-Z]{2,})/g`. Group 1 is the email itself.
 - `simpleEmailRegex` (line 24) — looser fallback `[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g`.
 
-### Singleton state (lines 928–948)
+### Singleton state (lines 950–970)
 - `_emailExtractorInstance: EmailExtractor|null` — SL-006 single instance.
 
 ## Public API
@@ -61,12 +61,13 @@
 
 ### `cleanTLD(email)` — line 498
 - **Algorithm:**
+  - **GUARD (TLD-02, 2026-06-10):** non-string or `length > 320` → return input unchanged, skipping the multi-ext cleanup regex whose backtracking is quadratic on adversarial multi-KB candidates (probe-measured 4× input → 15× time). 320 = RFC 5321 bound (64 local + `@` + 255 domain); longer candidates are garbage the downstream validators drop anyway. Zero-cost insurance, no behavior change for real emails.
   - **STEP 0:** Detect concatenated fake extensions via long TLD regex (ordered by LENGTH DESC to prevent `.com → .co` truncation). Captures everything up to the first known TLD.
   - Build `validTLDs` list (from `CONFIG.extraction.email.validTLDs` or inline fallback ordered by descending length).
   - **STEP 1 (CRITICAL FIX 2025-12-18):** Scan domain segments LEFT-TO-RIGHT, find FIRST valid TLD; cut everything after it. Handles `altolario@hotmail.comwww.agenziaaltolario.com` → `altolario@hotmail.com`.
   - **STEP 2:** For each segment, check if it STARTS with a valid TLD (`comwww` → `com`) — replace and truncate.
 
-### `isValidEmail(email)` — line 588
+### `isValidEmail(email)` — line 610
 - **Returns:** boolean.
 - **Algorithm:** Tiered rejection. TIER 1 single instant-reject regex catches ~60 % junk:
   - `INSTANT_REJECT = /\.(png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?|ttf|eot)$|@\d+x(\.|$)|^[\d\.\-]{6,}|@(example|test|placeholder|sample)\.|@www\./i`
@@ -93,7 +94,7 @@
   19. Filter 18: domain starts with `www.`.
   20. Filter 14 (last): domain base name repeated within local part (concatenation artifact `il.grappolo.tuscanyilgrappolotuscany@gmail.com`).
 
-### `cleanEmailPrefix(email)` — line 796
+### `cleanEmailPrefix(email)` — line 818
 - **Algorithm:**
   - **STEP 0:** Strip unicode escapes `u003c|u003e` and `<|>`.
   - **STEP 0b:** Strip leading dots.
@@ -101,13 +102,13 @@
   - **STEP 2:** Search for common-prefix words (`info|contact|hello|ciao|support|sales|booking|prenotazioni|eventi|wedding`) inside the local part; if a numeric-only OR single-char prefix sits before it, extract from that index. (P2-003 fix — was over-eager and truncated valid emails like `ainfo@`.)
   - **STEP 3:** Detect domain base inside local part (not `gmail/yahoo/hotmail`) and slice from that index.
 
-### `sanitizeEmail(email)` — line 904
+### `sanitizeEmail(email)` — line 926
 - **Algorithm:** Strip `'"<>`, `javascript:` protocol, event handlers `on\w+=`, control chars `\x00-\x1F`. Returns `''` if no `@` or `.` survives.
 
-### `getEmailExtractor(config = {})` / `resetEmailExtractor()` — lines 935, 946
+### `getEmailExtractor(config = {})` / `resetEmailExtractor()` — lines 957, 968
 - SL-006 singleton accessor + test reset.
 
-### `export default EmailExtractor` — line 950
+### `export default EmailExtractor` — line 972
 
 ## Internal helpers
 
@@ -154,6 +155,8 @@
 - **CRITICAL 2025-12-18** — `cleanTLD` left-to-right scan replacing last-segment-only check.
 - **BGW-M5** — `deobfuscateText` expanded patterns.
 - **SL-011** — intentional overlap between TIER1 and TIER2 in `isValidEmail`.
+- **TLD-02 (2026-06-10)** — `cleanTLD` length guard (non-string or > 320 chars returned unchanged) skipping the quadratic-backtracking multi-ext regex on adversarial multi-KB candidates.
+- **TLD-02 follow-through (2026-06-10, adversarial double-pass finding)** — `isValidEmail` Filter 0 now also rejects `length > 254` (RFC 5321 practical max). Closes the bypass the cleanTLD guard created: oversized garbage is returned uncleaned, and the validator previously had NO upper bound, so a huge concatenation ending in a valid TLD could survive into DB/export.
 
 ## Bug-Hunter follow-up — OF-1 / BG-13 (2026-05-27 PM)
 

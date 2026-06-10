@@ -62,13 +62,16 @@ async function runTests() {
     // ============================================================
     // UNIT TESTS: Backward compatibility (no context)
     // ============================================================
-    console.log('\n=== Unit: Backward compatibility without country context ===');
+    console.log('\n=== Unit: Default country is IT (PHONE-01) ===');
 
-    // Without context, current behavior preserved (French mobile for 06/07)
+    // PHONE-01: with no explicit country the module now defaults to IT, so a
+    // Rome (06) landline normalizes to +39 — NOT the old silent-French +33 that
+    // corrupted every 06/07 landline scraped from Italian Maps. (This test
+    // previously asserted the buggy +33 as "backward compat" and protected it.)
     assertEqual(
         normalizePhone('0612345678'),
-        '+33612345678',
-        "No context: '0612345678' -> '+33612345678' (backward compat, French mobile default)"
+        '+39 06 12345678',
+        "No context: '0612345678' -> '+39 06 12345678' (IT default, was buggy +33)"
     );
 
     // Italian mobile still works without context

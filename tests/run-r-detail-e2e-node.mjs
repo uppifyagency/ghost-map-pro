@@ -134,9 +134,9 @@ function topLevelCols(line) {
 const headerCols = topLevelCols(lines[0]);
 const row1Cols = topLevelCols(lines[1]);
 const row2Cols = topLevelCols(lines[2]);
-check('header column count = 24', headerCols, 24);
-check('row1 column count = 24', row1Cols, headerCols);
-check('row2 column count = 24', row2Cols, headerCols);
+check('header column count = 53', headerCols, 53);
+check('row1 column count matches header', row1Cols, headerCols);
+check('row2 column count matches header', row2Cols, headerCols);
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\nTest E2E-6: Original columns preserved (regression guard)');

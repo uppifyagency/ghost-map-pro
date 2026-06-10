@@ -143,10 +143,13 @@ if (oldCase) {
 console.log('\n━━━ Static: ui/storage-modal.js ━━━');
 const uiSrc = readFileSync(resolve(root, 'ui/storage-modal.js'), 'utf8');
 
+// B10-1 rename (2026-05-10): the 7-day + email cleanup logic was renamed
+// clearExportedBusinesses → clearOldEmailedBusinesses (truthful labeling);
+// clearExportedBusinesses survives only as a thin alias that forwards here.
 const clearExportedBody = uiSrc.match(
-    /async\s+function\s+clearExportedBusinesses[\s\S]*?\n\}/
+    /async\s+function\s+clearOldEmailedBusinesses[\s\S]*?\n\}/
 );
-checkTrue('clearExportedBusinesses body extracted', !!clearExportedBody);
+checkTrue('clearOldEmailedBusinesses body extracted', !!clearExportedBody);
 if (clearExportedBody) {
     const blk = clearExportedBody[0];
     checkTrue('uses get_old_emailed_business_ids action',

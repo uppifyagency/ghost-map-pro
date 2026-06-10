@@ -1,7 +1,7 @@
-# content/gmb/observer.js (1293 LOC)
+# content/gmb/observer.js (1330 LOC)
 
 > **Role:** ISOLATED-world content script class (`DOMObserver`) that watches Google Maps' SPA DOM for business list-cards, deduplicates URLs through an LRU cache, batches them through an IntersectionObserver + debounced queue, and emits a `business_batch`-equivalent stream via the `onNewBusiness` callback (which the loader wires to the SW). On top of the list-card pipeline it operates two enrichment back-channels: an `R-STATE` postMessage bridge that consumes the MAIN-world `maps-state-watcher.js`'s `APP_INITIALIZATION_STATE` decode (CID→phone + full 32-field business catalog), and an `R-DETAIL` SPA URL watcher that extracts deep fields from `[role="main"]` and ships them as `business_enrichment`. It also brokers the `R-DETAIL-FETCH` network-side enrichment (delegated to the MAIN-world `detail-fetcher.js`), forwards the B2-4 kill-switch broadcast from MAIN to SW, and flushes selector telemetry every 60 s.
-> **Hotspot:** 21 commits / 1293 LOC.
+> **Hotspot:** 21 commits / 1330 LOC.
 > **World:** ISOLATED (has access to `chrome.runtime`, isolated from page JS — see `manifest.json` `content_scripts[0]` loader, no `world` key ⇒ ISOLATED).
 > **Loaded by:** Not directly declared in `manifest.json`. Loaded as an ES-module via `content/gmb/loader.js` (the only ISOLATED-world content_scripts entry, matches `https://www.google.com/maps/*`, `run_at: document_idle`). Counterpart MAIN-world scripts `maps-state-watcher.js` + `detail-fetcher.js` are declared in `content_scripts[1]` with `world: "MAIN"`, `run_at: document_start`.
 
@@ -11,7 +11,7 @@
 - `CONFIG, getElements` from `../../lib/config.js` — global config + DOM helper.
 - `logger, debounce, isInViewport, isValidPhone` from `../../lib/utils.js`. (`isInViewport` imported but never referenced in this file.)
 - `SelectorEngine` from `../../lib/SelectorEngine.js` — strategy-based field extraction (used for both list and detail panel).
-- `normalizePhone` from `../../lib/phone-normalizer.js` (BUG #12 fix — centralized).
+- `normalizePhone` from `../../lib/phone-normalizer.js` (BUG #12 fix — centralized). **All four call-sites pass `{ country: 'IT' }` explicitly** (PHONE-01, 2026-06-09) — the lib also defaults to IT, so this is defense-in-depth at the data-ingestion boundary.
 - `sanitizeBusinessData` from `../../lib/sanitize.js` (Step 03-03 — XSS scrub before `sendMessage`).
 
 ### Constants (static / inline)
@@ -26,7 +26,7 @@
 - Detail-panel URL-change debounce: **1200 ms** (line 632).
 - Fallback MAIN-world watcher self-injection probe: **3 s** after start (line 315).
 - State-watcher periodic re-arm: **4 min** (`STATE_REARM_MS = 4 * 60 * 1000`, line 273) — B2-1 fix.
-- Detail-fetcher response wait: **12 000 ms** default (line 512).
+- Detail-fetcher response wait: **12 000 ms** default (line 533).
 
 ### Module-level state (instance fields, lines 62–112)
 - `this.config`, `this.onNewBusiness` — callback the queue feeds.
@@ -104,14 +104,15 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 #### `_idsFromUrl(url)` — line 402, `@private`
 - Returns `{cid, fid, placeId, lat, lng}` or `null`. Parses the long-form `data=!4m7!3m6!1s…!8m2!3d…!4d…!16s…!19s…` chain. Required for the `/maps/preview/place` call performed in `detail-fetcher.js`.
 
-#### `_maybeFireDetailFetch(business)` — line 448, `@private`
-- **Gating** (4 toggles, priority order — lines 449–462): `CONFIG.detailFetch.enabled`, `localStorage['gmp.detailFetchEnabled'] === '1'`, `this._detailFetchFlagFromMain`, `window.__gmpEnableDetailFetch`.
+#### `_maybeFireDetailFetch(business)` — line 456, `@private`
+- **Gating** (4 toggles, priority order — lines 458–471): `CONFIG.detailFetch.enabled`, `localStorage['gmp.detailFetchEnabled'] === '1'`, `this._detailFetchFlagFromMain`, `window.__gmpEnableDetailFetch`.
 - **Skip conditions:** business has phone already; href not parseable to 5 ids; URL in `_detailFetchAttempted`.
-- **Calls:** `fetchDetailViaNetwork(business.googleMapsUrl)`; on success, merges `{phone, website, address, rating}` into a `business_enrichment` chrome.runtime message.
-- **⚠️ Forward throttle (2026-05-28 deep-research):** the result handler at `observer.js:493-497` rebuilds a fresh `fields = {}` containing **only** `phone`/`website`/`address`/`rating`. `detail-fetcher.js#extractFieldsFromBody` also produces `reviewCount`/`hoursRaw`/`hoursDaysFound`, but they are dropped **here** — a third pipeline boundary, upstream of the DB. The matching merge branches in `index.js:1551-1560` therefore never fire (dead code). This is the true death of what an earlier audit mislabeled "stored-but-not-exported": those fields are never stored at all. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
+- **Calls:** `fetchDetailViaNetwork(business.googleMapsUrl)`; on success, merges `{phone, website, address, rating, latitude, longitude}` into a `business_enrichment` chrome.runtime message.
+- **EXP-01 (2026-06-10):** `ids.lat`/`ids.lng` (parsed by `_idsFromUrl`, already required by the detail-fetch payload) are copied into `fields.latitude`/`fields.longitude` (lines 507–510) — named to match the record schema consumed by `data-exporter`'s `DISCARD_OUT_OF_RADIUS`. Pre-fix only the JSPB state catalog populated coords (~21% of rows), so the export radius filter ran fail-open on the other ~79%. The coords are added **BEFORE** the empty-`fields` check (line 511) on purpose: a coords-only enrichment now ships, closing the ~21%→~100% coverage gap.
+- **⚠️ Forward throttle (2026-05-28 deep-research):** the result handler at `observer.js:493-497` rebuilds a fresh `fields = {}` containing **only** `phone`/`website`/`address`/`rating` (plus `latitude`/`longitude` since EXP-01). `detail-fetcher.js#extractFieldsFromBody` also produces `reviewCount`/`hoursRaw`/`hoursDaysFound`, but they are dropped **here** — a third pipeline boundary, upstream of the DB. The matching merge branches in `index.js:1551-1560` therefore never fire (dead code). This is the true death of what an earlier audit mislabeled "stored-but-not-exported": those fields are never stored at all. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - Fire-and-forget; promise-chain errors are swallowed (kill-switch in `detail-fetcher.js` handles systemic failures).
 
-#### `fetchDetailViaNetwork(href, {timeoutMs=12000, query='place'}={})` — line 512
+#### `fetchDetailViaNetwork(href, {timeoutMs=12000, query='place'}={})` — line 533
 - **Returns:** `Promise<{ok, fields, status, latencyMs, error}>`.
 - **Mechanism:** generates a unique `id`, registers a temporary `window.message` handler matching `data.type === 'gmp:detail:response' && data.id === id`, posts `{type:'gmp:detail:request', id, payload:{cid, fid, placeId, lat, lng, query}}` to MAIN world. Resolves on response or 12 s timeout (cleans up listener either way).
 - **Cross-world contract:** `detail-fetcher.js` (MAIN) performs the actual `fetch('/maps/preview/place?…')`.
@@ -129,14 +130,15 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 #### `_onDetailUrlMaybeChanged()` — line 619, `@private`
 - Returns early unless URL contains `/maps/place/`. Computes `_sessionEnrichmentKey(url)` and skips if already in `_enrichedUrls`. Otherwise debounces `_tryEnrichDetail(normalized)` by **1200 ms**.
 
-#### `_tryEnrichDetail(normalizedUrl)` — line 644, `@private`
+#### `_tryEnrichDetail(normalizedUrl)` — line 665, `@private`
 - Re-validates URL hasn't changed during debounce.
 - Selects `div[role="main"][aria-label]` (preferred) or `[role="main"]`. Sanity-rejects when `aria-label` is empty or `^google maps$/i`.
 - Calls `selectorEngine.extractDetailFields(main, location.href)` to get the 6 deep fields (placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone).
 - Defers (no send) if all fields look defaulty — panel hasn't finished rendering.
-- Normalizes the detail-panel phone via `isValidPhone` + `normalizePhone`.
+- Normalizes the detail-panel phone via `isValidPhone` + `normalizePhone(fields.phone, { country: 'IT' })` (line 701; PHONE-01 explicit-country).
 - `sanitizeBusinessData` is applied to string fields only (arrays/objects pass through).
-- **Sends:** `chrome.runtime.sendMessage({action:'business_enrichment', payload:{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone}}})`.
+- **EXP-01 (2026-06-10):** best-effort `_idsFromUrl(window.location.href)` coords are added to `payload.fields.latitude`/`payload.fields.longitude` (lines 735–741, own `try/catch` — coords are opportunistic, never block the enrichment). Deliberately added **AFTER** the "panel not populated" gate: URL-derived coords must never satisfy that gate, or the defer-retry would be skipped and the real panel fields lost. Names match the record schema consumed by `data-exporter`'s `DISCARD_OUT_OF_RADIUS`.
+- **Sends:** `chrome.runtime.sendMessage({action:'business_enrichment', payload:{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone, latitude?, longitude?}}})`.
 - Marks URL in `_enrichedUrls` only after callback (best-effort dedup).
 
 #### `_sessionEnrichmentKey(url)` — line 741, `@private`
@@ -179,7 +181,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
   3. `parentElement?.parentElement` — last resort.
 - Calls `selectorEngine.extractAll(container)` for DOM-side fields.
 - **R-STATE merge** (lines 1028–1093): looks up `_lookupStatePhone(url)` and `lookupStateBusiness(url)`. DOM-extracted values always win; state fills holes. Attaches ~28 extra catalog fields (placeId, knowledgeGraphId, latitude/longitude, **city** + **addressFormatted** + **websiteDomain** + **ownerPhotoUrl** (all 4 wired 2026-05-28), postcode, province, countryCode, timezone, adminRegions, categoryNames/Codes, priceRange/Histogram, openStatus*, hoursWeekly, reservationUrl/Domain, primaryPhotoUrl, ownerName/Id, reviewSnippet, serviceOptions, searchResultType). **Audit note (2026-05-28):** four watcher fields were extracted but never merged here pre-fix — `city` (`inner[166]`, no column), `addressFormatted` (`inner[39]`, no column), and the two **dead-column** cases `websiteDomain` (`inner[7][1]`) + `ownerPhotoUrl` (`inner[157]`) which owned CSV columns that stayed permanently empty in production (only the test fixture populated them). All four are now merged. Still unmerged/unsurfaced (low value): `addressFull`, `addressLine1/2`, `street`, `languageCode`, `reviewsText`, `reviewsUrl`. **Correction (2026-05-28 deep-research):** `primaryCategory` (`inner[13][0]`) is **not** dropped — it is consumed as the `category` fallback at `observer.js:1050→1068` (`stateCategory`), the same shadow pattern `addressFormatted` had before it got its own column: it populates the shared `category` field only when the DOM value is empty, and is silently overwritten by the DOM value whenever that exists. Tracing field-name presence alone (`business.primaryCategory =`) misreads this as "dropped"; it is value-flowed into a renamed field.
-- **Phone post-processing** (lines 1099–1112): handles both string and array shapes; deduplicated join with `' / '` separator. Validation via `isValidPhone`; on rejection sets `null`.
+- **Phone post-processing** (lines 1110–1124): handles both string and array shapes; deduplicated join with `' / '` separator. Validation via `isValidPhone`; on rejection sets `null`. Both the array `.map` (line 1115) and the scalar branch (line 1119) call `normalizePhone(p, { country: 'IT' })` — PHONE-01 explicit-country.
 - **Container text fallback** (cached in `containerText`, M1-PERF1): regex phone extraction via `extractPhone(containerText)` if no phone yet.
 - **Italian B2B hours** (lines 1126–1157): four regex patterns covering "Chiuso · Apre …", "Aperto 24 ore", "Orario: …", and a generic `HH:MM-HH:MM` range. Writes `business.openingHours`.
 - **Dev-only `rawText`** (lines 1164–1166): only if `CONFIG.isDevelopment === true` (strict equality — CS-004 fix to prevent leak when undefined).
@@ -190,8 +192,8 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - Turbo-mode escape hatch. Bypasses IntersectionObserver: gets every `a[href*="/maps/place/"]`, queues each new URL directly, then synchronously invokes `processQueue()`.
 - **Returns:** `{found, added, alreadyProcessed}` for caller telemetry.
 
-#### `extractPhone(text)` — line 1219
-- Iterates `CONFIG.extraction.phone.gmbPatterns`. First match that passes `isValidPhone` is normalized via `normalizePhone` and returned. Else `null`.
+#### `extractPhone(text)` — line 1231
+- Iterates `CONFIG.extraction.phone.gmbPatterns`. First match that passes `isValidPhone` is normalized via `normalizePhone(phone, { country: 'IT' })` (line 1241; PHONE-01 explicit-country) and returned. Else `null`.
 
 #### `_cleanupOrphanedElements()` — line 1244, `@private`
 - Iterates `_pendingElements` Map; drops any entry older than `PENDING_ELEMENT_TIMEOUT` (60 s). For each cleaned: `elementToUrl.delete`, `_pendingElements.delete`, `intersectionObserver.unobserve`. Logs count at `debug`.
@@ -229,7 +231,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 ### R-DETAIL (detail-panel enrichment)
 - **URL-change detection:** monkey-patches `history.pushState`/`replaceState` to dispatch `ghostmap:locationchange`, plus native `popstate` (lines 571–588). Cannot use `chrome.tabs.*` from a content script.
 - **DOM target:** `div[role="main"][aria-label]` (with `[role="main"]` fallback).
-- **Fields extracted** (delegated to `selectorEngine.extractDetailFields`): `placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone`.
+- **Fields extracted** (delegated to `selectorEngine.extractDetailFields`): `placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone`. Since EXP-01 the payload also carries best-effort `latitude`/`longitude` parsed from the detail-panel URL via `_idsFromUrl` (added after the defer-gate; URL coords never count toward it).
 - **Defer-rule:** if every field is default (no placeId, no description, claimStatus `unknown`, no `lastUpdatedByOwner`, empty `reviewThemes`, no `reviewDistribution`, no `phone`), the panel hasn't rendered — skip (the next debounce fire will retry).
 - **Send:** `chrome.runtime.sendMessage({action:'business_enrichment', payload:{googleMapsUrl, fields}})`.
 - **Dedup:** `_enrichedUrls` Set, session-scoped, keyed by `origin+pathname`.
@@ -240,7 +242,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - **Fire trigger:** `_maybeFireDetailFetch(business)` is called at the end of `processQueue` whenever a discovered business lacks a phone (line 976).
 - **Feature flag (4 toggles, priority order):** see `_maybeFireDetailFetch`.
 - **Result reception:** `fetchDetailViaNetwork` listens for `gmp:detail:response` with matching `id`, 12 s timeout.
-- **Result side-channel:** writes back to the SW via `business_enrichment` with `{phone, website, address, rating}`.
+- **Result side-channel:** writes back to the SW via `business_enrichment` with `{phone, website, address, rating, latitude, longitude}` (coords since EXP-01; added before the empty-check so coords-only enrichments ship).
 - **Dedup:** `_detailFetchAttempted: Set<string>` (lazy-init at line 471).
 
 ### Kill-switch forwarding (B2-4)
@@ -258,8 +260,8 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 
 ### chrome.runtime.sendMessage (out to SW)
 - `detail_fetcher_kill_switch` (line 203) — payload `{tripped:boolean, consecutiveFails:number, timestamp:number}`. B2-4 forward from MAIN.
-- `business_enrichment` (R-DETAIL, line 711) — payload `{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes:[], reviewDistribution, phone}}`.
-- `business_enrichment` (R-DETAIL-FETCH, line 497) — payload `{googleMapsUrl, fields:{phone?, website?, address?, rating?}}`. Same action, leaner field set. **This leaner set is the throttle point** where the detail-fetcher's `reviewCount`/`hoursRaw`/`hoursDaysFound` are dropped (see R-DETAIL-FETCH fire note above + `FINDINGS.md Appendix D (DEBT-CSV-1)`).
+- `business_enrichment` (R-DETAIL, line 743) — payload `{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes:[], reviewDistribution, phone, latitude?, longitude?}}` (coords since EXP-01).
+- `business_enrichment` (R-DETAIL-FETCH, line 517) — payload `{googleMapsUrl, fields:{phone?, website?, address?, rating?, latitude?, longitude?}}` (coords since EXP-01). Same action, leaner field set. **This leaner set is the throttle point** where the detail-fetcher's `reviewCount`/`hoursRaw`/`hoursDaysFound` are dropped (see R-DETAIL-FETCH fire note above + `FINDINGS.md Appendix D (DEBT-CSV-1)`).
 - `selector_telemetry` (line 763) — payload `{snapshot}` (engine per-strategy hit/miss counts; flushed every 60 s).
 - **(No direct `business_batch` send from this file — see Batch section.)**
 
@@ -290,13 +292,15 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - **R10** — selector telemetry flush (lines 77–82, 147–150, 756–780).
 - **CS-001** — container-selection strategy cascade with logging (lines 994–1024).
 - **CS-004** — strict `=== true` check on `CONFIG.isDevelopment` to prevent `rawText` leak when undefined (line 1164).
-- **BUG #12** — phone normalization centralized into `lib/phone-normalizer.js` (lines 18–19, 1237).
+- **BUG #12** — phone normalization centralized into `lib/phone-normalizer.js` (lines 14, 1241).
+- **PHONE-01** (2026-06-09) — all four `normalizePhone(...)` call-sites now pass `{ country: 'IT' }` explicitly: detail-panel phone (line 688), array `.map` (line 1115), scalar `business.phone` (line 1119), and `extractPhone`'s return (line 1241). Defense-in-depth: makes the Italian context explicit at the data-ingestion boundary even though `lib/phone-normalizer.js` now also defaults to IT.
 - **BUG-012** — LRU cache size from CONFIG instead of literal `10000` (line 67).
 - **BUG-013** — randomized IntersectionObserver `rootMargin` (50–500 px) and `threshold` (0.05–0.15) for anti-detection (lines 130–139).
 - **BLOCK-3 / MED-009** — `MAX_PROCESSING_QUEUE_SIZE = 50000` with 10 % oldest-drop (lines 57, 928–935).
 - **BLOCK-3 / CRIT-006** — `_pendingElements` orphan cleanup, 60 s timeout / 30 s sweep (lines 59, 74–76, 144–145, 1244–1263).
 - **M1-PERF1** — cache `container.innerText` to avoid double reflow (line 1115).
 - **Step 03-03** — `sanitizeBusinessData` on every outbound payload (lines 20–21, 690–696, 1169).
+- **EXP-01** (2026-06-10) — both enrichment paths now propagate coordinates named `latitude`/`longitude` (the record schema consumed by `data-exporter`'s `DISCARD_OUT_OF_RADIUS`). (1) `_maybeFireDetailFetch` copies `ids.lat`/`ids.lng` (parsed by `_idsFromUrl`, already required by the detail-fetch payload) into the enrichment fields **before** the empty-check (lines 498–510), so coords-only enrichments now ship — closing the ~21%→~100% coords-coverage gap. (2) `_tryEnrichDetail` adds best-effort `_idsFromUrl(window.location.href)` coords to `payload.fields` **after** the "panel not populated" gate (lines 730–741) — URL coords must never satisfy that gate.
 
 ## Bug-Hunter supplementary pass (2026-05-27) — CT-4
 

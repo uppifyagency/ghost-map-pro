@@ -231,6 +231,8 @@ Hardened monkey-patch of `history.pushState` / `history.replaceState`. See "Hist
 ### Message handler — line 589
 `window` `'message'` listener for `gmp:state-map-request` events from same-window source. Resets `lastMapJson` (forces a fresh dispatch even if payload identical), resets `pollStartedAt`, re-arms `pollHandle` if cleared, and runs `tick()` immediately.
 
+**SEC-01 (2026-06-09):** A documenting comment (lines 591-596) records why no schema-validation is needed here: this request carries **NO payload** — it only starts the local `APP_INITIALIZATION_STATE` poll. The optional-chaining type guard `event.data?.type !== 'gmp:state-map-request'` (line 597) already rejects any non-object / wrong-type message, and there is no attacker-controlled value to validate. The data-bearing direction (the `gmp:state-map` RESPONSE posted by `tick()`) is validated by its consumer in `observer.js` (isolated world, CT-4). No behavioral change.
+
 ### Bottom-of-IIFE bootstrap — lines 855-859
 ```
 installUrlChangeWatcher();
@@ -261,6 +263,7 @@ Order matters: the URL-change watcher must be installed before the first auto-re
 
 ## Recent fixes referenced
 
+- **SEC-01 (2026-06-09)** — Documenting comment added to the `gmp:state-map-request` message listener (lines 591-596) explaining that this request carries NO payload (it only starts the local `APP_INITIALIZATION_STATE` poll), so there is nothing attacker-controlled to schema-validate here; the data-bearing direction (the `gmp:state-map` RESPONSE) is validated by its consumer in `observer.js` (isolated world, CT-4). No behavioral change.
 - **CO-1 (2026-05-11, commit 57ee1c2)** — History monkey-patch hardening: idempotency moved off the page-observable `window.__gmpUrlChangeHooked` and into closure scope; original `pushState`/`replaceState` captured once; 5 s integrity-check `setInterval` self-heals if Maps (or any other actor) re-patches over us. See lines 764-837.
 - **CO-9 (2026-05-10)** — `NODE_BUDGET=200_000` total-work cap added to `findJspbPayload`. Pre-fix the depth-20 cap bounded recursion but not branching factor; attacker-shaped state would have done N^19 work at depth 19. Also added `WeakSet` cycle detection. See lines 150-209.
 - **CO-8 (2026-05-10)** — `manifest.json` matches narrowed from `<all_urls>` to Maps origins. Pre-fix any website could `<script src="chrome-extension://[ID]/content/gmb/maps-state-watcher.js">` to (a) execute the watcher in their page context and (b) use `script.onload` as a binary oracle to fingerprint extension users and leak EXTENSION_ID. See `manifest.json:55` and inline `_comment_co_8`.

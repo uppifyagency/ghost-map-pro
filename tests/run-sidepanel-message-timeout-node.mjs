@@ -50,21 +50,26 @@ function checkTrue(label, condition, hint = '') {
     else { failed++; console.log(`  ❌ ${label}${hint ? ' — ' + hint : ''}`); }
 }
 
-// ─── STATIC: ui/sidepanel.js ──────────────────────────────────────────────
-console.log('\n━━━ Static: ui/sidepanel.js ━━━');
+// ─── STATIC: ui/sidepanel.js (callers) + ui/messaging.js (helper) ─────────
+console.log('\n━━━ Static: ui/sidepanel.js (callers) + ui/messaging.js (helper) ━━━');
 const src = readFileSync(resolve(root, 'ui/sidepanel.js'), 'utf8');
+// UI-3 refactor (2026-05-11): the timeout helper was hoisted out of
+// sidepanel.js into the shared ui/messaging.js so storage-modal.js can reuse
+// it. The helper-DEFINITION assertions therefore read messaging.js; the
+// caller-migration assertions below still read sidepanel.js.
+const msgSrc = readFileSync(resolve(root, 'ui/messaging.js'), 'utf8');
 
-// Helper still intact
+// Helper still intact (now in ui/messaging.js)
 checkTrue('sendMessageWithTimeout defined as async function',
-    /async\s+function\s+sendMessageWithTimeout\s*\(/.test(src));
+    /async\s+function\s+sendMessageWithTimeout\s*\(/.test(msgSrc));
 checkTrue('helper uses Promise.race',
-    /async\s+function\s+sendMessageWithTimeout[\s\S]*?Promise\.race/.test(src));
-checkTrue('helper uses MESSAGE_TIMEOUT_MS = 15000',
-    /MESSAGE_TIMEOUT_MS\s*=\s*15000/.test(src));
+    /async\s+function\s+sendMessageWithTimeout[\s\S]*?Promise\.race/.test(msgSrc));
+checkTrue('helper uses DEFAULT_TIMEOUT_MS = 15000',
+    /DEFAULT_TIMEOUT_MS\s*=\s*15000/.test(msgSrc));
 checkTrue('helper internal call uses chrome.runtime.sendMessage(message)',
-    /Promise\.race\(\[\s*chrome\.runtime\.sendMessage\(message\)/.test(src));
+    /Promise\.race\(\[\s*chrome\.runtime\.sendMessage\(message\)/.test(msgSrc));
 checkTrue('helper rejects with MESSAGE_TIMEOUT message',
-    /MESSAGE_TIMEOUT/.test(src));
+    /MESSAGE_TIMEOUT/.test(msgSrc));
 
 // No raw `await chrome.runtime.sendMessage(` anywhere outside the helper
 // (the only remaining `chrome.runtime.sendMessage(message)` should be

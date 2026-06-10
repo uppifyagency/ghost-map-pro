@@ -182,13 +182,39 @@ None as exports (IIFE, no module system). Surface is:
   invoke; `.finally` decrements and pumps again. Classic worker-pool
   pattern, **no semaphore primitive** — uses the counter directly.
 
-### Request listener (L456–L484)
+### Payload validation (SEC-01, L457–L485)
+- `isValidDetailPayload(p)` (L467–L483) — **strict schema/format**
+  validator run on the inbound `gmp:detail:request` payload **before** it
+  drives the authenticated `/maps/preview/place` fetch. `event.source ===
+  window` is not enough: any script co-located on the Maps page can forge
+  the message, and `placeId`/`lat`/`lng` are interpolated **RAW** into the
+  pb param (`buildDetailUrl`, no `encodeURIComponent`), so a forged payload
+  could otherwise inject arbitrary query state into the credentialed
+  request. Rules (each mirrors exactly what `observer.js:_idsFromUrl`
+  emits, so no legitimate request is rejected):
+  - **lat** (L470): `number`, `Number.isFinite`, `-90 ≤ lat ≤ 90`.
+  - **lng** (L471): `number`, `Number.isFinite`, `-180 ≤ lng ≤ 180`.
+  - **placeId** (L473–L474): `string`, length `1–256`, charset
+    `/^[A-Za-z0-9_-]+$/` (interpolated raw via `String()`).
+  - **cid** (L476–L477): `string`, length `≤ 64`,
+    `/^0x[0-9a-f]+:0x[0-9a-f]+$/i` (the `0xHEX:0xHEX` shape `observer.js`
+    always emits).
+  - **fid** (L480–L481): `string`, length `1–128`, no pb-delimiter /
+    control chars (`/[\x00-\x1f!?&#]/`) — variable shape (`/g/…`,
+    `/0x..:0x..`), `encodeURIComponent`'d downstream.
+  - Returns `false` on any miss; `true` only for the exact shape.
+- Exposed as `window.__ghostMapValidateDetailPayload` (L485) for
+  diagnostics / tests (cf. `window.__ghostMapDetailFetcherStats`).
+
+### Request listener (L488–L517)
 - `window.addEventListener('message', …)` filters `event.source ===
-  window` (same-frame guard, L457), `msg.type === REQUEST_CHANNEL`,
-  validates required fields `cid/fid/placeId/lat/lng` (L462). Missing
-  fields → immediate `{ok:false, error:'missing_fields'}` reply
-  (L463–L470). Otherwise dispatches to the limiter and posts the
-  result on `RESPONSE_CHANNEL` (L472–L483).
+  window` (same-frame guard, L489), `msg.type === REQUEST_CHANNEL`, and
+  requires `id`/`payload` presence (L493). The payload is then run through
+  `isValidDetailPayload` (L495); on failure it replies immediately with
+  `{ok:false, error:'invalid_payload'}` (L495–L503) — **SEC-01** replaced
+  the prior looser presence-only `'missing_fields'` check. On success it
+  bumps `stats.requested`, dispatches to the limiter, and posts the result
+  on `RESPONSE_CHANNEL` (L504–L516).
 
 ## Kill-switch (B2-4) detail
 - **Threshold:** 3 consecutive terminal failures (L374, `CONFIG.
@@ -228,6 +254,14 @@ None as exports (IIFE, no module system). Surface is:
   kill-switch trips to ISOLATED → SW → sidepanel UI.
 - **OBS-1** (2026-05-17, L298–L304): set explicit `'AbortError'` reason
   on timeout so classifier at L334 can distinguish from other errors.
+- **SEC-01** (2026-06-09, L457–L485, L488–L517): added
+  `isValidDetailPayload(p)` — strict schema/format validation of the
+  inbound `gmp:detail:request` payload before driving the authenticated
+  `/maps/preview/place` fetch (lat/lng range, placeId charset, cid
+  `0xHEX:0xHEX`, fid bounded/no-control-chars). Request listener now
+  replies `{ok:false, error:'invalid_payload'}` on failure (was a looser
+  presence-only `'missing_fields'` check). Validator exposed as
+  `window.__ghostMapValidateDetailPayload` for diagnostics/tests.
 
 ## Dead code / unused exports
 - `parseXssiJson` (L121–L129) — defined but the hot path

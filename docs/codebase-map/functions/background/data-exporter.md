@@ -84,16 +84,16 @@ None. Pure module: only imports and function declarations.
 ### `getEmailBlacklist()` — line 19 (private arrow)
 - Returns `CONFIG.extraction.email.blacklist`. Indirection added by BLOCK-M1 to centralize the blacklist.
 
-### `cleanEmailsForCsv(rawEmails)` — line 62 (private)
+### `cleanEmailsForCsv(rawEmails)` — line 63 (**exported** since EXP-02, 2026-06-09)
 - Splits on `,` or `;`, lowercases each candidate, drops:
-  1. Empties / strings missing `@` (line 75).
-  2. Strings with empty local-part or domain (line 80).
-  3. Domains matching any entry in `getEmailBlacklist()` (line 83). Centralized — also catches tracking-noise like Sentry/Wixpress.
-  4. **UUID/hash-like local parts** — `length >= 20 && /^[a-f0-9]+$/` (line 86).
-  5. Truncated local parts `< 2` chars (line 89).
-  6. Generic test patterns `user@domain.com` and `abc@xxx.com` (line 92).
-- Returns a comma-joined cleaned string (note: emails kept in **original case** at line 94, only the comparison is lowercased).
-- Used by both `generateCSV` (line 302) and `exportEmailsMarkdown` (line 400) — single source of truth.
+  1. Empties / strings missing `@` (line 76).
+  2. Strings with empty local-part or domain (line 81).
+  3. Domains matching any entry in `getEmailBlacklist()` by **suffix-match** — `domain === d || domain.endsWith('.' + d)` (line 89). **EXP-02 (2026-06-09):** changed from the prior **substring** form (`domain.includes(d) || domain === d`), which wrongly dropped legitimate addresses whose domain merely *contains* a blacklist entry (e.g. `negoziowix.com` vs `wix.co`, `ecotest.com` vs `test.co`, `subdomain.com` vs `domain.co`). Those rows lived in the DB but vanished silently from CSV/Markdown exports. The suffix form now matches `offscreen/parser.js` and `background/index.js` exactly. Still catches tracking-noise like Sentry/Wixpress.
+  4. **UUID/hash-like local parts** — `length >= 20 && /^[a-f0-9]+$/` (line 92).
+  5. Truncated local parts `< 2` chars (line 95).
+  6. Generic test patterns `user@domain.com` and `abc@xxx.com` (line 98).
+- Returns a comma-joined cleaned string (note: emails kept in **original case** at line 100, only the comparison is lowercased).
+- Used by both `generateCSV` (line 356) and `exportEmailsMarkdown` (line 458) — single source of truth. Now also part of the module's **public API** (exported), enabling direct unit testing of the blacklist/cleaning rules.
 
 ### Serializers (private)
 All take a structured field and produce a `|`-separated string (because `,` and `;` collide with CSV delimiters in some locales):
@@ -147,7 +147,8 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 - **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
 - **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.
 - **OUT-OF-RADIUS DISCARD — Root Cause B (2026-05-28, step 02-01)** — `generateCSV` now hard-discards provably out-of-radius rows via the `isOutOfRadius` predicate, gated behind `DISCARD_OUT_OF_RADIUS` (default ON). Companion to Fix A (geocoding centering, step 01-01): even with the correct center, Google ignores the `,14z` viewport hint and returns businesses 12–24 km outside the tile; those now drop instead of leaking into the CSV. CF4 guard preserved — coord-less / non-area-search rows are never dropped. Annotation columns kept. Tested by `tests/run-export-radius-discard-node.mjs`.
-- **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 388–410). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
+- **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 455–468). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
+- **EXP-02** (2026-06-09) — `cleanEmailsForCsv` is now **exported**, and its blacklist domain match changed from **substring** (`blockedDomains.some(d => domain.includes(d) || domain === d)`) to **suffix-match** (`domain === d || domain.endsWith('.' + d)`) at line 89, aligning with `offscreen/parser.js` and `background/index.js`. Stops legitimate addresses whose domain merely *contains* a blacklist entry (`negoziowix.com` vs `wix.co`, `ecotest.com` vs `test.co`) from being silently dropped from both CSV and Markdown exports (`exportEmailsMarkdown` reuses `cleanEmailsForCsv`).
 
 ## Flags (unused/dead-code)
 - **`normalizePhone` is imported but never called** in this file (line 15). Only `formatPhoneForCsv` and `formatPartitaIvaForCsv` are actually used. Either remove from the import or wire it up.

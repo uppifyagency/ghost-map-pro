@@ -1,6 +1,6 @@
-# lib/utils.js (770 LOC)
+# lib/utils.js (755 LOC)
 
-> **Role:** Shared utility library — throttled-broadcast structured logger, Gaussian/integer random, Promise sleep, exponential-backoff retry, debounce, throttle, safe JSON parse, URL/domain helpers, error serialization, phone validation/normalization/E.164 display formatter, **comprehensive CSV escape with formula-injection + DDE prevention (HIGH FIX #7)**, deep clone, runtime context detection (SW vs content script), unique ID generator, percentage/truncate helpers, viewport visibility check, MutationObserver-backed wait-for-element.
+> **Role:** Shared utility library — throttled-broadcast structured logger, Gaussian/integer random, Promise sleep, exponential-backoff retry, debounce, throttle, safe JSON parse, URL/domain helpers, error serialization, phone validation/display formatter (normalization lives ONLY in `lib/phone-normalizer.js` since UTL-01), **comprehensive CSV escape with formula-injection + DDE prevention (HIGH FIX #7)**, deep clone, runtime context detection (SW vs content script), unique ID generator, percentage/truncate helpers, viewport visibility check, MutationObserver-backed wait-for-element.
 > **Hotspot:** imported almost everywhere. The throttled logger has been touched repeatedly (PHASE 3 FIX #23 + BUG FIX #7 + BUG-015) for SW-termination resilience and to stop dropping important messages.
 
 ## Module-level
@@ -22,7 +22,7 @@
 Pre-fix had a single throttle constant that DROPPED important info/warn messages during active scraping bursts. Per-level breaks the over-aggressive global throttle.
 
 ## Class or function-based?
-**Function-based**. One frozen `logger` object literal (lines 101–130) + free utility exports. Default export at lines 744–770 re-aggregates ~24 named exports.
+**Function-based**. One frozen `logger` object literal (lines 101–130) + free utility exports. Default export at lines 729–754 re-aggregates ~23 named exports.
 
 ## Functions
 
@@ -101,75 +101,75 @@ The `debug` method adds an inline `'[DEBUG]'` token to the console output (line 
 - Primitives → `{message: String(error), name: 'UnknownError'}`.
 - **stack is only included in dev** (`CONFIG.isDevelopment ? error.stack : undefined`) — protects from leaking internals into production logs.
 
-### Phone — E.164 normalizer + display formatter
+### Phone — validation + display formatter
 
 #### `isValidPhone(phone)` — line 387
 - Exported, sync, returns `boolean`.
 - Strips non-`\d+`, requires digit count in **[9, 15]** (line 399). The 9-digit floor (lowered 2026-05-05 from 10) accepts short Italian landlines like Rome `06 + 7-digit`. 15-digit ceiling matches ITU-T E.164.
 - If starts with `+`, total length must be ≥ 11.
 
-#### `normalizePhone(phone)` — line 413 (E.164)
-- Exported, sync, returns `string | null`.
-- Strips non-`\d+`.
-- If no leading `+`: assumes US/Canada — strips leading `1` if 11-digit, prepends `+1` if exactly 10 digits.
-- Returns the cleaned string with `+` preserved.
-- **Limitation:** only adds country code for the US/Canada case. Italian/UK/DE input without a `+` is returned without country code (callers expected to provide explicit `+39` etc.).
+#### ~~`normalizePhone(phone)`~~ — **REMOVED (UTL-01, 2026-06-10)**
+- ~~Exported, sync, returned `string | null`. US-centric E.164: stripped leading `1` if 11-digit, silently prepended `+1` to any 10-digit number without `+`.~~
+- **Deleted entirely** — named export AND default-object entry removed, replaced by an explanatory comment (lines 411–417). It had zero active importers, but observer.js imports `isValidPhone` from this file and `normalizePhone` from `lib/phone-normalizer.js`: a single import slip would have rewritten Italian numbers as US `+1` (same defect class as PHONE-01). Phone normalization has exactly ONE owner: `lib/phone-normalizer.js` (IT default). Recoverable from git history.
 
-#### `formatPhoneForDisplay(phone)` — line 557 (PHASE 3 FIX #26)
+#### `formatPhoneForDisplay(phone)` — line 542 (PHASE 3 FIX #26)
 - Exported, sync, display-only — DB still stores E.164.
-- **IT (+39)** (lines 564–576): 10 digits → `06 1234 5678`; 9 digits → `06 123 4567`.
-- **UK (+44)** (lines 579–592): 10 digits → London `020 1234 5678` or non-London `0XXX 123 4567`. Other lengths → `0` + number.
-- **DE (+49)** (lines 595–607): 10 digits → `030 12345678` (Berlin); 11 digits → `0211 1234567` (Düsseldorf); else `0` + number.
-- **US/CA (+1)** (lines 610–614): 12 chars → `(555) 123-4567`.
-- **US no prefix** (lines 617–620): 10 digits → `(555) 123-4567`.
-- **Unknown international with +** (lines 622–634): regex-decompose `^(\+\d{1,3})(\d{3,4})(\d+)$` → `+CC AAA-BBB-CCCC`. Falls back to as-is on no match.
+- **IT (+39)** (lines 549–561): 10 digits → `06 1234 5678`; 9 digits → `06 123 4567`.
+- **UK (+44)** (lines 564–577): 10 digits → London `020 1234 5678` or non-London `0XXX 123 4567`. Other lengths → `0` + number.
+- **DE (+49)** (lines 580–592): 10 digits → `030 12345678` (Berlin); 11 digits → `0211 1234567` (Düsseldorf); else `0` + number.
+- **US/CA (+1)** (lines 595–599): 12 chars → `(555) 123-4567`.
+- **US no prefix** (lines 602–605): 10 digits → `(555) 123-4567`.
+- **Unknown international with +** (lines 607–619): regex-decompose `^(\+\d{1,3})(\d{3,4})(\d+)$` → `+CC AAA-BBB-CCCC`. Falls back to as-is on no match.
 
-### CSV escape — line 445 (HIGH FIX #7)
+### CSV escape — line 430 (HIGH FIX #7)
 
 #### `escapeCsv(str)` — exported
 - Returns `''` on null/undefined.
-- **Pre-processing** (lines 448–451):
+- **Pre-processing** (lines 433–436):
   - Replace `[\r\n]+` with single space.
   - Strip null bytes `\0`.
   - Trim.
-- **DANGEROUS_PREFIXES** (lines 454–467): `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, `|`, `%`, `!`, `^`. If `stringValue.startsWith(prefix)` for any → prepend `'` (single quote) to neutralize formula evaluation in Excel / Google Sheets / LibreOffice.
-- **DDE_PATTERNS** (lines 470–476): `^cmd\|`, `^powershell\|`, `^MSEXCEL\|`, `^\+\s*cmd`, `^=\s*cmd`. Match any → same single-quote neutralization. Defends Dynamic Data Exchange remote-execution.
-- **CSV quoting** (lines 492–495): if value contains `,`, `"`, `\n`, or `\r` → wrap in `"..."` with internal `"` doubled to `""`.
+- **DANGEROUS_PREFIXES** (lines 439–452): `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, `|`, `%`, `!`, `^`. If `stringValue.startsWith(prefix)` for any → prepend `'` (single quote) to neutralize formula evaluation in Excel / Google Sheets / LibreOffice.
+- **DDE_PATTERNS** (lines 455–461): `^cmd\|`, `^powershell\|`, `^MSEXCEL\|`, `^\+\s*cmd`, `^=\s*cmd`. Match any → same single-quote neutralization. Defends Dynamic Data Exchange remote-execution.
+- **CSV quoting** (lines 477–480): if value contains `,`, `"`, `\n`, or `\r` → wrap in `"..."` with internal `"` doubled to `""`.
 
 ### Other utilities
 
-#### `deepClone(obj)` — line 509
+#### `deepClone(obj)` — line 494
 - Exported, sync. `JSON.parse(JSON.stringify(obj))`. **WARNING in docstring:** does NOT preserve functions, undefined, or circular references.
 
-#### `isServiceWorker()` — line 521
+#### `isServiceWorker()` — line 506
 - Exported, sync. `typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope`.
 
-#### `isContentScript()` — line 534
+#### `isContentScript()` — line 519
 - Exported, sync. `typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id && typeof document !== 'undefined'`.
 
-#### `generateId()` — line 646
+#### `generateId()` — line 631
 - Exported, sync. `Date.now().toString(36) + Math.random().toString(36).substring(2)` (BUG #22 — was deprecated `substr`).
 
-#### `formatTimestamp(ts)` — line 658
+#### `formatTimestamp(ts)` — line 643
 - Exported, sync. `new Date(ts).toLocaleString()`.
 
-#### `percentage(value, total)` — line 670
+#### `percentage(value, total)` — line 655
 - Exported, sync. Returns `0` if `total === 0`; else `Math.round((value/total) * 100)`.
 
-#### `truncate(str, maxLength)` — line 683
+#### `truncate(str, maxLength)` — line 668
 - Exported, sync. Adds `...` if truncated; uses `substring(0, maxLength - 3)`.
 
-#### `isInViewport(element)` — line 697
+#### `isInViewport(element)` — line 682
 - Exported, sync. `getBoundingClientRect` checked against `window.innerHeight/Width` or document fallback. Returns true only if FULLY visible.
 
-#### `waitForElement(selector, timeout = 10000)` — line 717
+#### `waitForElement(selector, timeout = 10000)` — line 702
 - Exported, async, returns `Promise<HTMLElement>`.
 - Fast-path: synchronous `querySelector` before observer setup.
 - Otherwise MutationObserver on `document.body` with `{childList: true, subtree: true}`. Disconnects on resolve.
 - Outer setTimeout(timeout) rejects with `Error('Element <selector> not found within <Xms>')`.
 
-## Default export — lines 744–770
-Re-aggregates: `logger, randomGaussian, randomInt, randomDelay, sleep, retry, debounce, throttle, safeJsonParse, normalizeUrl, getDomain, serializeError, isValidPhone, normalizePhone, formatPhoneForDisplay, escapeCsv, deepClone, isServiceWorker, isContentScript, generateId, formatTimestamp, percentage, truncate, isInViewport, waitForElement`.
+## Default export — lines 729–754
+Re-aggregates: `logger, randomGaussian, randomInt, randomDelay, sleep, retry, debounce, throttle, safeJsonParse, normalizeUrl, getDomain, serializeError, isValidPhone, formatPhoneForDisplay, escapeCsv, deepClone, isServiceWorker, isContentScript, generateId, formatTimestamp, percentage, truncate, isInViewport, waitForElement`. (`normalizePhone` removed by UTL-01.)
 
 ## SW eviction
 SAFE for the function body. The `broadcastThrottle` Map is module-scope state but rebuilds on SW wake (acceptable: throttle history is purely advisory, not data). All other functions are pure or have effects only on caller-owned objects.
+
+## Recent fixes referenced
+- **UTL-01 (2026-06-10):** deleted the US-centric `normalizePhone` (silently prefixed `+1` to 10-digit numbers) — named export and default-object entry both removed, replaced by an explanatory comment at lines 411–417. Zero active importers, but observer.js imports `isValidPhone` from here and `normalizePhone` from `lib/phone-normalizer.js`; one import slip would have rewritten Italian numbers as US. `lib/phone-normalizer.js` is the single owner of phone normalization.

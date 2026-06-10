@@ -210,6 +210,7 @@ Two listeners are registered at the very bottom:
 
 ### `downloadFile(content, filename, mimeType)` — line 1136
 - Blob → `URL.createObjectURL` → invisible `<a download>` click → `revokeObjectURL`.
+- **EXP-03 (2026-06-09):** prepends a UTF-8 BOM (`﻿`) when `mimeType` is CSV — detected via `/csv/i.test(mimeType || '')` (L1142) — so Excel opens the export as UTF-8 instead of garbling accents (`Caffè` → `CaffÃ¨`). Guard skips re-adding the BOM if `content` already starts with one, and only applies for string CSV payloads (L1143–1145). Markdown (and any non-CSV mime) is left untouched.
 
 ### `confirmReset()` — line 1152
 - **Side effects:** native `confirm()` → `resetAll()`. Wired to both `resetBtn` and `globalResetBtn`.
@@ -330,7 +331,7 @@ Dispatched by `switch (message.type || message.action)` (line 1561). Most carry 
 |---|---|---|
 | `log_message` | L1564 | Filters by level/keyword (EMAIL FOUND / [COMPLETE] / [SAVE] / [BUSINESS] / TAB FALLBACK / [SUCCESS]), pushes to activity feed. |
 | `newBusiness` / `business_found` | L1620 | `addActivity({title, +website|no website})`; `loadStats()`. |
-| `emailFound` / `email_found` | L1631 | `addActivity({email, +email})`; `loadStats()`. |
+| `emailFound` / `email_found` | L1640 | `addActivity({name, status:'success', +email})`; `loadStats()`. UI-03 (2026-06-09): reads `message.payload?.email` first (the SW broadcasts the address under `payload.email`), falling back to `message.email` / `message.business?.email`, else `'Email found'` (L1646) — so the feed shows the actual address. |
 | `emailScrapeProgress` / `email_scrape_progress` / `scraping_progress` | L1641 | `updateEmailProgress({current,total,percent,eta,currentItem})`. |
 | `phase2_heartbeat` | L1664 (UX-1) | `updateEmailProgress({current,total,percent,currentItem})`; **edge-triggered** circuit-open toast + activity entry (uses `state._lastCircuitOpen` to avoid 2s spam — line 1684). |
 | `websiteProgress` / `website_progress` | L1704 | `updateWebsiteProgress(...)`. |
@@ -446,6 +447,9 @@ Guards:
 ---
 
 ## Recent fixes referenced
+- **IDX-01 follow-through (2026-06-10, adversarial double-pass finding) — `startWebsiteExtraction` branches on `{status:'already_running'}`** BEFORE the `processed !== undefined` success path. Pre-fix the zeroed duplicate-start stats fell into the success branch and showed a false "Done! Found 0 websites"; now an info toast appears, `state.isExtractingWebsites` syncs to the live run, and its `website_extraction_progress`/`_finished` broadcasts drive the UI from there.
+- **EXP-03 (2026-06-09) — `downloadFile` prepends a UTF-8 BOM for CSV.** `/csv/i.test(mimeType)` → `'﻿' + content` (L1136–1156) so Excel opens exports as UTF-8 and accents no longer garble. Idempotent (skips if a BOM is already present); Markdown/non-CSV untouched. Matches the BOM already applied in `ui/failed-modal.js`.
+- **UI-03 (2026-06-09) — `email_found` / `emailFound` handler reads `message.payload?.email` first** (L1640–1651), falling back to `message.email` / `message.business?.email` / `'Email found'`, so the activity feed shows the actual address the SW broadcasts under `payload.email` (background/index.js:1914).
 - **UI-3 (d3ca955) — `sendMessageWithTimeout` hoisted to `ui/messaging.js`.** Local rebind at line 208 (`const sendMessageWithTimeout = window.sendMessageWithTimeout`). All 17 SW-bound calls in this file use it; the two content-script calls intentionally do not (helper is `chrome.runtime`-only).
 - **UI-1 (CSP / XSS) — initialization error UI built with `createElement` + `textContent` (lines 248–273)** rather than `innerHTML`, even for system errors. Defense in depth.
 - **UI-4 (inline onclick removal) — NOT directly applied to sidepanel.js.** This file uses one `onclick` on a dynamically-created reload button at line 269 (the catastrophic init-failure fallback) — created via `createElement` and `reloadBtn.onclick = () => location.reload()`, not an HTML `onclick=""` attribute, so CSP-safe. The UI-4 fix was applied in `failed-modal.js`.

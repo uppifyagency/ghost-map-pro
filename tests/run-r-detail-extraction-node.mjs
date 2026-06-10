@@ -385,7 +385,8 @@ console.log('\n=== R-DETAIL: extractDetailFields ===\n');
         claimStatus: 'unknown',
         lastUpdatedByOwner: null,
         reviewThemes: [],
-        reviewDistribution: null
+        reviewDistribution: null,
+        phone: null
     });
 }
 

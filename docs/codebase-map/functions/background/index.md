@@ -1,4 +1,4 @@
-# background/index.js (2745 LOC)
+# background/index.js (2865 LOC)
 
 > **Role:** Service Worker entry point for GhostMap Pro. Hosts the central `chrome.runtime.onMessage` dispatcher (~30 actions), boots all singletons (DB, SessionPool, AutoScaler, SystemMonitor, JobQueue, Statistics), owns the email-scraping progress counters, brokers business-found / business-enrichment writes, and manages SW-lifetime concerns (keepalive alarm, suspend persistence, init gate, broadcast rate-limiter, phase-2 heartbeat).
 > **Hotspot:** 37 commits / 2745 LOC. Most-modified file in repo.
@@ -424,10 +424,11 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Side effects:** `getBusiness(dbKey)`; on miss tries `normalizeGoogleMapsUrl` legacy-shape fallback; on still-miss enqueues into `enrichmentRetryQueue`; on hit calls `_doEnrichmentMerge`.
 - **Notes:** v9.10 race-window queue. TODO-2026-05-21 to remove legacy-shape fallback.
 
-### `_doEnrichmentMerge(existing, fields, dbKey)` — line 1496
+### `_doEnrichmentMerge(existing, fields, dbKey)` — line 1549
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** Strict "fill the holes" merge of 12+ fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`); writes via `saveBusiness`; updates `enrichmentTelemetry`.
+- **Side effects:** Strict "fill the holes" merge of 14+ fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `latitude`, `longitude`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`); writes via `saveBusiness`; updates `enrichmentTelemetry`.
+- **EXP-01 FIX (2026-06-10), lines 1575-1587:** now fill-holes merges `latitude`/`longitude` from enrichment fields (observer propagates the card-URL coords), with type+range validation at this trust boundary too (`typeof === 'number'`, `Number.isFinite`, `|lat| <= 90`, `|lng| <= 180`); only fills when `merged.latitude == null` / `merged.longitude == null` — never overwrites existing coords. Pre-fix coords were never merged here, so only ~21% of rows (JSPB state catalog) had them and the export radius filter ran fail-open on the rest.
 - **⚠️ Dead branches (2026-05-28 deep-research):** the `reviewCount` / `hoursRaw` / `hoursDaysFound` merge lines (real code `background/index.js:1551-1560`) are **unreachable in production** — `fields` never carries those keys because the only sender (`observer.js:493-497`) narrows the detail-fetcher result to `{phone, website, address, rating}`. Consequently `enrichmentTelemetry.hoursFound`/`hoursDaysFoundSum` only ever record the "missing" path. **Wire-or-remove:** either forward the 3 fields from `observer.js:493-497`, or delete the dead merge + telemetry counters. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - **Called by:** `handleBusinessFound` (drain), `handleBusinessEnrichment`, `enrichmentRetryQueue` callback.
 
@@ -703,3 +704,4 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 - **v9.12 Wave 1 / 1.1** (lines 76-87, 1525-1542) — Enrichment telemetry + `reviewCount`/`hoursRaw`/`hoursDaysFound` merge. **⚠️ The merge half is dead code** — no sender forwards those 3 fields (narrowed at `observer.js:493-497`), so only the telemetry "missing" path ever fires. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - **2026-05-15** (lines 176-206, 386-403, 511-527, 869-882, 1786-1799) — Multiple fixes shipped same day: typed-persistable job factory (closure → typed), auto-resume after eviction, top-level-await revert, retry-failed typed-job conversion, addEmailJob typed-job conversion.
 - **TODO-2026-05-21** (line 1451) — Remove legacy-shape fallback after 2 weeks clean logs.
+- **EXP-01** (2026-06-10, lines 1575-1587) — `_doEnrichmentMerge` fill-holes merges `latitude`/`longitude` from enrichment fields with type+range validation (number, finite, `|lat|<=90`, `|lng|<=180`); never overwrites existing coords. Pre-fix coords never merged → only ~21% of rows (JSPB state catalog) had them and the export radius filter ran fail-open on the rest.

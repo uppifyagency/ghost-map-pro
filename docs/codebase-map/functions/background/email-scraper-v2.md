@@ -10,6 +10,7 @@
 - `logger` (`../lib/utils.js`).
 - `sitemapDiscovery` singleton (`../lib/SitemapDiscovery.js`).
 - `updateBusiness` (`../lib/db.js`) — persistence sink.
+- `buildBusinessUpdates` (`../lib/businessUpdates.js`) — PIVA-01; builds the DB `updates` object, omitting `partitaIva`/`codiceFiscale`/`social` when empty so a failed re-scrape can't clobber prior enrichment (`updateBusiness` is a full put). Used at both save sites in `scrapeEmailForBusiness`.
 - `setupOffscreenDocument` (`./offscreen-manager.js`) — HIGH FIX #5 ensures offscreen doc exists before message dispatch.
 - `getStatistics` (`../lib/Statistics.js`) — only as a fallback inside `_getStats`; primary access goes through DI container.
 - `getNavigationHooks`, `getAutoScaler`, `getSystemMonitor` — eager singletons (no storage-restore semantics).
@@ -166,9 +167,15 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 - **Called by:** `scrapeEmailForBusiness` for early-exit decisions (lines 1448, 1667).
 - **Notes:** High confidence if local-part starts with `info|contact|hello|ciao|hola|mail|email|enquiries|enquiry|booking|prenotazioni|reservations|support|help|service`, OR email domain matches business domain root token.
 
-### `isValidScrapableUrl(url)` — line 603
+### `toHttpsUrl(url)` — line 604 (MAN-01 follow-through, 2026-06-10)
 - **Visibility:** **exported**.
-- **Side effects:** none (P1-1 forces `https://` on output but only locally, not in caller's string).
+- **Returns:** `url` with a leading `http://` rewritten to `https://` (`^`-anchored, case-insensitive); unchanged for https / no-scheme / null / non-string input.
+- **Called by:** `scrapeEmailForBusiness` at its entry, to coerce `business.website` before any fetch/navigation.
+- **Why:** MAN-01 removed the `http://*` host-permission wildcard. `isValidScrapableUrl` only applied the "Force HTTPS" rewrite to a throwaway validation copy, so the real fetch used the verbatim `http://` URL — which Chrome now blocks. This helper makes the stated intent real at the point of use (covers homepage fetch, generated page URLs, sitemap discovery, tab fallback) and normalizes the persisted record to https.
+
+### `isValidScrapableUrl(url)` — line ~626
+- **Visibility:** **exported**.
+- **Side effects:** none (P1-1 forces `https://` on output but only locally; the ACTUAL coercion now happens via `toHttpsUrl` at the `scrapeEmailForBusiness` entry — MAN-01 follow-through).
 - **Notes:** Blocks social media + marketplace + link-shortener hostnames; requires `.` in hostname; requires `http(s)` protocol; rejects bare-fragment URLs.
 
 ### `detectLanguageFromHostname(hostname)` — line 802
@@ -239,17 +246,18 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
   - `currentBusinessName: string` — unused for the assignment HIGH-001 noted (strings pass by value).
   - `parseHTMLInOffscreenWrapper: (html,url) => Promise<{emails, socialLinks, contactLinks?, italianTaxCodes?}>` — injected parser (typically `parseHTMLInOffscreen` bound with the direct parser).
 - **Returns:** `Promise<{emails:string[], socialLinks:Object, italianTaxCodes:{partitaIva,codiceFiscale}, successfulPage:string|null, duration:number, skipped?:boolean, skipReason?:string, speculativeWin?:boolean}>`.
-- **Side effects:** the full pipeline — multiple `fetchWebsiteHTML` calls, breaker updates, `updateBusiness` DB writes (cloudflare path line 1782, speculative-win path line 1473, terminal path line 1911), Tab fallback launch.
-- **Calls (high-level):** `isCircuitOpen`, `fetchWebsiteHTML`, `sitemapDiscovery.discover`, `parseHTMLInOffscreenWrapper`, `isHighConfidenceEmail`, `normalizeEmail`, `isCloudflareChallenge`, `generatePageUrls`, `prioritizePages`, internal `quickHash`, `scrapeWithTab`, `shouldRetryWithTab`, `updateBusiness`, `recordCircuitSuccess`, `recordCircuitFailure`, `_getStats()` (`recordEmail`, `recordRequest`, `recordBusinessProcessed`, `getStats`, `logProgress`).
+- **Side effects:** the full pipeline — multiple `fetchWebsiteHTML` calls, breaker updates, `updateBusiness` DB writes (cloudflare path line 1789, speculative-win path line 1477, terminal path line 1911), Tab fallback launch.
+- **Calls (high-level):** `isCircuitOpen`, `fetchWebsiteHTML`, `sitemapDiscovery.discover`, `parseHTMLInOffscreenWrapper`, `isHighConfidenceEmail`, `normalizeEmail`, `isCloudflareChallenge`, `generatePageUrls`, `prioritizePages`, internal `quickHash`, `scrapeWithTab`, `shouldRetryWithTab`, `buildBusinessUpdates`, `updateBusiness`, `recordCircuitSuccess`, `recordCircuitFailure`, `_getStats()` (`recordEmail`, `recordRequest`, `recordBusinessProcessed`, `getStats`, `logProgress`).
 - **Called by:** the background scrape orchestrator (job queue dispatcher in `background/index.js`).
 - **Throws:** does not re-throw — all errors are captured into `lastError` and saved as `scrapeError` in the DB record.
 - **Notes:**
   - **Circuit-breaker gate** at line 1346 — short-circuits to `{skipped:true, skipReason:'circuit_open'}` before any I/O.
-  - **P0 speculative prefetch** (lines 1390-1398) — homepage `fetch` and `sitemapDiscovery.discover` race in parallel; homepage parsed while sitemap resolves; high-confidence email triggers immediate DB save + `recordCircuitSuccess` + early return (lines 1473-1488).
+  - **P0 speculative prefetch** (lines 1390-1398) — homepage `fetch` and `sitemapDiscovery.discover` race in parallel; homepage parsed while sitemap resolves; high-confidence email triggers an immediate `buildBusinessUpdates`-built DB save (line 1472) + `recordCircuitSuccess` + early return (lines 1472-1491). **PIVA-01:** this speculative save now goes through `buildBusinessUpdates` (was an inline `updates` object that unconditionally wrote `partitaIva`/`codiceFiscale`/`social`), so it omits empty P.IVA/C.F./social and never clobbers prior enrichment.
   - **Content-hash duplicate detection** (`quickHash`, lines 1549-1571 nested function) — extracts `<main>`/`<article>`/`<div class=content>` content if substantial, hashes a 2 KB sample (head + tail); 2 consecutive matches = SPA detected, traversal aborts.
   - **Sentry-gate (lines 1751-1757)** — if page 1 (the homepage) is blocked by `shouldRetryWithTab` + CAPTCHA/blocking/403, abort HTTP traversal immediately and fall through to Tab fallback.
   - **Tab fallback (lines 1815-1870)** — triggered for ANY case with 0 emails found (JS-PROTECTED EMAIL FIX) — not just blocking errors. Merges emails / social / tax codes from `scrapeWithTab` result.
-  - **Terminal persistence (lines 1894-1933)** — single `updateBusiness` at end with merged `email`, `social`, `emailScraped:true`, `scrapedAt`, `scrapedFrom`, `partitaIva`, `codiceFiscale`, optional `scrapeError`. Then breaker bookkeeping: success → `recordCircuitSuccess`; failure → `recordCircuitFailure` (or `recordCircuitSuccess` for "healthy site with no emails" — CRIT-002).
+  - **Terminal persistence (lines 1894-1933)** — single `updateBusiness` at end. The `updates` object is built by `buildBusinessUpdates({emailList, socialLinks, italianTaxCodes, scrapedFrom: successfulPage, lastError})` (lines 1905-1908): it merges `email`, `emailScraped:true`, `scrapedAt`, `scrapedFrom`, and includes `partitaIva`/`codiceFiscale`/`social` **only when found this run** (so an empty/failed re-scrape can't erase prior values — `updateBusiness` is a full put), and sets `scrapeError` when no email was found this run. **PIVA-01:** the old inline `if (allEmails.size===0 && lastError) updates.scrapeError=…` block was removed — that logic now lives inside the helper. Then breaker bookkeeping: success → `recordCircuitSuccess`; failure → `recordCircuitFailure` (or `recordCircuitSuccess` for "healthy site with no emails" — CRIT-002).
+  - **Cloudflare path (lines 1773-1796)** — on `CLOUDFLARE_PROTECTED` (AUDIT FIX #9), saves a `cloudflare_protected` marker (`email:''`, `emailScraped:true`, `scrapedAt`, `scrapedFrom`, `scrapeError`) and returns cleanly. **PIVA-01:** this branch no longer writes `social: {}` (nor the P.IVA/C.F. keys), so a Cloudflare hit on a re-scrape preserves enrichment from a previous run instead of wiping it.
   - **Italian B2B** — P.IVA/C.F. captured before any `break` to survive early exits (note at lines 1716-1718; CRIT-001 also surfaces them in the return value).
 
 ### `getCrawlerStats()` — line 1952
@@ -308,9 +316,10 @@ Three primary operations on the `_circuitBreakerState` table (keyed by hostname)
 - `_circuitBreakerState` — `createSessionState('email_circuit_breaker.v1', {})` (line 142). Backed by `chrome.storage.session` via `lib/swState.js`. Schema version `v1`. Survives SW eviction.
 - Stale-entry eviction is opportunistic on every `recordCircuitFailure` (line 337) — no orphan `setInterval` (B4-3).
 - The breaker entry shape stored: `{ failures:number, openedAt:number, halfOpen:boolean, halfOpenAttempts:number, lastError:string|null, updatedAt:number }`.
-- Business-level results are persisted via `updateBusiness(updatedBusiness)` (lib/db.js): lines 1473 (speculative-win), 1782 (Cloudflare path), 1911 (terminal). Statistics is persisted by `_getStats()` internals (out of scope for this file).
+- Business-level results are persisted via `updateBusiness(updatedBusiness)` (lib/db.js): lines 1477 (speculative-win), 1789 (Cloudflare path), 1911 (terminal). The speculative-win and terminal `updates` objects are built by `buildBusinessUpdates` (`../lib/businessUpdates.js`, PIVA-01) so empty P.IVA/C.F./social keys are omitted — `updateBusiness` is a full put, so omitting them preserves prior enrichment on a failed re-scrape. Statistics is persisted by `_getStats()` internals (out of scope for this file).
 
 ## Recent fixes referenced
+- **PIVA-01** (2026-06-09; line 25 import, lines 1472-1477 speculative save, lines 1776-1796 Cloudflare branch, lines 1901-1908 terminal save) — `scrapeEmailForBusiness` now imports `buildBusinessUpdates` from `lib/businessUpdates.js` and uses it at BOTH save sites (speculative high-confidence early-exit and final save), replacing inline `updates` objects that unconditionally wrote `partitaIva: …||null` / `codiceFiscale: …||null` / `social: socialLinks` (which clobbered prior enrichment on a failed re-scrape, since `updateBusiness` is a full put). The inline `if (allEmails.size===0 && lastError) updates.scrapeError=…` block was removed — that logic now lives in the helper. The `CLOUDFLARE_PROTECTED` branch no longer writes `social: {}`, preserving existing social on a re-scrape.
 - **BG-2** (lines 144-157, 297, 332) — `_circuitMutex` introduced; serialized `get → mutate → set` in `recordCircuitFailure` / `recordCircuitSuccess`.
 - **BG-14** (lines 241-249) — extended the same mutex to `isCircuitOpen` so half-open transitions and `halfOpenAttempts` increments are atomic.
 - **B4-1** (lines 39-94, 100-108, 936, 1093, 1124, 1148, 1167, 1178, 1216, 1969, 1976, 1983, 1990, 1998, 2007) — lazy DI resolution of SessionPool/Statistics via `_getPool()` / `_getStats()`; module-load eager init removed.

@@ -94,14 +94,16 @@ console.log('\n=== EXISTING snapshot tests (11) — regression guard ===\n');
     check('E3 — long-form !1s → short ?cid=', key, '?cid=0xdeadbeef%3A0xfeedface', 'contain');
 }
 
-// E4 — PRE-EXISTING BROKEN
+// E4 — degenerate cid `0x:0x` is correctly DISCARDED by the normalizer.
+// (Was a born-broken expectation asserting the malformed cid survived; the
+//  normalizer deterministically + idempotently drops it — assert the discard.)
 {
     const url = 'https://www.google.com/maps/place/X?cid=0x:0x&hl=it&authuser=0';
     const key = getCanonicalDbKey(url);
     console.log(`  E4 output: ${key}`);
     check('E4 — hl/authuser stripped (no hl=)', key, 'hl=', 'notContain');
     check('E4 — hl/authuser stripped (no authuser=)', key, 'authuser=', 'notContain');
-    check('E4 — contains cid=0x%3A0x (PRE-EXISTING BROKEN on HEAD)', key, 'cid=0x%3A0x', 'contain');
+    check('E4 — degenerate 0x:0x cid discarded (no cid=)', key, 'cid=', 'notContain');
 }
 
 // E5

@@ -1,7 +1,7 @@
-# background/area-search.js (3,287 LOC)
+# background/area-search.js (3,504 LOC)
 
 > **Role:** Implements "Turbo Area Search v3" — a parallel, humanized grid-based Google Maps scraping engine. Generates a hexagonal coordinate grid around a city, builds a Cartesian product of (gridPoint × keyword) search URLs, batches them into N parallel popup windows, drives a human-like scroll engine inside each tab, extracts businesses from DOM, drains an in-page detail-fetcher (v9.11 mirror of manual-mode enrichment), saves via injected handler or message passing, then closes windows. Persists run state to `chrome.storage.session` to survive MV3 SW eviction. Reconciles final stats against DB-truth before broadcasting completion.
-> **Hotspot:** 18 commits / 3,287 LOC. Largest file in repo.
+> **Hotspot:** 18+ commits / 3,504 LOC. Largest file in repo.
 
 ---
 
@@ -29,8 +29,8 @@
 | `_TURBO_DEFAULTS` | 293–305 | Frozen reference object used by `_isValidRestoreValue` for type-validated restore. |
 | `_TURBO_STORAGE_KEY = 'area_search.turbo_state'` | 325 | chrome.storage.session key for run state. |
 | `_TURBO_SCHEMA_VERSION = 1` | 326 | Schema version guard; mismatched state is discarded. |
-| `_SESSION_MARKER_KEY = 'area_search.session_marker'` | 524 | Per-browser-session opaque ID for B3-3 window-marker ledger. |
-| `_TRACKED_WINDOWS_KEY = 'area_search.tracked_windows'` | 525 | Dict `windowId → marker` of windows owned by us. |
+| `_SESSION_MARKER_KEY = 'area_search.session_marker'` | 533 | Per-browser-session opaque ID for B3-3 window-marker ledger. |
+| `_TRACKED_WINDOWS_KEY = 'area_search.tracked_windows'` | 534 | Dict `windowId → marker` of windows owned by us. |
 | `CITIES` | 703–717 | Hardcoded Italian city coordinates lookup (modena, bologna, milano, …). **Read-only allow-list** (2026-05-28, fix-area-search-wrong-center): `getCoords` no longer writes back; runtime geocodes go to `GEOCODE_CACHE` instead (Fix A-CF3, stops cache-poisoning the curated table). |
 | `GEOCODE_CACHE` | ~726 | `Map<string,{lat,lon}>` — ephemeral runtime geocode cache, distinct from curated `CITIES`. Checked after the `CITIES` fast-path; written on a successful Nominatim resolve. |
 | `SETTLEMENT_TYPES` | ~739 | `Set` of populated-place addresstypes (`city,town,village,municipality,hamlet,borough,suburb`) accepted unconditionally as search centers regardless of bbox span. |
@@ -47,24 +47,24 @@
 | `_persistDebounceTimer` | 328 | Timeout handle\|null | Trailing-edge debounce for persistence. |
 | `_persistLeadingInFlight` | 329 | boolean | Leading-edge guard (BG-9). |
 | `TURBO_STATE` | 469–475 | `Proxy<_turboInMemory>` | Set trap auto-calls `_schedulePersist()`. Nested mutations don't trigger — caller must use replacement pattern or call `_schedulePersist()` explicitly. |
-| `tabCleanupMutex` | 505 | `Mutex` | Serializes cleanup between run-loop finally and `stopTurbo`. |
-| `_sessionMarkerCache` | 536 | string\|null | Module-scope cache for session marker. |
-| `_runLoopSentinel` | 646 | `{promise, signal()}` \| null | F-03 lifecycle sentinel — created in `runTurboV3`, awaited by `stopTurbo`. |
-| `_runLoopActive` | 485 | boolean | Re-attach guard so eviction-recovery doesn't spawn a second run loop. |
+| `tabCleanupMutex` | 514 | `Mutex` | Serializes cleanup between run-loop finally and the AS-01 lifecycle sweep (`_closeOrphanWindows`). |
+| `_sessionMarkerCache` | 545 | string\|null | Module-scope cache for session marker. |
+| `_runLoopSentinel` | 655 | `{promise, signal()}` \| null | F-03 lifecycle sentinel — created in `runTurboV3`, awaited by `stopTurbo`. |
+| `_runLoopActive` | 488 | boolean | Re-attach guard so eviction-recovery doesn't spawn a second run loop. |
 | `saveHandler` | 1162 | Function\|null | DI handle injected by `setSaveHandler` (called from background script). |
 | `HumanBehavior` (module-level) | 72–109 | object | Outer humanization module: `gaussianDelay, humanDelay, occasionalPause, shuffle, jitterCoordinate`. |
 | `CaptchaDetector` | 118–202 | object | CAPTCHA detection + delegation to unified CircuitBreaker. |
 
 ### Singletons / classes instantiated at load time
 - `sessionPool` (line 53), `statistics` (line 61).
-- `tabCleanupMutex = new Mutex()` (line 505).
-- Bottom of file: fire-and-forget call to `_restoreTurboState()` (line 486) to recover state across SW eviction; `.then()` re-attaches `runTurboV3()` if `_turboInMemory.isRunning && searches.length > 0`.
+- `tabCleanupMutex = new Mutex()` (line 514).
+- Bottom of state section: fire-and-forget call to `_restoreTurboState()` (line 489) to recover state across SW eviction; `.then()` re-attaches the run loop if `_turboInMemory.isRunning && searches.length > 0` — **AS-01 (2026-06-10):** the respawn now awaits `_closeOrphanWindows('TURBO_STATE respawn')` BEFORE relaunching `runTurboV3()` (the interrupted batch's popups are orphans — their owner loop died with the SW — and are closed before the redo creates new windows).
 
 ---
 
 ## Public surface
 
-Named exports (line 3283):
+Named exports (line 3494):
 - `startTurboV3` — entry point invoked by background-script dispatcher for `start_area_search`.
 - `pauseTurbo` — `pause_area_search` handler.
 - `resumeTurbo` — `resume_area_search` handler.
@@ -72,11 +72,11 @@ Named exports (line 3283):
 - `getTurboStatus` — `get_area_search_status` handler.
 - `setSaveHandler` — DI hook called once by background to register direct-call save path.
 
-Test-only named exports (line 3286): `_wakeObserversInTabs`, `_waitForDetailFetcherIdle`, `_collectDetailFetcherStats`.
+Test-only named exports (lines 3497, 3500): `_wakeObserversInTabs`, `_waitForDetailFetcherIdle`, `_collectDetailFetcherStats`; **`_closeOrphanWindows`** (AS-01, 2026-06-10 — exported for `tests/run-area-search-orphan-cleanup-as01-node.mjs`, NOT public API).
 
-Default export (line 3287): same surface as object with method aliases `{start, pause, resume, stop, status, setSaveHandler}`.
+Default export (line 3504): same surface as object with method aliases `{start, pause, resume, stop, status, setSaveHandler}`.
 
-Dispatcher actions handled (per inline comment lines 3260–3277):
+Dispatcher actions handled (per inline comment lines 3471–3488):
 - `start_area_search` → `startTurboV3`
 - `pause_area_search` → `pauseTurbo`
 - `resume_area_search` → `resumeTurbo`
@@ -162,11 +162,11 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 - **Async:** yes. Reads `_TURBO_STORAGE_KEY`. Schema-version-checks; if mismatch, removes key and returns false.
 - Iterates `_TURBO_DEFAULTS` keys, copies type-valid fields into `_turboInMemory`. Reconstructs `openTabs` Set from Array.
 - Logs restored field count.
-- **Called by:** module bootstrap (line 486) — fire-and-forget; on success and `isRunning && searches.length > 0`, schedules `queueMicrotask(() => runTurboV3())` guarded by `_runLoopActive`.
+- **Called by:** module bootstrap (line 489) — fire-and-forget; on success and `isRunning && searches.length > 0`, schedules a `queueMicrotask` (guarded by `_runLoopActive`) that runs `_closeOrphanWindows('TURBO_STATE respawn')` then `runTurboV3()` (AS-01 — orphan sweep BEFORE relaunch).
 
-### `resetTurboState()` — line 661
+### `resetTurboState()` — line 670
 - Resets all `_turboInMemory` fields to defaults. Calls `_schedulePersist()` once. Replaces `openTabs` with fresh `Set`.
-- **Called by:** `startTurboV3` (line 853), `runTurboV3` on abort (line 1782), `finishTurbo` (line 3037), `stopTurbo` (line 3251).
+- **Called by:** `startTurboV3`, `runTurboV3` on abort, `finishTurbo` (line 3195 — AFTER the AS-01 orphan sweep), `stopTurbo` (line 3462).
 
 ---
 
@@ -174,38 +174,50 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 
 Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 
-### `_getSessionMarker()` — line 537
+### `_getSessionMarker()` — line 546
 - **Async, cached.** Returns `_sessionMarkerCache` if set. Otherwise reads `_SESSION_MARKER_KEY` from storage; if missing, generates `'gmp-' + base36rand + '-' + base36ts` and persists. On storage failure, returns in-memory `'gmp-mem-...'` fallback.
 
-### `_trackWindow(windowId)` — line 571
+### `_trackWindow(windowId)` — line 580
 - **Async.** Adds `{[windowId]: marker}` to `_TRACKED_WINDOWS_KEY`. Best-effort.
 - **Called by:** `createTabsWithRecovery` (line 1045) immediately after `chrome.windows.create` success.
 
-### `_untrackWindow(windowId)` — line 596
+### `_untrackWindow(windowId)` — line 605
 - **Async.** Removes window from ledger after successful close.
 - **Called by:** `cleanupTabs` (lines 1114, 1118) post-remove.
 
-### `_getTrackedWindowIds()` — line 620
+### `_getTrackedWindowIds()` — line 629
 - **Async.** Returns array of windowIds whose stored marker matches current session marker. Defensive against stale-session entries.
-- **Called by:** `stopTurbo` (line 3222) for fallback cleanup.
+- **Called by:** `_closeOrphanWindows` (line 3415) — the shared lifecycle sweep (AS-01) used by `stopTurbo`, the eviction-recovery respawn, and `finishTurbo`.
+
+### `_closeOrphanWindows(label)` — line 3392 (**AS-01, 2026-06-10; exported for tests**)
+- **Async.** Mutex-protected (`tabCleanupMutex.runExclusive`) **idempotent sweep** of all extension-created windows, extracted from `stopTurbo` so ALL lifecycle boundaries share it:
+  - **STEP 1:** closes every `TURBO_STATE.openTabs` id via `chrome.tabs.remove` (per-id try/catch), clears the Set, explicit `_schedulePersist()` (B3-1 — Set mutation doesn't trigger the Proxy).
+  - **STEP 2:** closes every B3-3 marker-tracked window via `chrome.windows.remove`, then wipes `_TRACKED_WINDOWS_KEY`. Empty ledger → logged no-op (the common case; never touches user tabs).
+- **Params:** `label` — log prefix identifying the calling boundary. **Returns:** `Promise<void>`.
+- **Called at ALL lifecycle boundaries:**
+  - `stopTurbo` — label `'BGW-H3'` (line 3455), user-initiated stop (pre-existing behavior, now delegated);
+  - eviction-recovery respawn — label `'TURBO_STATE respawn'` (line 500), BEFORE the `runTurboV3` relaunch (the interrupted batch's popups are by definition orphans — their owner loop died with the SW);
+  - `finishTurbo` — label `'TURBO finalize'` (line 3189), BEFORE `resetTurboState()` wipes `openTabs` (which would lose the IDs forever — the pre-fix bug: popups leftover after natural completion could never be closed, not even by Stop).
+- **Deliberate non-fix (documented in-code):** the interrupted batch is **REDONE, not skipped** — `currentBatch` only advances in the batch `finally`, and CID-keyed dedup makes the redo idempotent on data. A persisted "batch-in-progress skip" marker would trade correctness for speed on a rare event.
+- Regression test: `tests/run-area-search-orphan-cleanup-as01-node.mjs`.
 
 ---
 
 ## Run-loop lifecycle sentinel (F-03)
 
-### `_makeRunLoopSentinel()` — line 647
+### `_makeRunLoopSentinel()` — line 656
 - **Pure.** Returns `{promise, signal()}` — Promise resolves when `signal()` is called.
-- **Called by:** `runTurboV3` start (line 1563). Awaited by `stopTurbo` (line 3192) to drain in-progress batch finally before tearing down state.
+- **Called by:** `runTurboV3` start. Awaited by `stopTurbo` (lines 3448–3451) to drain in-progress batch finally before tearing down state.
 
 ---
 
 ## Cities and validation
 
-### `getCoords(city)` — line 3040
+### `getCoords(city)` — line 3198
 - **Async:** yes. **Side effects:** `fetch` to `nominatim.openstreetmap.org`; writes resolved `{lat,lon}` to `GEOCODE_CACHE` on success (no longer mutates `CITIES`).
 - Fast paths: (1) `CITIES[lower]` hit; (2) `GEOCODE_CACHE` hit; (3) `"lat,lon"` string parse with range guard.
 - Nominatim query: `&format=json&addressdetails=1&limit=10` (2026-05-28 — was `limit=1`); chooses via `selectGeocodeResult(data)` instead of blindly taking `data[0]`.
-- Sends `User-Agent: GhostMapPro/9.0 (contact@ghostmappro.com)`, `Accept-Language: en-US,en;q=0.9`.
+- Sends only `Accept-Language: en-US,en;q=0.9`. **AS-03 (2026-06-10):** the custom `User-Agent: GhostMapPro/9.0 (...)` header was removed — UA is a **forbidden header** for browser `fetch()`; Chrome silently dropped it and sent the browser UA anyway, so it only SIMULATED Nominatim-policy compliance. Real mitigation is the call pattern itself: single request per search start + the three fast paths above, concurrent starts blocked.
 - Returns `{lat, lon}` or `null`.
 
 ### `selectGeocodeResult(results)` — ~line 762 (**PURE, exported**)
@@ -233,18 +245,18 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 - **Calls:** `resetTurboState`, `validateAreaSearchConfig`, `getCoords`, `generateGrid`, `runTurboV3`.
 - **Notes:** If validation throws, returns `{status:'error', message, errorType:'validation_failed'}`. Builds URLs of form `https://www.google.com/maps/search/{kw}/@{lat},{lon},14z` with 6-dp precision.
 
-### `pauseTurbo()` — line 3180
-- **Sync.** Sets `TURBO_STATE.isPaused = true`, calls `broadcastProgress()`. Returns `{status:'paused'}`.
+### `pauseTurbo()` — line 3359
+- **Sync.** **AS-02 (2026-06-10):** early-returns `{status:'idle'}` when `!TURBO_STATE.isRunning` (pre-fix: pausing at idle mutated `isPaused` and fired a spurious NaN-percent progress broadcast). Otherwise sets `TURBO_STATE.isPaused = true`, calls `broadcastProgress()`, returns `{status:'paused'}`. The only UI consumer (area-search-modal `handlePause`) ignores the response shape — the early-return is contract-safe.
 
-### `resumeTurbo()` — line 3181
-- **Sync.** Sets `TURBO_STATE.isPaused = false`, `broadcastProgress()`. Returns `{status:'resumed'}`.
+### `resumeTurbo()` — line 3363
+- **Sync.** Same AS-02 idle guard — returns `{status:'idle'}` when `!isRunning`; otherwise sets `isPaused = false`, `broadcastProgress()`, returns `{status:'resumed'}`.
 
-### `stopTurbo()` — line 3182
+### `stopTurbo()` — line 3440
 - **Async:** yes.
-- **Side effects:** sets `isRunning=false`; **awaits `_runLoopSentinel.promise`** if present (F-03); runs **mutex-protected** cleanup that (a) closes every tracked `openTabs` id via `chrome.tabs.remove`, (b) closes every marker-tracked window via `chrome.windows.remove` (B3-3 fallback — never closes user tabs); wipes `_TRACKED_WINDOWS_KEY`; clears all `'area-search'`-owned timers via `getTimerRegistry().clearByOwner`; calls `resetTurboState()`.
+- **Side effects:** sets `isRunning=false`; **awaits `_runLoopSentinel.promise`** if present (F-03); **delegates the mutex-protected sweep to `_closeOrphanWindows('BGW-H3')`** (AS-01 extraction — behavior identical to the pre-fix inline cleanup): (a) closes every tracked `openTabs` id via `chrome.tabs.remove`, (b) closes every marker-tracked window via `chrome.windows.remove` (B3-3 fallback — never closes user tabs), wipes `_TRACKED_WINDOWS_KEY`; then clears all `'area-search'`-owned timers via `getTimerRegistry().clearByOwner`; calls `resetTurboState()`.
 - **Returns:** `{status:'stopped', cleanedUp:true}`.
 
-### `getTurboStatus()` — line 3254
+### `getTurboStatus()` — line 3465
 - **Sync.** Returns `{isRunning, isPaused, stats}` snapshot.
 
 ### `setSaveHandler(handler)` — line 1169
@@ -278,16 +290,17 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 - **State mutations:** all of `TURBO_STATE` (via Proxy + replacement patterns).
 - **Called by:** `startTurboV3` (fire-and-forget); module-bootstrap eviction-recovery `.then()`; itself is not re-entrant.
 
-### `finishTurbo()` — line 2927
+### `finishTurbo()` — line 3043
 - **Async:** yes (was sync pre-OBS-4).
 - **Side effects:** sets `isRunning=false`; **SAVE-DLQ (2026-05-28):** before counting, runs a single-attempt budgeted `drainDeadLetter(b => dbInstance.saveBusiness(b, {retry:false}), {maxRecords:100, maxMs:3000})` (self-guarded — a drain failure never aborts completion) so records recovered from this/prior runs are reflected in the DB-truth total; then reads `pendingInQueue = getDeadLetterCount()`. Calls `dbInstance.getAllBusinesses()` to reconcile dialog stats with DB-truth; instruments with `performance.now()` markers (OBS-5).
 - **State mutations:** `TURBO_STATE.stats = {..., businessesFound: totalCount, withWebsite, withPhone, newBusinessesThisRun, duplicatesFound, failedSaveEvents, quotaFailures, dlqDropped, pendingInQueue, recoveredFromQueue}` — overwrites accumulators with DB truth (fixes Bugs G/H) while **preserving** the per-run failure counters so the dialog can surface save loss (no longer masked).
 - **Broadcasts:** final `broadcastProgress()` then 150 ms sleep (race fix Finding I), then `chrome.runtime.sendMessage({action:'area_search_complete', payload:{duration, stats}})`.
+- **AS-01 (2026-06-10):** after the completion broadcast and **BEFORE `resetTurboState()`**, awaits `_closeOrphanWindows('TURBO finalize')` (line 3189, self-guarded try/catch — a sweep failure never blocks finalize). Sweeps any leftover popups before `openTabs` is wiped, which would lose the IDs forever — the pre-fix bug: after a run finished on its own, orphans left by a mid-run eviction could never be closed, not even by Stop. No-op in the common case (per-batch `cleanupTabs` already closed and untracked everything).
 - Then `resetTurboState()`.
 - **Falls back gracefully** if DB query throws — preserves accumulators and still dispatches completion.
 
-### `broadcastProgress()` — line 2900
-- **Sync.** Computes `percent = round(current/total*100)`, ETA = `(total-current)*avgTime`.
+### `broadcastProgress()` — line 3012
+- **Sync.** Computes `percent`, ETA = `(total-current)*avgTime`. **AS-02 (2026-06-10) idle guards:** `percent = total > 0 ? round(current/total*100) : 0` (pre-fix: `(current/0)*100` → `NaN`, serialized to `null` over sendMessage → UI showed "null%") and `elapsed = startTime ? Date.now() - startTime : 0` (pre-fix: `Date.now() - null` → epoch-sized elapsed). Both were reachable via pause/resume at idle.
 - **Broadcasts:** `chrome.runtime.sendMessage({action:'area_search_progress', payload:{isRunning, isPaused, current, total, percent, currentBatch, totalBatches, elapsed (formatted), remaining (formatted), stats, turboMode:true}}).catch(()=>{})`.
 - **Called by:** `pauseTurbo`, `resumeTurbo`, run-loop finally per batch, `finishTurbo`.
 
@@ -369,7 +382,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
   - `looksLikeDomain(str)` — line 1918. TLD upper bound raised to 24 (B5-6 fix for modern ICANN TLDs).
   - `isExcludedDomain(d)` — line 1939. Blocks google/facebook/booking/yelp/etc.
   - `extractWebsite(container, fullText)` — line 1951. 3-strategy fallback: `<a href>` → text-regex (Italian-first TLD patterns) → `data-value/data-url`.
-  - `normalizePhone(phone)` — line 2014. **INTENTIONALLY DUPLICATED** from `lib/phone-normalizer.js` because page-context scripts can't import ES modules. Sync-tracked (last synced 2024-12-17, comment line 2012). Italian / French / German / Spanish / UK mobile country-code normalization.
+  - `normalizePhone(phone)` — line 2115. **INTENTIONALLY DUPLICATED** from `lib/phone-normalizer.js` because page-context scripts can't import ES modules. Sync-tracked (last synced 2026-06-09, comment line 2113). Already-`+`-prefixed numbers pass through; Italian mobile (`3` + 9 digits) → `+39…`; **PHONE-01 (2026-06-09): Italian landline (`0[67]` + 8 digits) → `'+39 ' + areaCode + ' ' + subscriber`** (was incorrectly emitting `+33…` French-mobile — this scraper only ever sees Italian Maps data); German / Spanish / UK mobile country-code normalization; otherwise returns the original string.
   - `extractPhone(text)` — line 2057. Multi-pattern Italian +39 plus generic international. Filters by 9–15 digit count.
 - **Main loop:** querySelectorAll `a[href*="/maps/place/"]`; dedups locally via `seenKey = url.split('?')[0]` (H-01 — payload uses **full url** so background's `getCanonicalDbKey` sees data-param `!1s`).
 - Finds container via cascading selectors (`[role="article"]` / `div[jsaction*="mouseover"]` / `.Nv2PK` / `[jslog]` / 4× parentElement chain).
@@ -424,18 +437,18 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 | **2. CAPTCHA detection + circuit-breaker integration (C8)** | 116–204 | `CaptchaDetector.*`; delegates to `lib/CircuitBreaker.js` |
 | **3. Security limits, message limits, config constants** | 211–266 | `SECURITY_LIMITS`, `GRID_OPTIMIZER`, `MESSAGE_LIMITS`, `TURBO_CONFIG` |
 | **4. Turbo state — persistence (B3-1) + leading-edge debounce (BG-9)** | 269–501, 661–685 | `_TURBO_DEFAULTS`, `_turboInMemory`, `_doPersist`, `_schedulePersist`, `_isValidRestoreValue`, `_restoreTurboState`, `TURBO_STATE` Proxy, `resetTurboState`, eviction-recovery bootstrap |
-| **5. B3-3 window-marker ledger (safe stopTurbo fallback)** | 507–639 | `_getSessionMarker`, `_trackWindow`, `_untrackWindow`, `_getTrackedWindowIds` |
-| **6. Run-loop lifecycle sentinel (F-03)** | 642–651, 1563, 1899–1903, 3190–3193 | `_runLoopSentinel`, `_makeRunLoopSentinel` + sites |
-| **7. Geocoding + input validation** | 687–841, 3040–3104 | `CITIES`, `GEOCODE_CACHE`, `SETTLEMENT_TYPES`, `MAX_AREA_SPAN_DEG`, `bboxSpanDeg`, `isUsableCenter`, `selectGeocodeResult`, `getCoords`, `validateAreaSearchConfig` |
-| **8. Public dispatcher surface** | 847–925, 3180–3254 | `startTurboV3`, `pauseTurbo`, `resumeTurbo`, `stopTurbo`, `getTurboStatus`, `setSaveHandler` |
+| **5. B3-3 window-marker ledger + AS-01 lifecycle sweep** | 517–649, 3368–3438 | `_getSessionMarker`, `_trackWindow`, `_untrackWindow`, `_getTrackedWindowIds`, `_closeOrphanWindows` |
+| **6. Run-loop lifecycle sentinel (F-03)** | 652–665, 1653, 2007–2010, 3443–3451 | `_runLoopSentinel`, `_makeRunLoopSentinel` + sites |
+| **7. Geocoding + input validation** | 687–911, 3198–3278 | `CITIES`, `GEOCODE_CACHE`, `SETTLEMENT_TYPES`, `MAX_AREA_SPAN_DEG`, `bboxSpanDeg`, `isUsableCenter`, `selectGeocodeResult`, `getCoords`, `validateAreaSearchConfig` |
+| **8. Public dispatcher surface** | 932–1010, 3359–3465 | `startTurboV3`, `pauseTurbo`, `resumeTurbo`, `stopTurbo`, `getTurboStatus`, `setSaveHandler` |
 | **9. Tab lifecycle (create, cleanup, recovery)** | 937–1148 | `createTabsWithRecovery`, `cleanupTabs` + `tabCleanupMutex` |
 | **10. Save path (DI + message-passing fallback)** | 1162–1341 | `saveHandler` DI, `saveBatch`, `saveBatchViaMessages`, `splitIntoSafeBatches`, `estimateBusinessSize`, `estimateMessageSize` |
 | **11. v9.11 detail-fetch mirror (wake + drain + stats apply)** | 1366–1558 | `_wakeObserversInTabs`, `_collectDetailFetcherStats`, `_waitForDetailFetcherIdle`, `_applyBatchStatsToTurbo`, `_recordWakeOutcome` |
 | **12. Run-loop core** | 1560–1905 | `runTurboV3` (single monolithic async function — orchestrates 6 phases per batch) |
 | **13. DOM extraction (page-context IIFE)** | 1911–2257 | `extractEnhanced` + inline `looksLikeDomain`, `isExcludedDomain`, `extractWebsite`, `normalizePhone` (duplicated from lib/phone-normalizer.js), `extractPhone` |
 | **14. NSA scroll engine (page-context IIFE)** | 2263–2898 | `injectHumanScroll` + inline `StateMachine`, `MutationIntelligence`, `PositionIntelligence`, `CompletionDetector`, inner `HumanBehavior`, `Telemetry`, `smoothScroll`, `waitForContainer`, `startNSAScroll` |
-| **15. Progress broadcast + completion (OBS-4 reconciliation + OBS-5 instrumentation)** | 2900–3038 | `broadcastProgress`, `finishTurbo` |
-| **16. Grid math + utilities** | 3106–3177 | `generateGrid`, `destPoint`, `formatDuration`, `sleep` |
+| **15. Progress broadcast + completion (OBS-4 reconciliation + OBS-5 instrumentation + AS-01 finalize sweep + AS-02 idle guards)** | 3012–3196 | `broadcastProgress`, `finishTurbo` |
+| **16. Grid math + utilities** | 3280–3354 | `generateGrid`, `destPoint`, `formatDuration`, `sleep` |
 
 ---
 
@@ -445,8 +458,8 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 | Key | Read sites | Write sites |
 |---|---|---|
 | `area_search.turbo_state` | `_restoreTurboState` (415) | `_doPersist` (333) |
-| `area_search.session_marker` | `_getSessionMarker` (540) | `_getSessionMarker` (548) |
-| `area_search.tracked_windows` | `_trackWindow` (575), `_untrackWindow` (599), `_getTrackedWindowIds` (623) | `_trackWindow` (580), `_untrackWindow` (604), `stopTurbo` (3235, removes) |
+| `area_search.session_marker` | `_getSessionMarker` (549) | `_getSessionMarker` (557) |
+| `area_search.tracked_windows` | `_trackWindow` (584), `_untrackWindow` (608), `_getTrackedWindowIds` (632) | `_trackWindow` (589), `_untrackWindow` (613), `_closeOrphanWindows` (3428, removes — AS-01 shared sweep) |
 
 ### Timers and intervals
 - **`_persistDebounceTimer`** (line 372): trailing-edge debounce timer (100 ms). Cleared in `_schedulePersist`. Persistence guarantee at process death is NOT provided — covered by leading-edge fire (BG-9).
@@ -456,8 +469,8 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 - **Detail-fetcher drain polling** (line 1489): `await sleep(500)` loop up to `timeoutMs` (default 15 s from `CONFIG.areaSearch.drainTimeoutMs`).
 - **Run-loop batchDelay sleep** (line 1889): default 300 ms between batches.
 - **Pause poll** (line 1575): `await sleep(500)` while `isPaused`.
-- **`finishTurbo` race-fix sleep** (line 3026): `await new Promise(r => setTimeout(r, 150))` between final `broadcastProgress` and `area_search_complete`.
-- **TimerRegistry cleanup**: `stopTurbo` calls `getTimerRegistry().clearByOwner('area-search')` (line 3248). The owner string suggests other modules may register area-search-owned timers; this file does not itself register named timers — relies on inline `setTimeout`.
+- **`finishTurbo` race-fix sleep** (line 3172): `await new Promise(r => setTimeout(r, 150))` between final `broadcastProgress` and `area_search_complete`.
+- **TimerRegistry cleanup**: `stopTurbo` calls `getTimerRegistry().clearByOwner('area-search')` (line 3459). The owner string suggests other modules may register area-search-owned timers; this file does not itself register named timers — relies on inline `setTimeout`.
 - **No `setInterval`** is used in this file.
 
 ### chrome.tabs.* / chrome.windows.* / chrome.scripting.* operations
@@ -476,12 +489,12 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 | Line 1913 | `chrome.scripting.executeScript` | Main DOM extraction IIFE (`extractEnhanced`). |
 | Line 2265 | `chrome.scripting.executeScript` | NSA scroll-engine injection. |
 | Line 2886 | `chrome.scripting.executeScript` (fallback) | Set `__GHOST_SCROLL_COMPLETE__` on injection failure. |
-| Line 2909 | `chrome.runtime.sendMessage` | `area_search_progress` broadcast. |
-| Line 3028 | `chrome.runtime.sendMessage` | `area_search_complete` broadcast. |
-| Line 3068 | `fetch` (nominatim.openstreetmap.org) | Geocoding fallback. |
-| Line 3202 | `chrome.tabs.remove` | `stopTurbo` STEP 1: close tracked openTabs ids. |
-| Line 3227 | `chrome.windows.remove` | `stopTurbo` STEP 2: B3-3 marker-tracked fallback close. |
-| Line 3235 | `chrome.storage.session.remove` | Wipe tracked-windows ledger post-cleanup. |
+| Line 3025 | `chrome.runtime.sendMessage` | `area_search_progress` broadcast. |
+| Line 3174 | `chrome.runtime.sendMessage` | `area_search_complete` broadcast. |
+| Line 3232 | `fetch` (nominatim.openstreetmap.org) | Geocoding fallback (AS-03: `Accept-Language` only — forbidden `User-Agent` header removed). |
+| Line 3399 | `chrome.tabs.remove` | `_closeOrphanWindows` STEP 1: close tracked openTabs ids (AS-01 — shared by stopTurbo / respawn / finishTurbo). |
+| Line 3420 | `chrome.windows.remove` | `_closeOrphanWindows` STEP 2: B3-3 marker-tracked fallback close. |
+| Line 3428 | `chrome.storage.session.remove` | Wipe tracked-windows ledger post-cleanup. |
 
 ### Broadcasts (chrome.runtime.sendMessage out-going)
 | Action | Site | Purpose |
@@ -490,8 +503,8 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 | `area_search_warning` (max-wait) | line 966 | Captcha-pause warning (B12-1). |
 | `area_search_warning` (`type:'high_wake_fail_rate'`) | line 1547 | Silent-degradation alarm (F-01b). |
 | `save_business_batch` | line 1232 | Persistence via background dispatcher (fallback when no `saveHandler`). |
-| `area_search_progress` | line 2909 | Per-batch progress, called repeatedly. |
-| `area_search_complete` | line 3028 | Final completion event (after OBS-4 race-fix sleep). |
+| `area_search_progress` | line 3025 | Per-batch progress, called repeatedly. |
+| `area_search_complete` | line 3174 | Final completion event (after OBS-4 race-fix sleep). |
 
 All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist" error when UI is closed.
 
@@ -502,18 +515,19 @@ All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist"
 | Fix ID | Location(s) | Summary |
 |---|---|---|
 | **B3-1** | 269–501, 1041, 1568–1571, 1620–1624, 1740–1745, 1772–1773, 1828–1851, 3208 | TURBO_STATE eviction-safe persistence via Proxy + debounce; nested writes require clone-mutate-replace or explicit `_schedulePersist()`. |
-| **B3-3** | 507–639, 1042–1045, 1107–1119, 3211–3243 | Window-marker ledger so `stopTurbo` fallback closes only OUR windows, never user-owned Maps tabs. |
+| **B3-3** | 517–649, 1042–1045, 1107–1119, 3408–3436 | Window-marker ledger so the orphan sweep (`_closeOrphanWindows` STEP 2, ex-stopTurbo fallback) closes only OUR windows, never user-owned Maps tabs. |
 | **BG-9** | 346–376 | Leading-edge + trailing-edge debounce on `_schedulePersist` (was trailing-only — eviction within 100 ms lost writes). Commit `fbdef8b`. |
 | **C8** | 113, 145–193, 204 | Unified `CircuitBreaker` replaces ad-hoc CAPTCHA breaker. |
-| **C-002 (TSM mutex)** | 505, 1859, 3196 | `tabCleanupMutex` serializes run-loop finally and `stopTurbo` cleanup paths. |
+| **C-002 (TSM mutex)** | 514, 1963–1968, 3393 | `tabCleanupMutex` serializes run-loop finally and the AS-01 shared sweep (`_closeOrphanWindows`) used by stopTurbo / respawn / finishTurbo. |
 | **F-01b** | 1537–1558, 1614–1625 | `_recordWakeOutcome` surfaces high observer-wake-failure rate via `area_search_warning`. |
 | **F-02** | 1438–1444, 1464–1506, 1812–1823, 1844–1849 | Degraded-drain detection: distinguish dead tabs (mid-flight) from drain timeouts. |
-| **F-03** | 642–651, 1561–1563, 1786–1791, 1864–1868, 1899–1904, 3185–3193 | Run-loop lifecycle sentinel — `stopTurbo` awaits in-progress batch finally before resetting state. |
-| **H-002** | 1869–1882, 3246–3249 | Progressive memory cleanup every 5 batches + TimerRegistry `clearByOwner` on stop. |
+| **F-03** | 652–665, 1653, 1894–1904, 1963–1970, 2007–2010, 3443–3451 | Run-loop lifecycle sentinel — `stopTurbo` awaits in-progress batch finally before resetting state. |
+| **H-002** | 1869–1882, 3457–3460 | Progressive memory cleanup every 5 batches + TimerRegistry `clearByOwner` on stop. |
 | **H-01** | 2101–2121 | Local dedup key (`url.split('?')[0]`) decoupled from payload (full URL) so background's `getCanonicalDbKey` sees `!1s` data-param. |
 | **H-02** | 1517–1522 | `_applyBatchStatsToTurbo` counts unique-saved, adds `duplicatesFound`. |
-| **BGW-H3** | 1039–1041, 3195–3209 | Race-safe tab cleanup using `openTabs` Set + mutex. |
-| **BGW-C1** | 2001–2013 | Architectural note: `normalizePhone` intentionally duplicated from `lib/phone-normalizer.js` (page-context can't import). |
+| **BGW-H3** | 1124–1127, 3453–3455 | Race-safe tab cleanup using `openTabs` Set + mutex; the inline stopTurbo sweep moved into `_closeOrphanWindows` (AS-01), called with label `'BGW-H3'`. |
+| **BGW-C1** | 2102–2114 | Architectural note: `normalizePhone` intentionally duplicated from `lib/phone-normalizer.js` (page-context can't import). |
+| **PHONE-01** (2026-06-09) | 2113, 2134–2142 | Inline page-context `normalizePhone` 06/07 branch fixed: was `'+33' + cleaned.substring(1)` (French mobile), now `'+39 ' + areaCode + ' ' + subscriber` (Italian landline — Rome=06, 07). Sync-note comment bumped to `Last synced: 2026-06-09`. Mirrors the IT default in `lib/phone-normalizer.js`. |
 | **B5-6** | 1928–1931 | `looksLikeDomain` TLD upper bound 6 → 24 (modern ICANN TLDs). |
 | **MCP-B** | 2180–2229 | `extractEnhanced` address extraction now anchored on `.W4Efsd` rows; selects shortest matching candidate; expanded prefix list with regional Italian street types. |
 | **B12-1** | 963–972 | UI listener for `area_search_warning` after max circuit-wait attempts. |
@@ -522,10 +536,13 @@ All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist"
 | **BUG-008** | 1699–1700 | Switched extraction inner-batch size from hard-coded 20 to `MESSAGE_LIMITS.MAX_BATCH_SIZE`. |
 | **BUG-021** | 48–50 | Removed unused `normalizePhone` import (lives only inline). |
 | **BLOCK-9 / LOW-001** | 692–702 | `CITIES` lookup table doc + future-improvement note for dynamic geocoding. |
-| **OBS-4** (commit `a1c1fd3`) | 33–39, 2927–3038 | `finishTurbo` reconciles dialog stats with DB-truth (`dbInstance.getAllBusinesses`); fixes Bugs G/H (overcount) and Finding I (UI/dialog race) via 150 ms post-broadcast sleep. |
-| **OBS-5** (commit `8bfef01`) | 2961–2990 | Instrument `getAllBusinesses` latency in `finishTurbo` (per-phase `performance.now()` + first-record-size sampling). |
+| **OBS-4** (commit `a1c1fd3`) | 33–39, 3043–3196 | `finishTurbo` reconciles dialog stats with DB-truth (`dbInstance.getAllBusinesses`); fixes Bugs G/H (overcount) and Finding I (UI/dialog race) via 150 ms post-broadcast sleep. |
+| **OBS-5** (commit `8bfef01`) | 3077–3126 | Instrument `getAllBusinesses` latency in `finishTurbo` (per-phase `performance.now()` + first-record-size sampling). |
 | **d4e0a79** | 3119–3146 | Strict outer-bound on tile filter in `generateGrid`. Includes failsafe to emit origin if all candidates rejected. |
 | **2026-05-15 TLA revert** (commit `c2d44b0`) | 477–500 | `_restoreTurboState` converted from top-level `await` to fire-and-forget; eviction-recovery dispatched in `.then()`. Chrome MV3 SW rejects TLA (status code 3). |
 | **v9.11** | 1343–1558, 1606–1625, 1793–1852 | Detail-fetch mirror: wake observer in each popup tab, drain in-flight detail fetches before closing tabs. Fixes Area Search ~22% phone coverage to mirror manual mode's ≥99%. |
 | **v9.8+** (manifest-injected observer pipeline) | Cross-file context | This file no longer drives XHR scroll-capture; relies on observer + detail-fetcher injected by manifest. |
-| **fix-area-search-wrong-center 01-01** (2026-05-28) | 703–842, 3040–3120, EXPORTS | Root Cause A: `getCoords` Nominatim query `limit=1`→`limit=10&addressdetails=1`; blind `data[0]` → pure rank-preserving `selectGeocodeResult` (settlement-preferring, rejects province/region centroids, 1.2° gate on non-settlements). `CITIES` now read-only; runtime geocodes cached in new `GEOCODE_CACHE` (Fix A-CF3, no more curated-table poisoning). `generateGrid` untouched. Lock: `tests/run-area-search-geocode-node.mjs`. |
+| **fix-area-search-wrong-center 01-01** (2026-05-28) | 703–842, 3198–3280, EXPORTS | Root Cause A: `getCoords` Nominatim query `limit=1`→`limit=10&addressdetails=1`; blind `data[0]` → pure rank-preserving `selectGeocodeResult` (settlement-preferring, rejects province/region centroids, 1.2° gate on non-settlements). `CITIES` now read-only; runtime geocodes cached in new `GEOCODE_CACHE` (Fix A-CF3, no more curated-table poisoning). `generateGrid` untouched. Lock: `tests/run-area-search-geocode-node.mjs`. |
+| **AS-01** (2026-06-10) | 496–505, 3182–3192, 3368–3438, 3455, 3500 | New internal helper `_closeOrphanWindows(label)` — mutex-protected idempotent sweep of `openTabs` + the B3-3 marker ledger, extracted from `stopTurbo` and now called at ALL lifecycle boundaries: `stopTurbo` (`'BGW-H3'`), eviction-recovery respawn (`'TURBO_STATE respawn'`, BEFORE the `runTurboV3` relaunch), `finishTurbo` (`'TURBO finalize'`, BEFORE `resetTurboState()`). Exported for tests (`tests/run-area-search-orphan-cleanup-as01-node.mjs`). Deliberate non-fix: the interrupted batch is REDONE, not skipped — dedup makes it idempotent. |
+| **AS-02** (2026-06-10) | 3012–3023, 3359–3366 | `broadcastProgress` idle guards: `percent` only when `total>0` (was `NaN` → "null%" in UI) and `elapsed` null-checks `startTime` (was epoch-sized). `pauseTurbo`/`resumeTurbo` early-return `{status:'idle'}` when `!isRunning` (no more spurious idle broadcasts; contract-safe — UI ignores response shape). |
+| **AS-03** (2026-06-10) | 3232–3245 | Removed the forbidden custom `User-Agent` header on the Nominatim `fetch` — Chrome silently dropped it (compliance was simulated); `Accept-Language` retained. Real Nominatim-policy mitigation is the call pattern (one request per search start + allow-list/cache/coord fast paths). |
