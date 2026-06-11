@@ -541,6 +541,15 @@ export class DOMObserver {
                 if (result.fields.website) fields.website = result.fields.website;
                 if (result.fields.address) fields.address = result.fields.address;
                 if (result.fields.rating != null) fields.rating = result.fields.rating;
+                // DEBT-CSV-1 FIX (2026-06-11): forward the three fields the
+                // detail-fetcher already extracts but this whitelist used to
+                // drop, killing them at boundary 1. The v9.12 hole-filling
+                // merge in _doEnrichmentMerge (background/index.js) and the
+                // hoursFound/hoursMissing telemetry were built for them and
+                // sat unreachable. Guards mirror the merge's own.
+                if (result.fields.reviewCount != null) fields.reviewCount = result.fields.reviewCount;
+                if (result.fields.hoursRaw) fields.hoursRaw = result.fields.hoursRaw;
+                if (result.fields.hoursDaysFound != null) fields.hoursDaysFound = result.fields.hoursDaysFound;
                 // EXP-01 FIX (2026-06-10): propagate the card-URL coordinates
                 // (already parsed into `ids` and REQUIRED by the detail-fetch
                 // payload) into the enrichment. Pre-fix only the JSPB state

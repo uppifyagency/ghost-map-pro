@@ -1631,14 +1631,22 @@ async function _doEnrichmentMerge(existing, fields, dbKey) {
     }
     // v9.12 Wave 1.1 (2026-05-08): reviewCount captured by anchor-based rating
     // regex, paired with rating in pb (rating,reviewCount tuple).
-    if ((merged.reviewCount == null || merged.reviewCount === '') && f.reviewCount != null) {
+    // DEBT-CSV-1 (2026-06-11): now reachable (observer forwards the field).
+    // Type-validated like EXP-01 lat/lng above — same trust boundary (the
+    // MAIN-world postMessage bridge is page-forgeable, and reviewCount lands
+    // UNESCAPED in the CSV Reviews cell, so a non-numeric value would be a
+    // formula-injection vector).
+    if ((merged.reviewCount == null || merged.reviewCount === '') && f.reviewCount != null
+        && typeof f.reviewCount === 'number' && Number.isFinite(f.reviewCount) && f.reviewCount >= 0) {
         merged.reviewCount = f.reviewCount;
     }
     // v9.12 Wave 1: hours raw from /maps/preview/place pb response. Telemetry
     // tracks parse hit rate so smoke run reveals if the regex pattern matches
     // real Maps responses (PROVISIONAL — see content/gmb/detail-fetcher.js).
+    // hoursRaw needs no type guard here: the CSV cell goes through escapeCsv.
     if (!merged.hoursRaw && f.hoursRaw) merged.hoursRaw = f.hoursRaw;
-    if (merged.hoursDaysFound == null && f.hoursDaysFound != null) {
+    if (merged.hoursDaysFound == null && f.hoursDaysFound != null
+        && typeof f.hoursDaysFound === 'number' && Number.isFinite(f.hoursDaysFound)) {
         merged.hoursDaysFound = f.hoursDaysFound;
     }
     if (f.hoursRaw) {

@@ -47,9 +47,9 @@ None. Pure module: only imports and function declarations.
 | 6 | `Scrape Status` | ternary on `b.emailScraped` / `b.email` → `'success'`/`'no_email'`/`'pending'` (P2-004 fix, line 303) |
 | 7 | `Partita IVA` | `formatPartitaIvaForCsv(b.partitaIva)` — Italian B2B |
 | 8 | `Codice Fiscale` | `formatPartitaIvaForCsv(b.codiceFiscale)` — Italian B2B, same formatter |
-| 9 | `Opening Hours` | `b.openingHours` via `escapeCsv` (legacy DOM hours snippet) |
+| 9 | `Opening Hours` | `b.openingHours \|\| b.hoursRaw` via `escapeCsv` (legacy DOM hours snippet; detail-fetcher `hoursRaw` back-fill since DEBT-CSV-1 2026-06-11) |
 | 10 | `Rating` | `b.rating` raw (no escape) |
-| 11 | `Reviews` | `b.reviews` raw |
+| 11 | `Reviews` | `(b.reviews ?? b.reviewCount) \|\| ''` raw — card-extracted `reviews` wins; detail-fetcher `reviewCount` back-fills only when `reviews` is nullish (`??` keeps a card 0 from being masked; trailing `\|\| ''` preserves the historical 0/null → empty cell). DEBT-CSV-1 2026-06-11 |
 | 12 | `Address` | `escapeCsv` |
 | 13–16 | `Facebook`, `Instagram`, `Twitter`, `LinkedIn` | `b.social?.{facebook,instagram,twitter,linkedin}` via `escapeCsv` |
 | 17 | `Google Maps URL` | `escapeCsv` |
@@ -126,7 +126,7 @@ Formula-injection prevention is **not implemented in this file**. It is owned by
 **Fields that DO NOT pass through `escapeCsv`** (and therefore rely on their formatter to be safe):
 - Column 3 `Phone` — `formatPhoneForCsv(b.phone)` (from `lib/phone-normalizer.js`). Italian-aware, normalizes to `+39 …` form for CSV; expected to never produce a leading dangerous character because phone strings start with digits or `+`.
 - Column 7 `Partita IVA` and Column 8 `Codice Fiscale` — `formatPartitaIvaForCsv` (same module). Italian VAT IDs / fiscal codes are alphanumeric so no formula-injection vector under normal data, but worth flagging that no defensive escape is layered on top.
-- Columns 10 `Rating`, 11 `Reviews` — raw `b.rating || ''` / `b.reviews || ''` (lines 308–309). Expected to be numeric; would be a vector if a poisoned record stored e.g. `"=SUM(A1)"` as the rating.
+- Columns 10 `Rating`, 11 `Reviews` — raw `b.rating || ''` / `(b.reviews ?? b.reviewCount) || ''`. Expected to be numeric; would be a vector if a poisoned record stored e.g. `"=SUM(A1)"` as the rating. **Mitigation for the `reviewCount` half (DEBT-CSV-1, 2026-06-11):** `_doEnrichmentMerge` type-validates `f.reviewCount` (`typeof number`, finite, ≥ 0 — EXP-01 standard) before persisting, since the MAIN-world postMessage bridge is page-forgeable. `b.reviews` (card DOM `parseInt`) remains as before.
 - Column 18 `Scraped At` — ISO string from `Date#toISOString()` (line 315). Safe by construction.
 - Columns 26–27 `Latitude`/`Longitude` — `serializeCoordinate` returns either a float-string or empty (line 230). Safe.
 

@@ -385,7 +385,7 @@ Cose fattibili in < 1 giornata ciascuna, con riferimento agli smell.
 | QW-17 | Correggere conteggio città in `geo-grid.js` header (61 non 65) | lib/geo-grid | 5 min | §2.10 |
 | QW-18 | Profile area-search 10 celle: tabs.create vs tabs.update | runtime | 1h | §5.2 |
 | QW-19 | Inventory `chrome.runtime.sendMessage` orfani (azioni inviate ma mai gestite) | grep | 1h | — |
-| QW-20 | Wire-or-remove merge morto `reviewCount`/`hoursRaw`/`hoursDaysFound` (`index.js:1551-1560` mai raggiunto; strozzato a `observer.js:493-497`) | bg/index + content/observer | 30 min (remove) / 1h (wire) | App. D / DEBT-CSV-1 |
+| QW-20 | ✅ RISOLTO 2026-06-11 (decisione: WIRE) — observer inoltra i 3 campi, merge + telemetria vivi, numerici type-validati, CSV via fallback colonne esistenti. Vedi DEBT-CSV-1. | bg/index + content/observer + exporters | fatto | App. D / DEBT-CSV-1 |
 
 **Quick wins totali:** ~12h (1.5 giornate). Coprono ~60% degli smell rilevati.
 
@@ -538,13 +538,13 @@ CSV: 49 → **51 colonne**. Fix collaterale: count-guard stale in `tests/run-r-d
 
 ## Smentito durante l'audit
 
-Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (detail-fetcher) fossero "salvati in DB" via `index.js:1551-1558`. **Falso.** Il detail-fetcher li produce, ma muoiono al **confine 1** (`observer.js:497-500` inoltra solo 4 campi). Quindi non raggiungono mai `_doEnrichmentMerge` → **il merge a `index.js:1551-1558` è codice morto** (verificato: zero occorrenze di quei campi in un payload `business_enrichment`). Nota: il `reviewCount` a `data-exporter.js:182` è un campo DIVERSO (la review-count per-fascia dell'istogramma prezzi, da `inner[4][9]`), non quello del detail-fetcher.
+Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (detail-fetcher) fossero "salvati in DB" via `index.js:1551-1558`. **Falso.** Il detail-fetcher li produce, ma muoiono al **confine 1** (`observer.js:497-500` inoltra solo 4 campi). Quindi non raggiungono mai `_doEnrichmentMerge` → **il merge a `index.js:1551-1558` è codice morto** (verificato: zero occorrenze di quei campi in un payload `business_enrichment`). Nota: il `reviewCount` a `data-exporter.js:182` è un campo DIVERSO (la review-count per-fascia dell'istogramma prezzi, da `inner[4][9]`), non quello del detail-fetcher. **AGGIORNAMENTO 2026-06-11: il confine 1 è stato cablato (DEBT-CSV-1 risolto, vedi tabella sotto) — questo paragrafo descrive lo stato PRE-fix.**
 
 ## DEBT residui ancora aperti
 
 | ID | Severity | Status | Note |
 |---|---|---|---|
-| **DEBT-CSV-1** | P2 | ⏳ aperto | `index.js:1551-1558` merge morto per `hoursRaw`/`reviewCount`/`hoursDaysFound`. Decidere: (a) cablare `observer.js:497-500` a inoltrarli + aggiungere colonne, oppure (b) rimuovere il merge morto. |
+| **DEBT-CSV-1** | P2 | ✅ RISOLTO 2026-06-11 (WIRE) | Scelta (a), variante fallback: l'observer (`_maybeFireDetailFetch`) ora inoltra `reviewCount`/`hoursRaw`/`hoursDaysFound` (guard speculari al merge); `_doEnrichmentMerge` type-valida i numerici (standard EXP-01 — bridge postMessage forgiabile, `reviewCount` arriva non-escapato nella cella Reviews); CSV via **fallback nelle colonne same-semantics esistenti** (`Reviews` = `(b.reviews ?? b.reviewCount) \|\| ''`, `Opening Hours` = `b.openingHours \|\| b.hoursRaw \|\| ''`) invece di colonne near-duplicate — 53 colonne invariate. `hoursDaysFound` resta DB/telemetria-only. JSON export spreada il record intero (nessuna modifica). Test: `tests/run-debt-csv1-detail-fields-node.mjs` (25 check). Review avversariale: NON CONFUTATO; suoi rilievi (sync docs, misnomer `_tryEnrichDetail`→`_maybeFireDetailFetch`, hardening numerici) applicati pre-commit. Nota fuori scope: `lib/opportuni-auth.js` `reviews: safe.reviews ?? null` non fa back-fill da `reviewCount` (sync Opportuni può mandare null dove il CSV mostra il valore). |
 | **DEBT-CSV-2** | P3 | ⏳ aperto (low value) | Campi watcher ancora estratti-ma-non-mergiati, valore basso: `addressFull` (`inner[18]`), `addressLine1/2` (`inner[2][0..1]`), `street` (`inner[82][1]`), `languageCode` (`inner[110]`), `reviewsText` (`inner[4][3][1]`), `reviewsUrl` (`inner[4][3][0]`). Lasciati intenzionalmente. **Correzione 2026-05-28:** `primaryCategory` (`inner[13][0]`) era elencato qui ma **non** è droppato — è consumato come fallback `category` a `observer.js:1050→1068` (`stateCategory`), stesso pattern-ombra di `addressFormatted` pre-fix: popola il campo condiviso `category` solo quando il valore DOM è vuoto, altrimenti è sovrascritto silenziosamente. Value-flow in campo rinominato, non drop (verificato via grep). |
 
 ---
