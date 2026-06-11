@@ -592,6 +592,25 @@ Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (deta
 
 Test dedicato: `tests/run-forensic-phase0-residuals-node.mjs` (static + replica commit-time-abort + end-to-end filtro Retry Failed). Review avversariale: RES-1/RES-2 NON CONFUTATI nel merito; razionale `_transaction` corretto su suo rilievo (lì non c'era hang — handler difensivo) e log-triplo deduplicato.
 
+## Fase 1 purge — dead code rimosso (2026-06-11, HANDOFF §3.C)
+
+Verifica "zero importer di produzione" rifatta a HEAD prima di ogni cancellazione. Rimossi:
+
+| Cosa | LOC | Note |
+|---|---|---|
+| `lib/RequestContext.js` | 574 | zero importer; tolto anche dalla lista-scan di `run-bulk-falsy-defaults-lint-node.mjs` |
+| `lib/EmailValidator.js` | 277 | quality-scoring irraggiungibile |
+| `lib/TimerRegistry.js` | 398 | + drain-teatro in `area-search.stopTurbo` (H-002 metà registry): nessun sito registrava timer con owner `'area-search'`, bucket sempre vuoto |
+| `content/gmb/scroller.js` | 109 | `performance.test.js` usa una INLINE COPY, non importa |
+| `background/email-scraping-controller.js` | 34 | dead extraction mai cablata; rimosso anche il describe M2-BUG5 che testava solo il modulo morto |
+| `db.batchSave` + `_batchSaveInternal` + `BatchSaveMutex` | ~150 | zero caller di produzione (ogni write passa da `saveBusiness`); rimossi anche `run-batchsave-preventdefault-node.mjs`, `run-batchsave-mutex-node.mjs` (testava copia inline della classe cancellata), 2 describe in `bugfix_test.js`, 1 test in `db.test.js` (caller browser-harness trovato dalla review avversariale) |
+| `Trend_ghost/` (24 file), `proposta/` (solo .DS_Store) | 4.4k | archiviati (recuperabili da git history) |
+| 7 `.DS_Store` + `.agent/` (34 file) | — | untracked via `git rm --cached` (gitignore già li copriva) |
+
+**Lezioni conservate dal codice batchSave rimosso** (per chi dovesse reintrodurre scritture batch): B8-1 — in un batch IDB multi-put serve `event.preventDefault()` nel `request.onerror` o un singolo errore aborta l'intera transazione (MDN best practice); B8-5/M3-001 — un mutex con acquire senza timeout deadlocka per sempre se l'holder muore (default 60s, override per caller); M6-INT3 — ogni path di scrittura DEVE normalizzare `googleMapsUrl` come `saveBusiness` (oggi pinnato da `tests/url_canonical.test.js` + `run-url-normalizer-bug2-node.mjs`).
+
+**Deliberatamente NON rimossi:** `lib/EmailExtractor.js` (reference dei parity-test `_stripIdentifierPrefix`, destinato a diventare SSOT vivo in DEBT-1); sottosistema webhook ExportAPI (QW-15 resta **decisione utente**: register/list/unregister sono API esterne funzionanti e il codice SSRF è nella lista don't-touch §7 — vedi sotto); `ui/sidepanel-reset.js` (vivo nei test); riferimenti già-morti a batchSave in `tests/security-tests.js` (file non caricato da nessun HTML — candidato a purge futuro).
+
 ### Nuovo residuo aperto emerso dalla review
 
 | ID | Severity | Status | Note |

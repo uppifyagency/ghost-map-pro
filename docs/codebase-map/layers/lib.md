@@ -44,10 +44,10 @@
 **Fix:** BUG-AS — `??` per gestire default falsy zero.
 
 ### `lib/Mutex.js` (~85 LOC)
-**Purpose:** Mutex per accesso esclusivo (atomicità su DB batch saves, webhook register, TurboStateMachine, half-open transitions BG-14).
+**Purpose:** Mutex per accesso esclusivo (webhook register, TurboStateMachine, half-open transitions BG-14).
 
-### `lib/TimerRegistry.js` (~399 LOC)
-**Purpose:** Auto-clear intervalli dopo 5 errori consecutivi (fix LIB-14/SEC-10), leak detection.
+### ~~`lib/TimerRegistry.js`~~ — RIMOSSO (FASE-1 PURGE 2026-06-11)
+Unico consumer era il drain-teatro in `area-search.stopTurbo` (bucket sempre vuoto, nessun registrante).
 
 ### `lib/RobotsCompliance.js` (~385 LOC)
 **Purpose:** Validazione URL contro robots.txt; R12 user-agent alignment; BUG-RC: regex '?' escaping.
@@ -68,8 +68,8 @@
 **Features:** R7 Cloudflare hex decoding; OBS-3 Italian identifier stripping (CF/P.IVA prefix; commit `3ce8b1d`); deobfuscation multi-tier; TLD-cleaning left-to-right-first.
 **Recent fix:** LIB-9 explicit operator precedence in prefix cleanup.
 
-### `lib/EmailValidator.js` (~278 LOC)
-**Purpose:** Scoring 0-100; blacklist (14 placeholder italiani); tracking-domain detection.
+### ~~`lib/EmailValidator.js`~~ — RIMOSSO (FASE-1 PURGE 2026-06-11)
+Quality-scoring irraggiungibile, zero importer.
 
 ### `lib/geo-grid.js` (~468 LOC)
 **Purpose:** Generazione griglia esagonale/quadrata; 65+ città italiane preconfigurate.
@@ -117,8 +117,8 @@
 ### `lib/devLogger.js` (~170 LOC)
 **Purpose:** Fire-and-forget logger a `localhost:9876/log` con batching 100ms; auto-backoff dopo 5 fail; tag source (SW/UI/CS/MW).
 
-### `lib/RequestContext.js` (574 LOC)
-**Purpose:** Logging context unificato + `RequestContextPool` (maxSize=1000, completed=100).
+### ~~`lib/RequestContext.js`~~ — RIMOSSO (FASE-1 PURGE 2026-06-11)
+Zero importer (solo nella lista-scan del lint test, aggiornata).
 
 <!-- lib/TurboStateMachine.js — DELETED (orphan, zero importers; MUTEX-01 2026-06-10).
      Phantom section removed 2026-06-11 (forensic codebase-map sync). The TURBO

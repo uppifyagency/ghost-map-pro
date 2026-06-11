@@ -48,7 +48,7 @@ const FILES_IN_SCOPE = [
     'background/jobQueue.js',
     'lib/SessionPool.js',
     'lib/SystemMonitor.js',
-    'lib/RequestContext.js',
+    // lib/RequestContext.js removed 2026-06-11 (FASE-1 PURGE: zero importers)
     'ui/animations.js'
 ];
 

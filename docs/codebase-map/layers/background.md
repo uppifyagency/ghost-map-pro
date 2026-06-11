@@ -20,7 +20,6 @@
 | `data-exporter.js` | ~? | CSV/Markdown generation with formula-injection guards, phone/P.IVA normalization. |
 | `PerformanceMonitor.js` | ~? | Passive metrics collection (job duration, error histograms). |
 | `message-validator.js` | ~? | M2-SEC1 sender authentication, destructive action gating. |
-| `email-scraping-controller.js` | ~? | Thin wrapper for keepalive alarm lifecycle. |
 | `sw.js` | 3 | Module entry point (per fix `c2d44b0` — TLA rimosso). |
 
 **Content scripts (`content/gmb/`)** — split between ISOLATED + MAIN world:

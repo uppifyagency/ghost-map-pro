@@ -4,46 +4,12 @@ import { describe, test, expect } from './test-utils.js';
 // 23 browser suites. The five helpers under test live on as NAMED exports in
 // email-scraper-v2.js — same behavioral contract, so the assertions are kept.
 import * as emailScraper from '../background/email-scraper-v2.js';
-import { JobQueue } from '../background/jobQueue.js';
-import { createEmailScrapingController } from '../background/email-scraping-controller.js';
 
-// =====================================================
-// M2-BUG5: stopEmailScraping must call stopKeepAlive
-// =====================================================
-describe('stopEmailScraping calls stopKeepAlive and halts alarm', () => {
-
-    test('GIVEN scraping is active WHEN stopEmailScraping executes THEN keepalive alarm is cleared AND queue is paused', () => {
-        // Setup: mock chrome.alarms as driven port spy
-        const alarmsCleared = [];
-        const originalAlarms = window.chrome.alarms;
-        window.chrome.alarms = {
-            clear: (name) => {
-                alarmsCleared.push(name);
-                return Promise.resolve(true);
-            },
-            create: () => {},
-            onAlarm: { addListener: () => {} }
-        };
-
-        // Setup: real JobQueue (collaborator)
-        const jobQueue = new JobQueue({ testMode: true });
-
-        // Create controller with injected dependencies
-        const controller = createEmailScrapingController({ jobQueue, chromeAlarms: chrome.alarms });
-
-        // Act: stop email scraping through the driving port
-        const result = controller.stopEmailScraping();
-
-        // Assert: queue is paused
-        expect(result.status).toBe('paused');
-
-        // Assert: keepalive alarm was cleared (observable side effect at driven port)
-        expect(alarmsCleared).toContain('keepalive');
-
-        // Cleanup
-        window.chrome.alarms = originalAlarms;
-    });
-});
+// FASE-1 PURGE (2026-06-11): the M2-BUG5 describe block was removed together
+// with background/email-scraping-controller.js — the controller was a dead
+// extraction never wired into production (index.js owns the keepalive
+// lifecycle directly, with the forensic #5 per-holder refcount). The block
+// only tested the dead module itself. The JobQueue import went with it.
 
 describe('EmailScraper', () => {
     test('should validate scrapable URLs', () => {

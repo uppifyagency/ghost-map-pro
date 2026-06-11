@@ -1,6 +1,6 @@
 # lib/db.js (1478 LOC)
 
-> **Role:** IndexedDB data layer. Singleton `Database` class that opens a per-install database (`AppDataStore_<dbId>`) at version 3, runs sequential migrations, exposes business/jobs/settings stores. Batch writes are guarded by a queue-based `BatchSaveMutex` with timeout. Migration v3 adds a `hasWebsite` boolean index (B8-3) so `getBusinessesWithoutWebsite` becomes O(log N). Includes server-side filter helpers (B10-3) that return only URL identifiers to bound IPC payload size.
+> **Role:** IndexedDB data layer. Singleton `Database` class that opens a per-install database (`AppDataStore_<dbId>`) at version 3, runs sequential migrations, exposes business/jobs/settings stores. Migration v3 adds a `hasWebsite` boolean index (B8-3) so `getBusinessesWithoutWebsite` becomes O(log N). Includes server-side filter helpers (B10-3) that return only URL identifiers to bound IPC payload size.
 > **Consumed by:** `background/index.js`, `background/email-scraper-v2.js`, `background/website-extractor.js`, `background/data-exporter.js`, `background/area-search.js`, `Trend_ghost/background/area-search.js`, `Trend_ghost/background/sw.js`, `tests/bugfix_test.js`, `tests/db.test.js`.
 
 ## Module-level
@@ -20,8 +20,8 @@
 
 ## Classes
 
-### `class BatchSaveMutex` — line 65
-- **Type:** class (not exported; used internally by `Database.batchSave`).
+### ~~`class BatchSaveMutex`~~ — REMOVED (FASE-1 PURGE 2026-06-11)
+- Removed together with `batchSave`/`_batchSaveInternal`: zero production callers (every live write path goes through `saveBusiness`, one record per transaction). The B8-1/B8-5/M3-001 lessons are recorded in `FINDINGS.md` ("Fase 1 purge") and in git history.
 - **Role:** Mutex with timeout to prevent permanent deadlocks (M3-001).
 
 #### Instance state (constructor, line 66)
@@ -42,7 +42,6 @@
 
 #### Instance state (constructor, line 328)
 - `this.db: IDBDatabase|null`, `this.dbName: string` (initially `CONFIG.db.name`), `this.initPromise: Promise|null`.
-- `this.batchSaveMutex: BatchSaveMutex` (line 334) — mutex protecting `batchSave`.
 
 #### `async init()` — line 348
 - **Fast path:** returns `this.db` if already initialized.
@@ -116,15 +115,7 @@
 #### `async _getStorageInfo()` — line 1235 (private)
 - Uses `navigator.storage.estimate()` to return `{usedMB, quotaMB, usedPercent}`.
 
-#### `async batchSave(businesses, options = {})` — line 1273
-- **SECURITY:** acquires `batchSaveMutex` with `options.mutexTimeoutMs` (default 60 s per B8-5). Always releases in `finally`.
-- Delegates to `_batchSaveInternal`.
-
-#### `async _batchSaveInternal(businesses)` — line 1299 (private)
-- Single `readwrite` transaction over all puts.
-- For each: validates `googleMapsUrl`, normalizes (M6-INT3), sets defaults, derives `hasWebsite` (B8-3), then `store.put(business)`.
-- **B8-1 FIX (2026-05-10), lines 1330–1346:** `request.onerror` calls `event.preventDefault()` so a single put failure does NOT abort the transaction. Pre-fix one bad entry rolled back the entire batch — `{success: N-1, errors: [{index: K}]}` collapsed to `{success: 0, errors: ALL_LOST}`. MDN-documented best practice.
-- Resolves on `transaction.oncomplete` with `{success: businesses.length - errors.length, errors}`. Rejects on `transaction.onerror` or `transaction.onabort`.
+#### ~~`async batchSave(businesses, options = {})`~~ / ~~`async _batchSaveInternal(businesses)`~~ — REMOVED (FASE-1 PURGE 2026-06-11, zero production callers; B8-1/M6-INT3 lessons in FINDINGS "Fase 1 purge" + git history)
 
 #### `close()` — line 1374
 - Calls `this.db.close()`, nulls `db` and `initPromise`.
@@ -132,7 +123,7 @@
 ## Internal functions (non-exported)
 
 ### `_deriveHasWebsite(business)` — line 317
-- Returns `!!(business.website && typeof business.website === 'string' && business.website.trim().length > 0)`. Empty/whitespace/missing → `false`. Used by `saveBusiness` (line 608) and `_batchSaveInternal` so the B8-3 v3 index sees a consistent boolean.
+- Returns `!!(business.website && typeof business.website === 'string' && business.website.trim().length > 0)`. Empty/whitespace/missing → `false`. Used by `saveBusiness` so the B8-3 v3 index sees a consistent boolean.
 
 #### `_isTransientDbError(err)` (module-level, SAVE-DLQ 2026-05-28)
 - Conservative transient-error classifier for the `saveBusiness` retry. Returns `false` for `QuotaExceededError` (never retry a full store) and for any unknown error name; returns `true` only for the allow-list `{TransactionInactiveError, AbortError, UnknownError, InvalidStateError}` or a `connection/database closed` message. Unknown ⇒ non-transient ⇒ fast-fail to dead-letter (zero wasted retries). Const `MAX_SAVE_ATTEMPTS = 3`.
@@ -146,7 +137,7 @@
 
 ## Legacy/top-level exports (lines 1388–1478)
 
-- `initDB`, `saveBusiness`, `getBusinesses` (alias for `getAllBusinesses`), `getBusiness`, `getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `updateBusiness` (with AUDIT FIX #1 parameter validation), `deleteBusiness`, `clearAllBusinesses` (delegates to `clear()`), `getStats`, `getFailedBusinesses` (P3-002 FIX), `batchSave`. All thin wrappers around `dbInstance`.
+- `initDB`, `saveBusiness`, `getBusinesses` (alias for `getAllBusinesses`), `getBusiness`, `getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `updateBusiness` (with AUDIT FIX #1 parameter validation), `deleteBusiness`, `clearAllBusinesses` (delegates to `clear()`), `getStats`, `getFailedBusinesses` (P3-002 FIX). All thin wrappers around `dbInstance`. (`batchSave` wrapper removed 2026-06-11.)
 - `default dbInstance` (line 1478).
 
 ## Persistence touch points
@@ -164,8 +155,7 @@
 
 - **`init` race-safety**: `this.initPromise` is reused so concurrent first-call callers share one in-flight init; only cleared on error.
 - **`saveBusiness` durability**: resolves on `transaction.oncomplete`, NOT on `request.onsuccess` (AUDIT FIX #3).
-- **`batchSave` serialization**: `BatchSaveMutex` enforces single in-flight batch. Default 60 s timeout (B8-5 raised from 30 s — burst-concurrent batches on slow HDD/IO-contention hit false timeouts).
-- **`batchSave` partial-failure isolation**: B8-1 `preventDefault` on `request.onerror` prevents one bad put from rolling back the transaction.
+- ~~`batchSave` serialization / partial-failure isolation~~ — subsystem removed (FASE-1 PURGE 2026-06-11).
 - **Cursor iterators** (`getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getFailedBusinesses`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `getStats`, paginated `getAllBusinesses`) use manual transaction management with `cursor.continue()` per BLOCK-L3 doc.
 - **`hasWebsite` index fallback** (`getBusinessesWithoutWebsite`): graceful degradation to cursor full-scan for pre-v3 databases.
 
@@ -173,17 +163,17 @@
 
 - **PHASE 4 FIX #42 (lines 168–197, 490–502):** Structured migration registry + sequential application from `oldVersion + 1` to `newVersion`.
 - **PHASE 3 FIX #22 (line 747):** Performance indexes (v2 migration).
-- **M3-001 (lines 74–99):** Mutex acquire timeout to prevent permanent deadlocks if holder crashes/hangs.
-- **B8-1 (2026-05-10), lines 1330–1346:** `event.preventDefault()` in `_batchSaveInternal` per-put `onerror` so a single failure doesn't roll back the transaction.
+- **M3-001:** Mutex acquire timeout to prevent permanent deadlocks if holder crashes/hangs. *(code removed with the batchSave purge 2026-06-11 — lesson lives in FINDINGS "Fase 1 purge")*
+- **B8-1 (2026-05-10):** `event.preventDefault()` in `_batchSaveInternal` per-put `onerror` so a single failure doesn't roll back the transaction. *(removed with purge — see FINDINGS)*
 - **B8-2 (lines 399–426):** Surface migration failures to UI via `chrome.storage.session` + one-shot `chrome.runtime.sendMessage`.
-- **B8-3 (lines 263–306, 585–587, 800–878, 1325–1326):** v3 migration adding `hasWebsite` index + backfill; O(N) full-scan → O(log N) index lookup for `getBusinessesWithoutWebsite`. Derived boolean kept consistent by `_deriveHasWebsite` in both `saveBusiness` and `_batchSaveInternal`.
-- **B8-5 (lines 94–98, 1278–1283):** `BatchSaveMutex` default timeout raised 30 s → 60 s; callers can pass `options.mutexTimeoutMs` to override.
+- **B8-3:** v3 migration adding `hasWebsite` index + backfill; O(N) full-scan → O(log N) index lookup for `getBusinessesWithoutWebsite`. Derived boolean kept consistent by `_deriveHasWebsite` in `saveBusiness`.
+- **B8-5:** `BatchSaveMutex` default timeout raised 30 s → 60 s. *(removed with purge — see FINDINGS)*
 - **B10-3 (2026-05-10), lines 928–1000, 1412–1421:** Server-side filter helpers (`getOldEmailedBusinessIds`, `getOldBusinessIds`) returning only URL identifiers to bound IPC payload (Chrome MV3 silent truncation at ~10 MB on 8 MB+ payloads).
 - **BLOCK-4 / CRIT-007 (lines 657–743):** Pagination + async generator for memory-bounded large-dataset access.
 - **AUDIT FIX #1 (lines 1424–1440):** `updateBusiness` exported wrapper validates `business` is non-null and has `googleMapsUrl`.
 - **AUDIT FIX #3 (lines 618–622):** `saveBusiness` resolves on `transaction.oncomplete` (durability) rather than `request.onsuccess`.
 - **SL-003 (lines 372–377):** Consistent `AppDataStore_<dbId>` naming across environments; dev mode tracked separately via `isDevelopment`.
-- **M6-INT3 (line 1319):** Normalize URL in `_batchSaveInternal` to match `saveBusiness` behavior.
+- **M6-INT3:** Normalize URL in `_batchSaveInternal` to match `saveBusiness` behavior. *(removed with purge — `saveBusiness` normalization remains, pinned by `tests/url_canonical.test.js` + `run-url-normalizer-bug2-node.mjs`)*
 - **STRANGE-BEHAVIOR-FIX-003 (line 574):** URL normalization in `saveBusiness` to dedup http/https variants of the same business.
 - **P3-002 (line 1469):** Exports `getFailedBusinesses` for retry functionality.
 - **BLOCK-L3 doc (lines 514–518):** Convention for when to use `_transaction` vs manual cursor transactions.

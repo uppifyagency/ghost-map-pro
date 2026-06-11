@@ -28,7 +28,6 @@
 import { CONFIG } from '../lib/config.js';
 import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
-import { getTimerRegistry } from '../lib/TimerRegistry.js';
 import { Mutex } from '../lib/mutex.js';
 // OBS-4 (2026-05-17): import DB for finalize-time stats reconciliation. The
 // per-batch accumulators (`stats.withWebsite/withPhone`) overcount because
@@ -3562,10 +3561,10 @@ async function stopTurbo() {
     // AS-01: shared sweep helper (was inlined here pre-fix; behavior identical)
     await _closeOrphanWindows('BGW-H3');
 
-    // FIX H-002: Clear all area-search owned timers to prevent memory leaks
-    const timerRegistry = getTimerRegistry();
-    const clearedTimers = timerRegistry.clearByOwner('area-search');
-    console.log(`[TURBO] Cleared ${clearedTimers} area-search timers`);
+    // FASE-1 PURGE (2026-06-11): the H-002 TimerRegistry drain was theater —
+    // nothing ever registered a timer under owner 'area-search', so
+    // clearByOwner always swept an empty bucket. Module deleted; the real
+    // timer/handle cleanup is resetTurboState below.
 
     resetTurboState(); // CRITICAL: Clear memory on stop
     return { status: 'stopped', cleanedUp: true };

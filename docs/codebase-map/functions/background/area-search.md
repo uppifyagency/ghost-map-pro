@@ -11,7 +11,6 @@
 - `CONFIG` from `../lib/config.js` — read-once for `CONFIG.areaSearch.useDetailFetch` / `drainTimeoutMs`.
 - `getSessionPool` from `../lib/SessionPool.js` — fingerprint-rotating session pool.
 - `getStatistics` from `../lib/Statistics.js` — periodic stat logger/persister (instantiated but only assigned; no direct call sites in this file).
-- `getTimerRegistry` from `../lib/TimerRegistry.js` — used inside `stopTurbo` to clear all `area-search`-owned timers.
 - `Mutex` from `../lib/mutex.js` — `tabCleanupMutex` serializes cleanup paths.
 - `dbInstance` from `../lib/db.js` — used inside `finishTurbo` for DB-truth stats reconciliation (OBS-4) and the dead-letter drain re-save.
 - `drainDeadLetter, getDeadLetterCount` from `../lib/saveDeadLetter.js` (SAVE-DLQ 2026-05-28) — finalize-time recovery + queue-depth read.
@@ -253,7 +252,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 
 ### `stopTurbo()` — line 3440
 - **Async:** yes.
-- **Side effects:** sets `isRunning=false`; **awaits `_runLoopSentinel.promise`** if present (F-03); **delegates the mutex-protected sweep to `_closeOrphanWindows('BGW-H3')`** (AS-01 extraction — behavior identical to the pre-fix inline cleanup): (a) closes every tracked `openTabs` id via `chrome.tabs.remove`, (b) closes every marker-tracked window via `chrome.windows.remove` (B3-3 fallback — never closes user tabs), wipes `_TRACKED_WINDOWS_KEY`; then clears all `'area-search'`-owned timers via `getTimerRegistry().clearByOwner`; calls `resetTurboState()`.
+- **Side effects:** sets `isRunning=false`; **awaits `_runLoopSentinel.promise`** if present (F-03); **delegates the mutex-protected sweep to `_closeOrphanWindows('BGW-H3')`** (AS-01 extraction — behavior identical to the pre-fix inline cleanup): (a) closes every tracked `openTabs` id via `chrome.tabs.remove`, (b) closes every marker-tracked window via `chrome.windows.remove` (B3-3 fallback — never closes user tabs), wipes `_TRACKED_WINDOWS_KEY`; calls `resetTurboState()`. *(The TimerRegistry `clearByOwner` drain was removed 2026-06-11 — FASE-1 PURGE: nothing ever registered under owner `'area-search'`, the bucket was always empty.)*
 - **Returns:** `{status:'stopped', cleanedUp:true}`.
 
 ### `getTurboStatus()` — line 3465
@@ -470,7 +469,7 @@ Given the 3,287 LOC, the file decomposes into ten logical sub-systems:
 - **Run-loop batchDelay sleep** (line 1889): default 300 ms between batches.
 - **Pause poll** (line 1575): `await sleep(500)` while `isPaused`.
 - **`finishTurbo` race-fix sleep** (line 3172): `await new Promise(r => setTimeout(r, 150))` between final `broadcastProgress` and `area_search_complete`.
-- **TimerRegistry cleanup**: `stopTurbo` calls `getTimerRegistry().clearByOwner('area-search')` (line 3459). The owner string suggests other modules may register area-search-owned timers; this file does not itself register named timers — relies on inline `setTimeout`.
+- **TimerRegistry cleanup**: REMOVED (FASE-1 PURGE 2026-06-11). The drain was theater — no module ever registered timers under owner `'area-search'`; this file relies on inline `setTimeout` handles cleared by `resetTurboState`.
 - **No `setInterval`** is used in this file.
 
 ### chrome.tabs.* / chrome.windows.* / chrome.scripting.* operations
@@ -522,7 +521,7 @@ All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist"
 | **F-01b** | 1537–1558, 1614–1625 | `_recordWakeOutcome` surfaces high observer-wake-failure rate via `area_search_warning`. |
 | **F-02** | 1438–1444, 1464–1506, 1812–1823, 1844–1849 | Degraded-drain detection: distinguish dead tabs (mid-flight) from drain timeouts. |
 | **F-03** | 652–665, 1653, 1894–1904, 1963–1970, 2007–2010, 3443–3451 | Run-loop lifecycle sentinel — `stopTurbo` awaits in-progress batch finally before resetting state. |
-| **H-002** | 1869–1882, 3457–3460 | Progressive memory cleanup every 5 batches + TimerRegistry `clearByOwner` on stop. |
+| **H-002** | 1869–1882 | Progressive memory cleanup every 5 batches. (The TimerRegistry `clearByOwner` half was removed 2026-06-11 — always-empty bucket.) |
 | **H-01** | 2101–2121 | Local dedup key (`url.split('?')[0]`) decoupled from payload (full URL) so background's `getCanonicalDbKey` sees `!1s` data-param. |
 | **H-02** | 1517–1522 | `_applyBatchStatsToTurbo` counts unique-saved, adds `duplicatesFound`. |
 | **BGW-H3** | 1124–1127, 3453–3455 | Race-safe tab cleanup using `openTabs` Set + mutex; the inline stopTurbo sweep moved into `_closeOrphanWindows` (AS-01), called with label `'BGW-H3'`. |

@@ -126,20 +126,6 @@ describe('Database', () => {
         expect(limited.length).toBe(2);
     });
 
-    test('should batch save businesses', async () => {
-        await dbInstance.clear();
-
-        const businesses = [
-            createTestBusiness({ title: 'Batch 1' }),
-            createTestBusiness({ title: 'Batch 2' }),
-            createTestBusiness({ title: 'Batch 3' })
-        ];
-
-        const result = await dbInstance.batchSave(businesses);
-        expect(result.success).toBe(3);
-        expect(result.errors.length).toBe(0);
-    });
-
     test('should calculate correct stats', async () => {
         await dbInstance.clear();
 

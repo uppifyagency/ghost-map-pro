@@ -49,9 +49,9 @@ Componenti aggiuntivi nella repo:
 | `lib/` | 31 | 15.841 | Utility, infrastructure, domain logic, anti-detection |
 | `ui/` | 14 | 9.296 | Sidepanel + modal + welcome |
 | `offscreen/` | 2 | 587 | Parser HTML in offscreen document |
-| `content/gmb/` | 6 | ~3.300 | Content scripts ISOLATED + MAIN (loader, index, observer, maps-state-watcher, detail-fetcher, scroller) |
+| `content/gmb/` | 5 | ~3.200 | Content scripts ISOLATED + MAIN (loader, index, observer, maps-state-watcher, detail-fetcher) — scroller rimosso 2026-06-11 |
 | `tests/` | 92 | 21.384 | Custom runner + Node smoke runners |
-| `Trend_ghost/` | 16 | 4.398 | PoC standalone — ARCHIVE CANDIDATE |
+| ~~`Trend_ghost/`~~ | — | — | ARCHIVIATO 2026-06-11 (FASE-1 PURGE, recuperabile da git history) |
 | `opportuni-poc/` | 22 | 2.260 | TypeScript (worker + dashboard) |
 | **TOTALE produzione** | **~70** | **~42k** | (escluso tests/Trend_ghost/opportuni-poc) |
 | **TOTALE repo** | **~195** | **~70k** | |
@@ -90,22 +90,22 @@ Documenti in `docs/codebase-map/functions/`. **58 file documentati**, ~10.000 LO
 | offscreen-manager.js | [`functions/background/offscreen-manager.md`](functions/background/offscreen-manager.md) | ~400 | |
 | data-exporter.js | [`functions/background/data-exporter.md`](functions/background/data-exporter.md) | ~400 | |
 | message-validator.js | [`functions/background/message-validator.md`](functions/background/message-validator.md) | ~45 | |
-| email-scraping-controller.js | [`functions/background/email-scraping-controller.md`](functions/background/email-scraping-controller.md) | ~35 | ⚠️ DEAD |
+<!-- email-scraping-controller.js RIMOSSO 2026-06-11 (FASE-1 PURGE) -->
 | PerformanceMonitor.js | [`functions/background/PerformanceMonitor.md`](functions/background/PerformanceMonitor.md) | ~80 | |
 
 ### `lib/` — 31 file
 
 #### Storage & concurrency primitives
-[`functions/lib/db.md`](functions/lib/db.md) · [`functions/lib/SessionPool.md`](functions/lib/SessionPool.md) · [`functions/lib/swState.md`](functions/lib/swState.md) · [`functions/lib/mutex.md`](functions/lib/mutex.md) · [`functions/lib/CircuitBreaker.md`](functions/lib/CircuitBreaker.md) · [`functions/lib/AutoScaler.md`](functions/lib/AutoScaler.md) · [`functions/lib/TimerRegistry.md`](functions/lib/TimerRegistry.md)
+[`functions/lib/db.md`](functions/lib/db.md) · [`functions/lib/SessionPool.md`](functions/lib/SessionPool.md) · [`functions/lib/swState.md`](functions/lib/swState.md) · [`functions/lib/mutex.md`](functions/lib/mutex.md) · [`functions/lib/CircuitBreaker.md`](functions/lib/CircuitBreaker.md) · [`functions/lib/AutoScaler.md`](functions/lib/AutoScaler.md) <!-- TimerRegistry.md rimosso 2026-06-11 (FASE-1 PURGE) -->
 
 #### Domain extraction
-[`functions/lib/SelectorEngine.md`](functions/lib/SelectorEngine.md) · [`functions/lib/EmailExtractor.md`](functions/lib/EmailExtractor.md) · [`functions/lib/EmailValidator.md`](functions/lib/EmailValidator.md) · [`functions/lib/urlNormalizer.md`](functions/lib/urlNormalizer.md) · [`functions/lib/phone-normalizer.md`](functions/lib/phone-normalizer.md) · [`functions/lib/sanitize.md`](functions/lib/sanitize.md)
+[`functions/lib/SelectorEngine.md`](functions/lib/SelectorEngine.md) · [`functions/lib/EmailExtractor.md`](functions/lib/EmailExtractor.md) <!-- EmailValidator.md rimosso 2026-06-11 (FASE-1 PURGE) --> · [`functions/lib/urlNormalizer.md`](functions/lib/urlNormalizer.md) · [`functions/lib/phone-normalizer.md`](functions/lib/phone-normalizer.md) · [`functions/lib/sanitize.md`](functions/lib/sanitize.md)
 
 #### Anti-detection / HTTP
 [`functions/lib/FingerprintGenerator.md`](functions/lib/FingerprintGenerator.md) · [`functions/lib/RobotsCompliance.md`](functions/lib/RobotsCompliance.md) · [`functions/lib/SitemapDiscovery.md`](functions/lib/SitemapDiscovery.md) · [`functions/lib/NavigationHooks.md`](functions/lib/NavigationHooks.md) · [`functions/lib/data-browser-versions.md`](functions/lib/data-browser-versions.md)
 
 #### Monitoring / observability
-[`functions/lib/Statistics.md`](functions/lib/Statistics.md) · [`functions/lib/SystemMonitor.md`](functions/lib/SystemMonitor.md) · [`functions/lib/devLogger.md`](functions/lib/devLogger.md) · [`functions/lib/RequestContext.md`](functions/lib/RequestContext.md)
+[`functions/lib/Statistics.md`](functions/lib/Statistics.md) · [`functions/lib/SystemMonitor.md`](functions/lib/SystemMonitor.md) · [`functions/lib/devLogger.md`](functions/lib/devLogger.md) <!-- RequestContext.md rimosso 2026-06-11 (FASE-1 PURGE) -->
 <!-- TurboStateMachine.md link removed 2026-06-11 (forensic sync): lib/TurboStateMachine.js was deleted as an orphan (MUTEX-01) and its doc with it; the dangling link is gone. -->
 
 #### API / infrastructure
@@ -115,9 +115,9 @@ Documenti in `docs/codebase-map/functions/`. **58 file documentati**, ~10.000 LO
 
 [`functions/ui/sidepanel.md`](functions/ui/sidepanel.md) (🔴 14 commit) · [`functions/ui/storage-modal.md`](functions/ui/storage-modal.md) · [`functions/ui/failed-modal.md`](functions/ui/failed-modal.md) · [`functions/ui/area-search-modal.md`](functions/ui/area-search-modal.md) · [`functions/ui/welcome.md`](functions/ui/welcome.md) · [`functions/ui/messaging.md`](functions/ui/messaging.md) · [`functions/ui/animations.md`](functions/ui/animations.md) · [`functions/ui/dev-bootstrap.md`](functions/ui/dev-bootstrap.md) · [`functions/ui/sidepanel-reset.md`](functions/ui/sidepanel-reset.md) (⚠️ DEAD)
 
-### `content/gmb/` — 6 file
+### `content/gmb/` — 5 file
 
-[`functions/content-gmb/index.md`](functions/content-gmb/index.md) (vero entry-point, durable queue) · [`functions/content-gmb/loader.md`](functions/content-gmb/loader.md) (27-LOC shim) · [`functions/content-gmb/observer.md`](functions/content-gmb/observer.md) (🟠 21 commit, ISOLATED) · [`functions/content-gmb/maps-state-watcher.md`](functions/content-gmb/maps-state-watcher.md) (🟠 15 commit, MAIN) · [`functions/content-gmb/detail-fetcher.md`](functions/content-gmb/detail-fetcher.md) (MAIN) · [`functions/content-gmb/scroller.md`](functions/content-gmb/scroller.md) (⚠️ DEAD)
+[`functions/content-gmb/index.md`](functions/content-gmb/index.md) (vero entry-point, durable queue) · [`functions/content-gmb/loader.md`](functions/content-gmb/loader.md) (27-LOC shim) · [`functions/content-gmb/observer.md`](functions/content-gmb/observer.md) (🟠 21 commit, ISOLATED) · [`functions/content-gmb/maps-state-watcher.md`](functions/content-gmb/maps-state-watcher.md) (🟠 15 commit, MAIN) · [`functions/content-gmb/detail-fetcher.md`](functions/content-gmb/detail-fetcher.md) (MAIN) <!-- scroller.js + scroller.md rimossi 2026-06-11 (FASE-1 PURGE) -->
 
 ### `offscreen/` — 1 file
 
