@@ -59,8 +59,9 @@
 #### `_openDatabase()` — line 470 (private)
 - Opens IndexedDB at `CONFIG.db.version`; in `onupgradeneeded` runs migrations sequentially from `oldVersion + 1` to `newVersion`. Throws on migration error (transaction auto-aborts).
 
-#### `async _transaction(storeName, mode, operation)` — line 527 (private)
-- Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. Resolves on `request.onsuccess`; rejects on `request.onerror` or `transaction.onerror`.
+#### `async _transaction(storeName, mode, operation)` — line 548 (private)
+- Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. Resolves on `request.onsuccess`; rejects on `request.onerror`, `transaction.onerror`, or `transaction.onabort` (RES-1, 2026-06-11 — defensive: per spec an abort fires `AbortError` on still-pending requests, so paths normally settle via the request handlers; the onabort fallback synthesizes an `AbortError` when `transaction.error` is null, e.g. explicit `abort()`).
+- **KNOWN RESIDUAL (RES-3, open):** resolves BEFORE commit — for readwrite callers (`deleteBusiness`, `clear`) a commit-time abort after `request.onsuccess` is still reported as success (false-positive durability). See FINDINGS.md.
 - **BLOCK-L3 doc (lines 514–518):** use `_transaction` for simple get/put/delete/clear; use manual transactions for cursor iteration.
 
 #### `async saveBusiness(business, { retry = true } = {})` — line 587
@@ -68,8 +69,9 @@
 - **SAVE-DLQ (2026-05-28) retry wrapper:** loops up to `MAX_SAVE_ATTEMPTS` (3) over `_saveBusinessOnce(business)`. On a TRANSIENT error (`_isTransientDbError`) it backs off `50·2^(n-1)` ms (50/100/200) and retries; on a NON-transient error (incl. `QuotaExceededError`) or after the last attempt it re-throws so the caller can dead-letter / signal storage-full. `retry:false` (used by the dead-letter drain) collapses to a single no-backoff attempt. `store.put` is an idempotent upsert, so a retry after a partially-applied write is safe.
 - **Returns:** `Promise<string>` — the `googleMapsUrl`.
 
-#### `async _saveBusinessOnce(business)` — line 639 (private)
-- Single save attempt extracted from `saveBusiness` (assumes already-validated/normalized input). Awaits `init()` BEFORE the Promise (race-fix). Opens a `readwrite` transaction, calls `store.put(business)`, resolves on `transaction.oncomplete` (AUDIT FIX #3 — full durability), rejects on `request.onerror` or `transaction.onerror`. Logs `[DB QUOTA EXCEEDED]` on `QuotaExceededError` (the UI signal is now wired upstream via `handleBusinessBatch` → completion dialog — no broadcast emitted here).
+#### `async _saveBusinessOnce(business)` — line 656 (private)
+- Single save attempt extracted from `saveBusiness` (assumes already-validated/normalized input). Awaits `init()` BEFORE the Promise (race-fix). Opens a `readwrite` transaction, calls `store.put(business)`, resolves on `transaction.oncomplete` (AUDIT FIX #3 — full durability), rejects on `request.onerror`, `transaction.onerror`, or `transaction.onabort`. Logs `[DB QUOTA EXCEEDED]` on `QuotaExceededError` (the UI signal is now wired upstream via `handleBusinessBatch` → completion dialog — no broadcast emitted here).
+- **RES-1 / FORENSIC-2026-06-10 Fase 0 (2026-06-11):** added the `transaction.onabort` reject. A commit-time failure (quota at flush is the canonical case) fires ONLY "abort" — the put request already succeeded, so neither `request.onerror` nor `transaction.onerror` ran and the promise never settled → save-DLQ pipeline hung forever. The rejection preserves the original error name (`QuotaExceededError` → fast-fail to dead-letter; synthetic `AbortError` when `transaction.error` is null → transient retry, put is idempotent). An `alreadyRejected` flag keeps onabort silent when the abort is just the tail of an already-reported request/transaction error (no triple logging; first reject wins for `_isTransientDbError`).
 
 #### `async getBusiness(url)` — line 649
 - Simple `store.get(url)` via `_transaction`.

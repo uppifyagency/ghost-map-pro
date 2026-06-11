@@ -583,6 +583,21 @@ Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (deta
 
 **Corruzioni da edit interrotto trovate e riparate durante il lavoro** (non parte dei 18, ma scoperte e fixate): `lib/SessionPool.js` `initialize()` troncata, `lib/AutoScaler.js` costruttore con `maxConcurrency`/`desiredConcurrency` droppati. Entrambe colte da `node --check` + probe regression-gate.
 
+## Residui Fase 0 (HANDOFF §3.B) — chiusi 2026-06-11
+
+| ID | Bug | Fix | File |
+|---|---|---|---|
+| **RES-1** | `transaction.onabort` mancante: un abort a commit-time (quota al flush, abort() esplicito) emette SOLO "abort" — né `request.onerror` né `transaction.onerror` — quindi la promise di `_saveBusinessOnce` (resolve su `oncomplete`) non si settlava mai → pipeline save-DLQ appesa per sempre | handler `onabort` che rigetta preservando il nome errore (`QuotaExceededError` → dead-letter fast-fail; `AbortError` sintetico → retry transient, put idempotente); flag `alreadyRejected` anti log-triplo; handler difensivo anche in `_transaction` | `lib/db.js` |
+| **RES-2** | `scrapeError` mai azzerato al successo: `updateBusiness` è full-put → l'errore stantio di un run fallito precedente sopravviveva al re-scrape riuscito e `getFailedBusinesses` (truthiness) ri-elencava il business per sempre in "Retry Failed" | `buildBusinessUpdates` emette `scrapeError: null` quando il run trova email (solo su successo — percorsi di fallimento e invariante PIVA-01 intatti); assert PIVA-01 aggiornato (chiave assente → null) | `lib/businessUpdates.js`, `tests/run-business-updates-piva01-node.mjs` |
+
+Test dedicato: `tests/run-forensic-phase0-residuals-node.mjs` (static + replica commit-time-abort + end-to-end filtro Retry Failed). Review avversariale: RES-1/RES-2 NON CONFUTATI nel merito; razionale `_transaction` corretto su suo rilievo (lì non c'era hang — handler difensivo) e log-triplo deduplicato.
+
+### Nuovo residuo aperto emerso dalla review
+
+| ID | Severity | Status | Note |
+|---|---|---|---|
+| **RES-3** | P3 | ⏳ aperto | `_transaction` risolve su `request.onsuccess`, PRIMA del commit: per i caller readwrite (`deleteBusiness`, `clear`) un abort a commit-time dopo l'onsuccess è riportato come **successo** (falsa durabilità). Fix possibile: resolve su `transaction.oncomplete` per mode `readwrite` (attenzione ai caller che si aspettano `request.result`). Nessun hang — solo false-positive. |
+
 ## Decisioni di prodotto ancora aperte (NON patchate — richiedono input utente)
 
 | ID | Severity | Status | Note |

@@ -63,7 +63,11 @@ console.log('\n=== PIVA-01: successful enrichment writes the new values ===');
     ok('absent C.F. omitted (not nulled)', !('codiceFiscale' in updates));
     eq('found social written', updates.social, { instagram: 'https://instagram.com/barroma' });
     eq('email written', updates.email, 'nuovo@barroma.it');
-    ok('no scrapeError when email found', !('scrapeError' in updates));
+    // FORENSIC-2026-06-10 Fase 0 (RES-2): on success scrapeError is now
+    // explicitly null — the full put must overwrite a stale error from a
+    // previous failed run, or getFailedBusinesses re-lists the business
+    // forever. (Pre-fix this asserted the key was absent.)
+    eq('scrapeError cleared (null) when email found', updates.scrapeError, null);
     eq('scrapedFrom recorded', updates.scrapedFrom, 'https://barroma.it/contatti');
 }
 
