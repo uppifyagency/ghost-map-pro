@@ -2416,17 +2416,26 @@ async function factoryReset() {
         }
         stopKeepAliveAll();
 
-        // Step 2: Clear businesses from database first
+        // Step 2: Clear businesses from database first.
+        // Forensic #19: track the outcome instead of swallowing it into a
+        // blanket "success". Data is considered cleared if EITHER the row clear
+        // OR the DB delete (step 3) confirms — but if BOTH fail, the user must
+        // be told the reset was incomplete.
         logger.info('[RESET] Step 2: Clearing businesses...');
+        let clearedBusinesses = false;
         try {
             await clearAllBusinesses();
+            clearedBusinesses = true;
         } catch (e) {
             logger.warn('Could not clear businesses:', e.message);
         }
 
         // Step 3: Delete the IndexedDB database completely
         logger.info('[RESET] Step 3: Deleting IndexedDB...');
-        await deleteIndexedDB();
+        const dbDeleteResult = await deleteIndexedDB();
+        if (!dbDeleteResult.ok) {
+            logger.warn(`[RESET] IndexedDB delete incomplete: ${JSON.stringify({ failed: dbDeleteResult.failed, blocked: dbDeleteResult.blocked, timedOut: dbDeleteResult.timedOut })}`);
+        }
 
         // Step 4: Clear chrome.storage.local
         logger.info('[RESET] Step 4: Clearing chrome.storage.local...');
@@ -2500,6 +2509,26 @@ async function factoryReset() {
             logger.warn('Could not reinitialize DB:', e.message);
         }
 
+        // Forensic #19: honest outcome. The DB is cleared if the row-clear
+        // succeeded OR the IndexedDB delete confirmed ok. If BOTH failed (e.g.
+        // the DB is open in another Maps tab → delete BLOCKED), the data may
+        // have survived and we must NOT claim "fresh". Storage clears (steps
+        // 4-8) ran regardless, so only the business DB is in question.
+        const dataCleared = clearedBusinesses || dbDeleteResult.ok;
+
+        if (!dataCleared) {
+            logger.error('[RESET] ⚠️ INCOMPLETE: business database could not be confirmed cleared (clear failed AND delete failed/blocked)');
+            broadcastMessage({
+                action: 'reset_complete',
+                payload: { timestamp: Date.now(), partial: true }
+            });
+            return {
+                status: 'partial',
+                message: 'Reset incomplete: the database could not be confirmed cleared — it may be open in another Ghost Map tab. Close other tabs and retry.',
+                details: { clearedBusinesses, dbDelete: dbDeleteResult }
+            };
+        }
+
         logger.info('✅ FACTORY RESET COMPLETE - Extension is now fresh!');
 
         // Broadcast reset complete
@@ -2528,8 +2557,22 @@ async function factoryReset() {
 /**
  * Delete IndexedDB database completely
  */
+/**
+ * Delete the IndexedDB database(s).
+ *
+ * Forensic #19 (2026-06-11): this used to resolve() on EVERY path (onsuccess,
+ * onerror, the catch, and the 1s timeout) and the `reject` parameter was never
+ * called — so a delete that failed or was BLOCKED (another tab holding the
+ * connection) was invisible, and factoryReset reported "success" while the data
+ * survived. Worse, `onblocked` did not increment the completion counter, so a
+ * blocked delete could only settle via the timeout. Now we ALWAYS settle (no
+ * hang — that property is deliberate) but resolve with an HONEST result so the
+ * caller can tell the user whether the database was really gone.
+ *
+ * @returns {Promise<{ok: boolean, deleted: string[], failed: string[], blocked: string[], timedOut: boolean}>}
+ */
 async function deleteIndexedDB() {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
         // Possible database names to try
         const possibleNames = [
             'GhostMapDB',
@@ -2546,8 +2589,24 @@ async function deleteIndexedDB() {
                 possibleNames.push('GhostMapDB_' + result.dbId);
             }
 
+            const deleted = [];
+            const failed = [];
+            const blocked = [];
             let completedCount = 0;
             const expectedCount = possibleNames.length;
+            let settled = false;
+
+            const finish = (timedOut) => {
+                if (settled) return;
+                settled = true;
+                // ok ONLY when every delete succeeded — a block (DB still open
+                // elsewhere) or an error means data may have survived.
+                const ok = failed.length === 0 && blocked.length === 0 && !timedOut;
+                logger.info(`IndexedDB cleanup: ${deleted.length} deleted, ${failed.length} failed, ${blocked.length} blocked${timedOut ? ', TIMED OUT' : ''}`);
+                resolve({ ok, deleted, failed, blocked, timedOut: !!timedOut });
+            };
+
+            if (expectedCount === 0) { finish(false); return; }
 
             // Try to delete all possible database names
             possibleNames.forEach(name => {
@@ -2556,41 +2615,37 @@ async function deleteIndexedDB() {
 
                     deleteRequest.onsuccess = () => {
                         logger.info(`✅ Deleted IndexedDB: ${name}`);
-                        completedCount++;
-                        if (completedCount >= expectedCount) {
-                            resolve();
-                        }
+                        deleted.push(name);
+                        if (++completedCount >= expectedCount) finish(false);
                     };
 
                     deleteRequest.onerror = (event) => {
                         logger.warn(`Could not delete ${name}:`, event.target?.error);
-                        completedCount++;
-                        if (completedCount >= expectedCount) {
-                            resolve();
-                        }
+                        failed.push(name);
+                        if (++completedCount >= expectedCount) finish(false);
                     };
 
                     deleteRequest.onblocked = () => {
-                        logger.warn(`Database ${name} delete blocked`);
-                        // Try again after a delay
-                        setTimeout(() => {
-                            indexedDB.deleteDatabase(name);
-                        }, 100);
+                        // Blocked = another connection is open; the delete did NOT
+                        // complete. Best-effort retry, but record it as a non-ok
+                        // outcome and COUNT it so finish() fires deterministically
+                        // (pre-fix onblocked never incremented → settled only via
+                        // the timeout).
+                        logger.warn(`Database ${name} delete blocked (open elsewhere)`);
+                        blocked.push(name);
+                        setTimeout(() => { try { indexedDB.deleteDatabase(name); } catch { /* best-effort */ } }, 100);
+                        if (++completedCount >= expectedCount) finish(false);
                     };
                 } catch (e) {
                     logger.warn(`Error deleting ${name}:`, e);
-                    completedCount++;
-                    if (completedCount >= expectedCount) {
-                        resolve();
-                    }
+                    failed.push(name);
+                    if (++completedCount >= expectedCount) finish(false);
                 }
             });
 
-            // Timeout fallback
-            setTimeout(() => {
-                logger.info(`IndexedDB cleanup completed: ${completedCount}/${expectedCount}`);
-                resolve();
-            }, 1000);
+            // Timeout fallback — a request that never fires any handler still
+            // settles here, reported as timedOut (→ ok:false).
+            setTimeout(() => finish(true), 1000);
         });
     });
 }

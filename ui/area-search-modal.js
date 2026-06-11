@@ -743,11 +743,16 @@ function handleComplete(result) {
     const failedSaveEvents = s.failedSaveEvents || 0;
     const pendingInQueue = s.pendingInQueue || 0;
     const quotaFailures = s.quotaFailures || 0;
+    const cellsNotSearched = s.cellsNotSearched || 0;
     let saveHealthText = '';
     if (recoveredFromQueue > 0) saveHealthText += `\n♻️ ${recoveredFromQueue} recuperati da ricerche precedenti`;
     if (failedSaveEvents > 0) saveHealthText += `\n⚠️ ${failedSaveEvents} salvataggi falliti in questa ricerca`;
     if (pendingInQueue > 0) saveHealthText += `\n📥 ${pendingInQueue} in coda di recupero (riprovati al prossimo avvio)`;
     if (quotaFailures > 0) saveHealthText += `\n🛑 Spazio di archiviazione pieno — esporta o pulisci i dati`;
+    // Forensic #18 (2026-06-11): never-visited grid cells (CAPTCHA cooldown /
+    // tab-creation failures abandoned the batch tail). Surfaced so the area is
+    // not silently reported as fully covered.
+    if (cellsNotSearched > 0) saveHealthText += `\n🔍 ${cellsNotSearched} celle non esplorate (zona sotto-campionata — riprova per coprirle)`;
 
     const statsText = result.stats ?
         `\n\nBusinesses found: ${s.businessesFound || 0} ` +

@@ -262,6 +262,17 @@ export async function isCircuitOpen(domain) {
         const state = all[domain];
         if (!state) return false;
 
+        // Forensic #14 (2026-06-11): same fix as lib/CircuitBreaker.js — the
+        // half-open / cooldown machinery applies ONLY to a circuit that has
+        // actually OPENED (failures >= CIRCUIT_OPEN_THRESHOLD → openedAt set).
+        // A sub-threshold entry still has openedAt=0, making `now - openedAt`
+        // vacuously huge so the half-open branch always fired, consuming the
+        // trial budget and re-opening the domain with failures=THRESHOLD from a
+        // single transient failure; the threshold check below was unreachable.
+        if (!state.openedAt || (state.failures || 0) < CIRCUIT_OPEN_THRESHOLD) {
+            return false;
+        }
+
         const now = Date.now();
         const elapsed = now - (state.openedAt || 0);
         const cooldownMs = getCooldownForError(state.lastError);
@@ -1046,6 +1057,21 @@ export function isCloudflareChallenge(html) {
 }
 
 /**
+ * Forensic #15 (2026-06-11): build an Error already accounted for by the
+ * in-try failure path (markBad / recordCircuitFailure with the correct band /
+ * recordRequest). The catch checks `_fetchAccounted` and skips the triple so a
+ * single fetch failure is recorded exactly once (no double session-error
+ * points, no DEFAULT-band overwrite of an adaptive cooldown).
+ * @param {string} message
+ * @returns {Error}
+ */
+function _accountedFetchError(message) {
+    const err = new Error(message);
+    err._fetchAccounted = true;
+    return err;
+}
+
+/**
  * Fetch website HTML with timeout, session tracking, and statistics
  * CRAWLEE-INSPIRED: Uses SessionPool for fingerprinting and tracks metrics
  * @param {string} url - URL to fetch
@@ -1166,7 +1192,12 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
                 domain,
                 error: postResult.blockReason
             });
-            throw new Error(postResult.blockReason);
+            // Forensic #15: this path already did markBad + recordCircuitFailure
+            // (with the CORRECT band) + recordRequest. Tag the error so the catch
+            // does NOT re-run all three — pre-fix the catch's second
+            // recordCircuitFailure used the DEFAULT band, OVERWRITING lastError
+            // and degrading the cooldown (e.g. 5min → 3min).
+            throw _accountedFetchError(postResult.blockReason);
         }
 
         // Handle hook-requested retry
@@ -1193,7 +1224,9 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
                 domain,
                 error: 'CLOUDFLARE_PROTECTED'
             });
-            throw new Error('CLOUDFLARE_PROTECTED');
+            // Forensic #15: accounted here with the correct 5min band; tag so
+            // the catch doesn't double-count and overwrite the band with DEFAULT.
+            throw _accountedFetchError('CLOUDFLARE_PROTECTED');
         }
 
         // LOG-002 FIX: Validate HTML response is not empty or minimal
@@ -1208,7 +1241,16 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
                 domain,
                 error: 'empty_html_response'
             });
-            throw new Error(`EMPTY_HTML: Response only ${html?.length || 0} chars (min: ${MIN_VALID_HTML_LENGTH})`);
+            // Forensic #15: pre-fix this path ran markBad + recordRequest, then
+            // the catch ran markBad + recordRequest AGAIN (double session-error
+            // points, double stats) — the error string carries no blocking
+            // keyword, so the catch correctly added NO circuit failure, but the
+            // double markBad retired the fingerprint twice as fast. We DELIBERATELY
+            // do not open the circuit on EMPTY_HTML: it is the tab-fallback trigger
+            // (JS-rendered site), not a domain block — circuit-opening it would
+            // skip the very tab fallback that recovers these sites. Tag so the
+            // catch does not re-run markBad/recordRequest.
+            throw _accountedFetchError(`EMPTY_HTML: Response only ${html?.length || 0} chars (min: ${MIN_VALID_HTML_LENGTH})`);
         }
 
         // Record success
@@ -1247,25 +1289,37 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             errorMsgLower.includes('http 403') ||
             errorMsgLower.includes('http 429');
 
-        // P1-001 FIX: Only mark session as bad for blocking errors, NOT for 404
-        // 404 means the page doesn't exist, not that we're blocked
-        if (!isNotFoundError) {
-            _getPool().markBad(sessionId, domain);
+        // Forensic #15 (2026-06-11): single-accounting guard. The in-try failure
+        // paths (hook block / Cloudflare / EMPTY_HTML) already recorded markBad +
+        // recordCircuitFailure (with the CORRECT band) + recordRequest, then threw
+        // a tagged error. Pre-fix the catch re-ran ALL THREE: markBad twice
+        // (fingerprint retired at 2 pages instead of 3), recordRequest twice, and
+        // a SECOND recordCircuitFailure with the DEFAULT band that overwrote
+        // lastError — degrading the Cloudflare cooldown from 5min to 3min and
+        // partially defeating BUG-5. Skip the triple for already-accounted errors.
+        if (!error?._fetchAccounted) {
+            // P1-001 FIX: Only mark session as bad for blocking errors, NOT for 404
+            // 404 means the page doesn't exist, not that we're blocked
+            if (!isNotFoundError) {
+                _getPool().markBad(sessionId, domain);
+            } else {
+                logger.debug(`[SessionPool] Skipping markBad for 404 (page not found, not a block)`);
+            }
+
+            // P1-002 FIX: Record circuit breaker failures for blocking errors
+            if (isBlockingError) {
+                await recordCircuitFailure(domain);
+            }
+
+            _getStats().recordRequest({
+                duration,
+                success: false,
+                domain,
+                error: error.message
+            });
         } else {
-            logger.debug(`[SessionPool] Skipping markBad for 404 (page not found, not a block)`);
+            logger.debug(`[CIRCUIT] Skipping duplicate accounting for already-accounted error: ${errorMsg}`);
         }
-
-        // P1-002 FIX: Record circuit breaker failures for blocking errors
-        if (isBlockingError) {
-            await recordCircuitFailure(domain);
-        }
-
-        _getStats().recordRequest({
-            duration,
-            success: false,
-            domain,
-            error: error.message
-        });
 
         // CRAWLEE PHASE 3.2: Record failure for AutoScaler
         // FIX: Only record REAL failures that indicate system overload

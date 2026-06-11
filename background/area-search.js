@@ -1061,6 +1061,16 @@ async function createTabsWithRecovery(batch) {
                         cooldownMs: remaining
                     }
                 }).catch(() => { });
+                // Forensic #18 (2026-06-11): record the UN-TRIED tail (this
+                // search at i, plus everything after) into failedSearches.
+                // Pre-fix the break abandoned these silently — they were neither
+                // created nor recorded as failed, yet the caller's `finally`
+                // still did `completedSearches += batch.length`, so never-visited
+                // cells counted as completed and the area was under-sampled with
+                // ZERO signal to the user.
+                for (let k = i; k < shuffledBatch.length; k++) {
+                    failedSearches.push({ search: shuffledBatch[k], error: 'circuit_open_abandoned' });
+                }
                 break; // Exit loop, don't continue silently
             }
 
@@ -1153,6 +1163,20 @@ async function createTabsWithRecovery(batch) {
                 // Cleanup already created tabs
                 await cleanupTabs(createdTabs);
 
+                // Forensic #18 (review NIT): this abort THROWS, so the caller's
+                // normal cellsNotSearched accumulation (which reads the RETURNED
+                // failedSearches) never runs for this batch — the abandoned cells
+                // would be invisible. Record the failed + un-tried tail here so
+                // the under-sampling is still surfaced. Tail is [i+1..end]; the
+                // current search at i already pushed its own failure above.
+                for (let k = i + 1; k < shuffledBatch.length; k++) {
+                    failedSearches.push({ search: shuffledBatch[k], error: 'aborted_high_failure_rate' });
+                }
+                TURBO_STATE.stats = {
+                    ...TURBO_STATE.stats,
+                    cellsNotSearched: (TURBO_STATE.stats.cellsNotSearched || 0) + failedSearches.length
+                };
+
                 throw new Error(
                     `Tab creation failed: ${failedSearches.length}/${shuffledBatch.length} failures. ` +
                     `System may be overwhelmed. Try reducing parallel tabs.`
@@ -1162,6 +1186,12 @@ async function createTabsWithRecovery(batch) {
             // If 2+ consecutive failures, reduce speed
             if (CaptchaDetector.consecutiveFailures >= 2) {
                 console.warn('[CAPTCHA] Slowing down due to failures...');
+                // Forensic #18: record the un-tried tail (i+1..end). The current
+                // search at i already pushed its own failure above; everything
+                // after i was being abandoned silently.
+                for (let k = i + 1; k < shuffledBatch.length; k++) {
+                    failedSearches.push({ search: shuffledBatch[k], error: 'aborted_consecutive_failures' });
+                }
                 break;
             }
         }
@@ -1688,7 +1718,14 @@ async function runTurboV3() {
             createdTabs = tabs;
 
             if (failedSearches.length > 0) {
-                console.warn(`[SECURITY] ${failedSearches.length}/${batch.length} tabs failed to create`);
+                console.warn(`[SECURITY] ${failedSearches.length}/${batch.length} cells failed/abandoned this batch`);
+                // Forensic #18: accumulate into stats so finishTurbo can report
+                // under-sampled cells instead of silently counting them done.
+                // B3-1: replacement-style write so the Proxy persists the change.
+                TURBO_STATE.stats = {
+                    ...TURBO_STATE.stats,
+                    cellsNotSearched: (TURBO_STATE.stats.cellsNotSearched || 0) + failedSearches.length
+                };
             }
 
             if (createdTabs.length === 0) {
@@ -3192,7 +3229,13 @@ async function finishTurbo() {
                 quotaFailures: TURBO_STATE.stats.quotaFailures || 0,
                 dlqDropped: TURBO_STATE.stats.dlqDropped || 0,
                 pendingInQueue,
-                recoveredFromQueue
+                recoveredFromQueue,
+                // Forensic #18: grid cells that were never visited (CAPTCHA
+                // cooldown / consecutive tab-creation failures abandoned the
+                // batch tail). Preserved through the DB-truth overwrite and
+                // surfaced in the completion dialog so the user knows the area
+                // was under-sampled instead of believing it fully covered.
+                cellsNotSearched: TURBO_STATE.stats.cellsNotSearched || 0
             };
         }
     } catch (e) {

@@ -53,6 +53,15 @@ function isCircuitOpen(domain) {
     const state = circuitBreaker.get(domain);
     if (!state) return false;
 
+    // Forensic #14 (2026-06-11): mirror the real lib/CircuitBreaker.js guard so
+    // this replica doesn't encode the pre-fix bug. The half-open/cooldown
+    // machinery applies ONLY to a circuit that actually OPENED (failures
+    // reached threshold → openedAt stamped); a sub-threshold entry (openedAt=0)
+    // must read closed, not get dragged into half-open accounting and escalated.
+    if (!state.openedAt || (state.failures || 0) < CIRCUIT_OPEN_THRESHOLD) {
+        return false;
+    }
+
     const now = Date.now();
     const elapsed = now - state.openedAt;
     const baseCooldownMs = getCooldownForError(state.lastError);
