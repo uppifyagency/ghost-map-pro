@@ -93,7 +93,7 @@ export function getEnrichmentTelemetry() {
 
 // CRAWLEE PHASE 3: System Monitor and AutoScaler
 import { initializeSystemMonitor, stopSystemMonitor, getSystemMonitor } from '../lib/SystemMonitor.js';
-import { getAutoScaler } from '../lib/AutoScaler.js';
+import { getAutoScaler, configureAutoScaler } from '../lib/AutoScaler.js';
 import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
 import { validateMessageSender } from './message-validator.js';
@@ -383,19 +383,29 @@ async function initialize() {
         });
         logger.info('SystemMonitor started');
 
-        // M8-CONFLICT FIX: Centralized authoritative AutoScaler config
-        // This is the SINGLE SOURCE OF TRUTH for AutoScaler configuration.
-        // All other modules (jobQueue.js, email-scraper-v2.js) must call
-        // getAutoScaler() WITHOUT config options. Conflicting values
-        // (e.g., jobQueue min:2/max:8) will trigger a warning and be ignored.
-        const autoScaler = getAutoScaler({
+        // M8-CONFLICT FIX + Forensic #9 (2026-06-11): Centralized AUTHORITATIVE
+        // AutoScaler config — the SINGLE SOURCE OF TRUTH. configureAutoScaler()
+        // OVERWRITES the live singleton (via reconfigure) regardless of which
+        // eager module-load getAutoScaler() created it first, so the
+        // anti-detection ceiling (max 5) is guaranteed. Pre-fix the eager
+        // no-option call in email-scraper-v2.js won and the scaler silently ran
+        // the constructor defaults (max 10). All other modules call
+        // getAutoScaler() with NO options (pure accessor).
+        const autoScaler = configureAutoScaler({
             minConcurrency: 1,
             maxConcurrency: CONFIG.rateLimits.emailScraping.maxConcurrent || 5,
             desiredConcurrency: 3,
             successRateThresholdUp: 0.85,
             successRateThresholdDown: 0.6
         });
-        logger.info(`AutoScaler initialized: ${autoScaler.toString()}`);
+        // Forensic #10: loadSettings() ran BEFORE this authoritative configure
+        // (it must — rate-limit settings feed jobQueue early), so re-apply the
+        // user's persisted concurrency on top of the design default (desired 3).
+        // jobQueue.maxConcurrent carries the clamped persisted value when set.
+        if (jobQueue && Number.isFinite(jobQueue.maxConcurrent) && jobQueue.maxConcurrent >= 1) {
+            autoScaler.setConcurrency(jobQueue.maxConcurrent);
+        }
+        logger.info(`AutoScaler initialized (authoritative): ${autoScaler.toString()}`);
 
         // CRAWLEE PHASE 3.3: Initialize JobQueue with persistence
         // B6-3: 30000 → 10000. chrome.runtime.onSuspend is "best effort" in
@@ -573,8 +583,17 @@ async function loadSettings() {
         const { userSettings } = await chrome.storage.local.get(['userSettings']);
 
         if (userSettings && jobQueue) {
-            // Apply settings to job queue
-            if (userSettings.maxConcurrent) jobQueue.maxConcurrent = userSettings.maxConcurrent;
+            // Apply settings to job queue.
+            // Forensic #10 (2026-06-11): also drive the AutoScaler — the run
+            // loop reads autoScaler.getConcurrency(), so without this the
+            // persisted setting was write-only across SW restarts. Clamp 1-5
+            // (authoritative anti-detection ceiling); setConcurrency re-clamps
+            // into the scaler's own [min,max] anyway (defense in depth).
+            if (userSettings.maxConcurrent) {
+                const mc = Math.max(1, Math.min(5, parseInt(userSettings.maxConcurrent) || 1));
+                jobQueue.maxConcurrent = mc;
+                try { getAutoScaler().setConcurrency(mc); } catch { /* scaler not ready: initialize() applies authoritative config */ }
+            }
 
             // Update rate limiting (approximate since we use Gaussian)
             if (userSettings.rateLimit) {
@@ -986,9 +1005,15 @@ async function handleMessage(message, sender) {
                 }
 
             case 'update_settings':
-                // P1-002 FIX: Define validation limits to prevent resource exhaustion
+                // P1-002 FIX: Define validation limits to prevent resource exhaustion.
+                // Forensic #10 (2026-06-11): maxConcurrent ceiling lowered 10→5 to
+                // match the authoritative AutoScaler max (anti-detection design
+                // ceiling). The slider used to allow 1-10 while the scaler clamped
+                // to its own range, and — worse — nothing applied the value to the
+                // scaler at all (it was write-only: the run loop reads
+                // autoScaler.getConcurrency(), never jobQueue.maxConcurrent).
                 const SETTINGS_LIMITS = {
-                    maxConcurrent: { min: 1, max: 10 },    // 1-10 concurrent jobs max
+                    maxConcurrent: { min: 1, max: 5 },     // 1-5 concurrent jobs (AutoScaler ceiling)
                     rateLimit: { min: 2, max: 60 },        // 2-60 requests per minute
                     timeout: { min: 5, max: 120 }          // 5-120 seconds
                 };
@@ -1006,7 +1031,15 @@ async function handleMessage(message, sender) {
                             logger.warn(`[SETTINGS] maxConcurrent ${mc} clamped to ${validMC} (valid: ${SETTINGS_LIMITS.maxConcurrent.min}-${SETTINGS_LIMITS.maxConcurrent.max})`);
                         }
                         jobQueue.maxConcurrent = validMC;
-                        logger.info(`[SETTINGS] maxConcurrent set to ${jobQueue.maxConcurrent}`);
+                        // Forensic #10: actually DRIVE the live scaler — this is the
+                        // value the run loop reads (autoScaler.getConcurrency()).
+                        // Without this the slider was a no-op that logged "success".
+                        try {
+                            getAutoScaler().setConcurrency(validMC);
+                        } catch (e) {
+                            logger.warn(`[SETTINGS] could not apply maxConcurrent to AutoScaler: ${e?.message || e}`);
+                        }
+                        logger.info(`[SETTINGS] maxConcurrent set to ${jobQueue.maxConcurrent} (AutoScaler desiredConcurrency updated)`);
                     }
 
                     if (s.rateLimit !== undefined && s.rateLimit > 0) {

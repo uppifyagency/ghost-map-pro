@@ -58,11 +58,21 @@ import { robotsCompliance } from '../lib/RobotsCompliance.js';
 
 // Eager init for singletons WITHOUT storage-restore semantics:
 const navigationHooks = getNavigationHooks();
-const autoScaler = getAutoScaler();
 const systemMonitor = getSystemMonitor();
 
+// Forensic #9 (2026-06-11): AutoScaler is NO LONGER fetched eagerly here.
+// The old `const autoScaler = getAutoScaler()` at module load ran during the
+// import phase — BEFORE index.js initialize() could set the authoritative
+// config — and won the "first-config-wins" singleton race, pinning the live
+// scaler to the constructor defaults (min1/max10/desired3, i.e. a max of 10,
+// double the anti-detection ceiling of 5). Now we resolve lazily inside the
+// functions that need it; by the time scraping runs, index.js has called
+// configureAutoScaler() with the authoritative {min1,max5,desired3}.
+function _getAutoScaler() {
+    return getAutoScaler();
+}
+
 logger.info(`[EmailScraper] Navigation Hooks enabled with ${navigationHooks.postHooks.length} post-hooks`);
-logger.info(`[EmailScraper] AutoScaler ready: ${autoScaler.toString()}`);
 
 // M8-MISS1: Register email scraper dependencies in ServiceContainer
 // These are available via container.get() for cross-module resolution.
@@ -1211,7 +1221,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         });
 
         // CRAWLEE PHASE 3.2: Record success for AutoScaler
-        autoScaler.recordResult(true, { domain, duration });
+        _getAutoScaler().recordResult(true, { domain, duration });
 
         return html;
     } catch (error) {
@@ -1265,7 +1275,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
             !errorMsgLower.includes('session retired');
 
         if (isSystemFailure) {
-            autoScaler.recordResult(false, { domain, duration, error: error.message });
+            _getAutoScaler().recordResult(false, { domain, duration, error: error.message });
         } else {
             // Record as neutral (don't affect scaling decisions)
             logger.debug(`[AutoScaler] Skipping recordResult for ${isBlockingError ? 'blocking' : '404'} error (not a system issue)`);

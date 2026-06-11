@@ -52,13 +52,16 @@ import {
 // The inline version in executeScript is used because executeScript runs in page context
 // and cannot use imported modules. See BUG-004 note in extractEnhanced function.
 
-// Initialize session pool for anti-detection
-const sessionPool = getSessionPool({
-    maxPoolSize: 20,           // Max 20 sessions in pool
-    maxUsageCount: 30,         // Retire session after 30 uses
-    maxErrorScore: 3,          // Retire after 3 errors
-    maxAgeSecs: 1800           // 30 minute max age
-});
+// Session pool for anti-detection (lazy accessor).
+// Forensic #11 (2026-06-11): this used to call getSessionPool({...config...})
+// at module load with maxErrorScore:3 — racing index.js initialize()'s
+// authoritative {maxErrorScore:5, maxAgeSecs:1800} under "first-config-wins".
+// Now we resolve lazily with NO options (pure accessor); index.js owns the
+// authoritative config and SessionPool.initialize() applies it to the live
+// instance regardless of creation order.
+function _getSessionPool() {
+    return getSessionPool();
+}
 
 // Initialize statistics tracking
 const statistics = getStatistics({
@@ -1076,7 +1079,7 @@ async function createTabsWithRecovery(batch) {
             }
 
             // Get session with fingerprint for anti-detection
-            const session = await sessionPool.getSession();
+            const session = await _getSessionPool().getSession();
 
             // ANTI-DETECTION: Add coordinate jitter to URL
             let jitteredUrl = search.url;

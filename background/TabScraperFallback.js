@@ -25,7 +25,6 @@
 import { CONFIG } from '../lib/config.js';
 import { extractPartitaIva } from '../lib/partitaIva.js';
 import { logger, sleep } from '../lib/utils.js';
-import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
 // HIGH-003 FIX: Import circuit breaker from email-scraper-v2
 import emailScraper from './email-scraper-v2.js';
@@ -85,8 +84,14 @@ const RETRY_ELIGIBLE_ERRORS = [
     'captcha'
 ];
 
-// Get shared singletons
-const sessionPool = getSessionPool();
+// Get shared singletons.
+// Forensic #11 (2026-06-11): the former `const sessionPool = getSessionPool();`
+// here was DEAD (assigned, never referenced in this module) AND was the eager
+// module-load call that won the "first-config-wins" singleton race — creating
+// the pool with DEFAULTS before index.js initialize() could set the
+// authoritative {maxErrorScore:5, maxAgeSecs:1800}. Removed entirely: kills the
+// race and drops dead code in one move. (getStatistics() is genuinely used at
+// line ~773 and carries no comparable tuning config, so it stays.)
 const statistics = getStatistics();
 
 // ═══════════════════════════════════════════════════════════════════════════════
