@@ -1,7 +1,9 @@
 # HANDOFF — Forensic review 2026-06-10
 
-> **Aggiornato:** 2026-06-11 · **HEAD a fine sessione:** `1c4e43a` · **Suite:** 103/103 · **Probe:** 28/28
+> **Aggiornato:** 2026-06-11 (sessione 2) · **HEAD a fine sessione:** `0097f17` · **Suite:** 105/105 · **Probe:** 28/28
 > Questo file dice: (1) dove trovare la documentazione, (2) cosa è stato risolto, (3) cosa resta del report, (4) come continuare + il prompt di riferimento.
+>
+> **SESSIONE 2 (2026-06-11):** chiusi i residui Fase 0 §3.B (RES-1 `transaction.onabort`, RES-2 `scrapeError` — commit `a011fd8`) e **DEBT-CSV-1** (wire dei 3 campi detail-fetcher — commit `0097f17`). Nuovo residuo P3 emerso dalla review: **RES-3** (vedi §3.B sotto). Restano aperte SOLO le 2 decisioni di prodotto (§3.A) + le fasi di refactoring §3.C-F.
 
 ---
 
@@ -74,12 +76,13 @@ Tutto vive in `docs/forensic-review-2026-06-10/`:
 | **FORENSIC-12-UI** | P2 | I 4 campi selettore del Settings (`title`/`phone`/`website`/`address`) puntano a chiavi che **nessun consumer legge** (`SelectorEngine` ha strategie hardcoded e ignora `CONFIG.selectors`; l'unico consumer vivo `observer.js:920` legge solo `businessLink`). Decisione: **(a) rimuovere il tab finto** O **(b) costruire la feature** (wire `SelectorEngine` + content script agli override `userConfig.selectors`). NON è un bug-fix meccanico. |
 | **FORENSIC-13-ROBOTS** | P1 | Bypass robots.txt: `scrapeWithTab` parte incondizionatamente a 0 email e non ricontrolla robots; `getCrawlDelay` parsato e mai applicato. **L'utente ha detto:** *"ci penseremo in un secondo passaggio a riguardo, devo testare io alcune cose prima"*. NON applicare enforcement senza ok. |
 
-### 3.B — Residui Fase 0 (FUORI dai 18 numerati, ma il report li bundlava in Fase 0; bug reali a basso costo)
+### 3.B — Residui Fase 0 — ✅ CHIUSI 2026-06-11 (commit `a011fd8`)
 
-| Item | Dove | Problema |
-|---|---|---|
-| `transaction.onabort` mancante | `lib/db.js` `_transaction` (~:548) / `_saveBusinessOnce` (~:642) — c'è solo `transaction.onerror` (:566) | Un commit-abort (es. quota) non scatena `onerror` → la promise **non si settla mai** → pipeline DLQ appesa per sempre. Aggiungere `transaction.onabort = () => reject(...)`. |
-| Clear `scrapeError` al successo | `lib/businessUpdates.js:50-53` | `buildBusinessUpdates` setta `scrapeError` solo se 0 email, ma NON lo azzera al successo. `updateBusiness` è un full-put → un `scrapeError` stantio di un run precedente sopravvive → `getFailedBusinesses` (db.js:957-959) ri-elenca il business per sempre in "Retry Failed". Fix: `if (updates.email !== '') updates.scrapeError = null;`. |
+| Item | Esito |
+|---|---|
+| `transaction.onabort` mancante (**RES-1**) | ✅ Risolto: handler `onabort` in `_saveBusinessOnce` (l'hang reale — resolve solo su `oncomplete`) + difensivo in `_transaction`; nome errore preservato (quota → dead-letter, AbortError → retry); flag anti log-triplo. Test: `tests/run-forensic-phase0-residuals-node.mjs`. |
+| Clear `scrapeError` al successo (**RES-2**) | ✅ Risolto: `buildBusinessUpdates` emette `scrapeError: null` quando trova email; percorsi di fallimento e invariante PIVA-01 intatti; assert PIVA-01 aggiornato. |
+| **RES-3** (NUOVO, P3, ⏳ aperto — emerso dalla review avversariale) | `_transaction` risolve su `request.onsuccess` PRIMA del commit: per i caller readwrite (`deleteBusiness`, `clear`) un abort a commit-time dopo l'onsuccess è riportato come **successo** (falsa durabilità, nessun hang). Tracciato in `FINDINGS.md`. |
 
 ### 3.C — Fase 1: purge peso morto (~3.7 kLOC, rischio ~zero) 🧹
 
@@ -119,8 +122,9 @@ Altri item Fase 1:
 5. Performance: `getStats` O(N) ogni 3s, stringificazione watcher multi-MB ogni 4s, drain/scroll-poll paralleli, failed-modal con fetch filtrata.
 
 ### 3.G — Superfici trust-boundary a costo zero (raw 04 §A.3) + DEBT-CSV
-- Sentinelle d'installazione page-settable; `localStorage['gmp:pending_businesses']` forgiabile; schema-validation assente sui 30+ campi di `gmp:state-map` (solo il telefono ri-validato).
-- **DEBT-CSV-1/2** (già in `docs/codebase-map/FINDINGS.md`): campi detail-fetcher droppati al confine observer→merge.
+- Sentinelle d'installazione page-settable; `localStorage['gmp:pending_businesses']` forgiabile; schema-validation assente sui 30+ campi di `gmp:state-map` (solo il telefono ri-validato — e, da 2026-06-11, anche `reviewCount`/`hoursDaysFound` type-validati nel merge).
+- **DEBT-CSV-1** — ✅ CHIUSO 2026-06-11 (commit `0097f17`, decisione WIRE): observer inoltra `reviewCount`/`hoursRaw`/`hoursDaysFound`, merge + telemetria vivi, numerici type-validati (standard EXP-01), CSV via fallback nelle colonne esistenti `Reviews`/`Opening Hours` (53 colonne invariate). Test: `tests/run-debt-csv1-detail-fields-node.mjs`.
+- **DEBT-CSV-2** — resta ⏳ per scelta documentata ("lasciati intenzionalmente", valore basso): campi watcher minori non mergiati (`addressFull`, `addressLine1/2`, `street`, `languageCode`, `reviewsText`, `reviewsUrl`). NON è un bug.
 
 ---
 
@@ -160,8 +164,9 @@ hai domande?
 
 ```
 @docs/forensic-review-2026-06-10/HANDOFF.md  Continua il lavoro sul forensic
-2026-06-10. I 18 bug numerati sono chiusi (vedi §2 dell'handoff). Procedi su
-[SCEGLI: §3.B residui Fase 0 | §3.C purge dead-code Fase 1 | §3.D-F refactoring].
+2026-06-10. I 18 bug numerati + i residui §3.B + DEBT-CSV-1 sono chiusi (vedi
+§2 e §3.B/§3.G). Procedi su
+[SCEGLI: §3.C purge dead-code Fase 1 | §3.D-F refactoring | RES-3 (P3)].
 Metodo invariato: ondate piccole, un test di regressione per fix, gate
 npm test + probe_audit + node --check su ogni file, review avversariale prima
 di ogni commit, sync docs/codebase-map. Prima di toccare UI (#12) o robots
@@ -173,8 +178,8 @@ di ogni commit, sync docs/codebase-map. Prima di toccare UI (#12) o robots
 ## 6. Comandi gate
 
 ```bash
-npm test                          # suite Node completa (atteso 103/103+)
+npm test                          # suite Node completa (atteso 105/105+)
 node tests/probe_audit.mjs        # regression-gate 28 probe (atteso 28/28)
 node --check <file>               # su OGNI file toccato (corruzioni edit interrotto)
-git log --oneline -6              # commit forensic: 1c4e43a 9d69af1 ffe684a bcc7e40
+git log --oneline -8              # forensic: 0097f17 a011fd8 (sess.2) · 1c4e43a 9d69af1 ffe684a bcc7e40 (sess.1)
 ```
