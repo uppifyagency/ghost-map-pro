@@ -3,7 +3,15 @@
 > **Aggiornato:** 2026-06-11 (sessione 2) · **HEAD a fine sessione:** `0097f17` · **Suite:** 105/105 · **Probe:** 28/28
 > Questo file dice: (1) dove trovare la documentazione, (2) cosa è stato risolto, (3) cosa resta del report, (4) come continuare + il prompt di riferimento.
 >
-> **SESSIONE 2 (2026-06-11):** chiusi i residui Fase 0 §3.B (RES-1 `transaction.onabort`, RES-2 `scrapeError` — commit `a011fd8`) e **DEBT-CSV-1** (wire dei 3 campi detail-fetcher — commit `0097f17`). Nuovo residuo P3 emerso dalla review: **RES-3** (vedi §3.B sotto). Restano aperte SOLO le 2 decisioni di prodotto (§3.A) + le fasi di refactoring §3.C-F.
+> **SESSIONE 2 (2026-06-11):** chiusi i residui Fase 0 §3.B (RES-1 `transaction.onabort`, RES-2 `scrapeError` — commit `a011fd8`) e **DEBT-CSV-1** (wire dei 3 campi detail-fetcher — commit `0097f17`).
+>
+> **SESSIONE 3 (2026-06-11, sera):** HEAD `13fd580` · Suite **104/104** · Probe **28/28** · Lint **0 errori/45 warn**. Chiusi:
+> - **RES-3** (`00e6470`) — `_transaction` readwrite ora risolve solo su `oncomplete` (durabilità).
+> - **§3.C purge** (`f824583`, −18.2k righe) — RequestContext, EmailValidator, TimerRegistry+drain-teatro, scroller, email-scraping-controller, batchSave/BatchSaveMutex (+ tutti i loro dead-test, incluso un caller browser-harness trovato dalla review), Trend_ghost/, .DS_Store/.agent untracked. **Tenuti deliberatamente:** EmailExtractor (reference parity, DEBT-1), **webhook ExportAPI (QW-15 → decisione utente, vedi §3.C sotto)**, sidepanel-reset.
+> - **§3.F.1 ESLint** (`aebd94a`) — flat config project-local, devDep pinnate; error per classi-bug già shippate, warn per igiene; `npm run lint` / `lint:strict`.
+> - **§3.D.3 ciclo import** (`13fd580`) — `email-scraper-v2 ⇄ TabScraperFallback` rotto via `setCircuitHooks` injection; `import/no-cycle` alzato a **ERROR**.
+>
+> **Restano:** decisioni di prodotto §3.A (#12, #13) + **QW-15 webhook** (cablare o rimuovere — tocca don't-touch SSRF e API esterna funzionante, serve l'utente); refactoring multi-giorno: §3.D.1 (DEBT-1 email SSOT), §3.D.2 (unificare 2 circuit breaker), §3.D.4 (`classifyError` unico + `recordOutcome` once-per-attempt — ristruttura i path #14/#15: farlo a sessione fresca), §3.E decomposizioni, §3.F.2-5.
 
 ---
 
@@ -84,38 +92,29 @@ Tutto vive in `docs/forensic-review-2026-06-10/`:
 | Clear `scrapeError` al successo (**RES-2**) | ✅ Risolto: `buildBusinessUpdates` emette `scrapeError: null` quando trova email; percorsi di fallimento e invariante PIVA-01 intatti; assert PIVA-01 aggiornato. |
 | **RES-3** (emerso dalla review avversariale) | ✅ Risolto (sessione 3): `_transaction` readwrite ora risolve solo su `transaction.oncomplete`; readonly invariato. Caller tutti pronti alla nuova reject. Vedi `FINDINGS.md`. |
 
-### 3.C — Fase 1: purge peso morto (~3.7 kLOC, rischio ~zero) 🧹
+### 3.C — Fase 1: purge peso morto — ✅ FATTO 2026-06-11 (commit `f824583`), con 2 eccezioni deliberate
 
-**Verificato esistente a HEAD `1c4e43a`** (ma rifare il grep "zero importer di produzione" PRIMA di cancellare):
+Rimossi (verifica zero-importer rifatta a HEAD; dettaglio in `FINDINGS.md` "Fase 1 purge"): RequestContext, EmailValidator, TimerRegistry (+drain-teatro in area-search), scroller, email-scraping-controller, `db.batchSave`+`BatchSaveMutex` (+ dead-test collegati), `Trend_ghost/`, `proposta/`, `.DS_Store`/`.agent/` untracked.
 
-| Modulo | LOC | Nota |
+**Eccezioni deliberate (APERTE):**
+| Item | Perché tenuto | Prossimo passo |
 |---|---|---|
-| `lib/RequestContext.js` | 574 | zero riferimenti |
-| `lib/EmailExtractor.js` | 977 | "SSOT morto" — l'audit hardenò il file morto mentre 4 copie vive divergono |
-| `lib/TimerRegistry.js` | 398 | teatro (consumer svuota un bucket sempre vuoto) |
-| `lib/EmailValidator.js` | 277 | quality-scoring irraggiungibile |
-| `background/email-scraping-controller.js` | 34 | solo test |
-| `content/gmb/scroller.js` | 109 | da verificare importer |
-| `ExportAPI.triggerWebhooks` + delivery | ~600 | webhook registrabili ma mai fired (QW-15) — **decisione: cablare o archiviare** |
-| `db.batchSave` + `BatchSaveMutex` | ~150 | production-dead |
-
-⚠️ **ATTENZIONE — NON cancellare `ui/sidepanel-reset.js`**: il report lo elencava come morto, ma `tests/sidepanel.test.js` ne importa `resetWebsiteExtractionState` (l'ho ri-puntato io nel fix #6). È vivo nei test.
-
-Altri item Fase 1:
-- Archiviare `Trend_ghost/` (4.4 kLOC), `scrapling-poc/` (6.7 MB), `proposta/` (vuota?) — **esistono ancora**.
-- `git rm --cached` dei 7 `.DS_Store` tracciati + `.agent/` (esiste). **`package-lock.json` è già NON tracciato** (Fase 1 parziale già fatta).
+| `lib/EmailExtractor.js` | reference dei parity-test `_stripIdentifierPrefix`; destinato a diventare l'SSOT vivo | si risolve con §3.D.1 (DEBT-1) |
+| **QW-15 webhook ExportAPI** (~600 LOC) | register/unregister/list sono **API esterne funzionanti** (solo il firing manca); il codice SSRF (`parseIPv6ToGroups`, `isValidWebhookUrl`) è nella lista **don't-touch §7**; 5 test runner lo proteggono | **decisione utente**: (a) cablare il firing (= nuovo traffico outbound, parallelo a #13) o (b) rimuovere l'intera superficie |
+| `ui/sidepanel-reset.js` | vivo nei test | — |
+| `tests/security-tests.js` | riferimenti batchSave già-morti, file non caricato da nessun HTML | candidato purge futuro |
 
 ### 3.D — Fase 2: consolidamenti SSOT (3-4 gg, rischio basso-medio) 🔗
-1. **DEBT-1**: pipeline email ×4 vive + 1 morta → rendere `lib/EmailExtractor` context-portable, importarlo da offscreen + parseHTMLDirect; portare il decoder Cloudflare-email su tutti i path.
-2. Unificare i **2 circuit breaker** su `lib/CircuitBreaker.js` (l'half-open #14 è fixato in entrambi, ma restano DUE copie con semantiche divergenti + tabelle cooldown duplicate).
-3. Spezzare il ciclo import `email-scraper-v2 ⇄ TabScraperFallback`.
-4. `classifyError()` tipizzato unico al posto dei 4 dialetti string-sniffing.
+1. **DEBT-1**: pipeline email ×4 vive + 1 morta → rendere `lib/EmailExtractor` context-portable, importarlo da offscreen + parseHTMLDirect; portare il decoder Cloudflare-email su tutti i path. ⏳
+2. Unificare i **2 circuit breaker** su `lib/CircuitBreaker.js` (l'half-open #14 è fixato in entrambi, ma restano DUE copie con semantiche divergenti + tabelle cooldown duplicate). ⏳
+3. ~~Spezzare il ciclo import `email-scraper-v2 ⇄ TabScraperFallback`~~ — ✅ FATTO 2026-06-11 (`13fd580`, `setCircuitHooks` injection; `import/no-cycle` ora ERROR).
+4. `classifyError()` tipizzato unico al posto dei 4 dialetti string-sniffing (RETRY_ELIGIBLE_ERRORS / isBlockingError / isBlockingScale / getCooldownForError) + `recordOutcome()` once-per-attempt. ⏳ **ATTENZIONE: ristruttura i path di accounting #14/#15 — farlo a sessione fresca, con replica-test prima/dopo.**
 
 ### 3.E — Fase 3: decomposizioni strutturali (in ordine ROI) 🏗️
 `handleMessage` → action table · `observer.js` → 4 moduli · `area-search.js` → 9 moduli (preservare eviction-safety B3-1!) · `sidepanel.js` → MessageBus/StatsStore (flip a `type="module"`) · `ExportAPI.js` → 4 moduli · `jobQueue.js` → 3 moduli · **`FetchStrategy` + `EscalationPolicy`** (chiude #13 robots strutturalmente).
 
 ### 3.F — Fase 4: strategici 🎯
-1. **ESLint flat config** (devDep pinnata, project-local) — il singolo miglior investimento prevenzione: `no-unused-vars` + `import/no-cycle` + regola custom anti-singleton-eager.
+1. ~~**ESLint flat config**~~ — ✅ FATTO 2026-06-11 (`aebd94a`): error per classi-bug già shippate + `import/no-cycle` ERROR; `no-unused-vars` warn (baseline 45 da smaltire → poi `lint:strict` come gate). Manca solo la regola custom anti-singleton-eager (valutare se ancora necessaria dopo #9-#11).
 2. Telemetria drift JSPB (35+ index hardcoded senza rete di sicurezza).
 3. Reality-check anti-detection: wire capture per F6 (UA Firefox + Sec-CH-UA Chromium veri = bot-tell).
 4. Re-enrichment queue per i business 0-email.
@@ -164,13 +163,14 @@ hai domande?
 
 ```
 @docs/forensic-review-2026-06-10/HANDOFF.md  Continua il lavoro sul forensic
-2026-06-10. I 18 bug numerati + i residui §3.B + DEBT-CSV-1 sono chiusi (vedi
-§2 e §3.B/§3.G). Procedi su
-[SCEGLI: §3.C purge dead-code Fase 1 | §3.D-F refactoring].
+2026-06-10. Chiusi: 18 bug numerati, residui §3.B (RES-1/2/3), DEBT-CSV-1,
+purge §3.C, ESLint §3.F.1, ciclo import §3.D.3. Procedi su
+[SCEGLI: §3.D.4 classifyError unico | §3.D.2 unificare circuit breaker |
+§3.D.1 DEBT-1 email SSOT | §3.E decomposizioni | smaltire i 45 warning lint].
 Metodo invariato: ondate piccole, un test di regressione per fix, gate
-npm test + probe_audit + node --check su ogni file, review avversariale prima
-di ogni commit, sync docs/codebase-map. Prima di toccare UI (#12) o robots
-(#13) chiedimi — sono decisioni di prodotto.
+npm test + probe_audit + npm run lint + node --check su ogni file, review
+avversariale prima di ogni commit, sync docs/codebase-map. Decisioni che
+restano MIE (chiedimi prima): #12 UI selettori, #13 robots, QW-15 webhook.
 ```
 
 ---
@@ -178,8 +178,9 @@ di ogni commit, sync docs/codebase-map. Prima di toccare UI (#12) o robots
 ## 6. Comandi gate
 
 ```bash
-npm test                          # suite Node completa (atteso 105/105+)
+npm test                          # suite Node completa (atteso 104/104+)
 node tests/probe_audit.mjs        # regression-gate 28 probe (atteso 28/28)
+npm run lint                      # 0 errori richiesti (import/no-cycle è ERROR)
 node --check <file>               # su OGNI file toccato (corruzioni edit interrotto)
-git log --oneline -8              # forensic: 0097f17 a011fd8 (sess.2) · 1c4e43a 9d69af1 ffe684a bcc7e40 (sess.1)
+git log --oneline -12             # sess.3: 13fd580 aebd94a f824583 00e6470 · sess.2: 0097f17 a011fd8 · sess.1: 1c4e43a 9d69af1 ffe684a bcc7e40
 ```
