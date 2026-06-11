@@ -11,9 +11,10 @@
  *     no-unreachable, import/no-self-import.
  *   - warn   → hygiene classes tracked for progressive cleanup:
  *     no-unused-vars (dead-weight detector — the single best prevention
- *     per the forensic report), import/no-cycle (KNOWN cycle:
- *     email-scraper-v2 ⇄ TabScraperFallback, §3.D.3 — raise to error once
- *     broken).
+ *     per the forensic report).
+ *   - import/no-cycle is ERROR since 2026-06-11: the only cycle
+ *     (email-scraper-v2 ⇄ TabScraperFallback, §3.D.3) was broken via
+ *     setCircuitHooks injection.
  *
  * Run: npm run lint        (errors fail the command, warnings don't)
  *      npm run lint:strict (warnings fail too — target state)
@@ -73,7 +74,9 @@ export default [
                 varsIgnorePattern: '^_',
                 caughtErrors: 'none',
             }],
-            'import/no-cycle': ['warn', { maxDepth: 6 }],
+            // Raised warn → error 2026-06-11 after the §3.D.3 cycle break
+            // (email-scraper-v2 ⇄ TabScraperFallback was the only cycle).
+            'import/no-cycle': ['error', { maxDepth: 6 }],
         },
     },
 ];

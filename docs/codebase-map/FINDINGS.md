@@ -613,7 +613,11 @@ Verifica "zero importer di produzione" rifatta a HEAD prima di ogni cancellazion
 
 ## Fase 4.1 — ESLint flat config introdotto (2026-06-11, HANDOFF §3.F.1)
 
-`eslint.config.mjs` + devDep pinnate project-local (`eslint@9.39.1`, `eslint-plugin-import@2.32.0`, `globals@16.5.0`, `@eslint/js@9.39.1`). Scope: solo produzione (lib/background/content/ui/offscreen); test esclusi by design. Politica severità: **error** per le classi che hanno GIÀ prodotto bug shippati (no-undef → forensic #8 `refreshStats` fantasma; no-dupe-keys; no-unreachable; import/no-duplicates — 1 trovato e fixato subito in data-exporter); **warn** per l'igiene progressiva (no-unused-vars; import/no-cycle, che rileva correttamente il ciclo §3.D.3 `email-scraper-v2 ⇄ TabScraperFallback` → alzare a error dopo la rottura del ciclo). Baseline al setup: **0 errori, 47 warning**. Comandi: `npm run lint` (gate errori) / `npm run lint:strict` (target finale, warnings inclusi).
+`eslint.config.mjs` + devDep pinnate project-local (`eslint@9.39.1`, `eslint-plugin-import@2.32.0`, `globals@16.5.0`, `@eslint/js@9.39.1`). Scope: solo produzione (lib/background/content/ui/offscreen); test esclusi by design. Politica severità: **error** per le classi che hanno GIÀ prodotto bug shippati (no-undef → forensic #8 `refreshStats` fantasma; no-dupe-keys; no-unreachable; import/no-duplicates — 1 trovato e fixato subito in data-exporter); **warn** per l'igiene progressiva (no-unused-vars). Baseline al setup: **0 errori, 47 warning**. Comandi: `npm run lint` (gate errori) / `npm run lint:strict` (target finale, warnings inclusi).
+
+## Fase 2.3 — ciclo import rotto (2026-06-11, HANDOFF §3.D.3)
+
+L'unico ciclo del codebase (`email-scraper-v2 ⇄ TabScraperFallback`, nato dal back-import HIGH-003 per `isCircuitOpen`/`recordCircuitFailure`) è rotto via **injection**: `TabScraperFallback` espone `setCircuitHooks()` con default fail-open (stesso comportamento osservabile del pre-fix `?.`); `email-scraper-v2` — suo unico importer — inietta le 2 funzioni a module-eval (hoisting → sicuro; SW restart → re-wiring automatico). `recordCircuitSuccess` non serve nel fallback: il successo è registrato by-design dall'orchestratore (esv2 ~:2017-2030). **`import/no-cycle` alzato warn → ERROR** (passa: 0 errori, 45 warning). Test: `tests/run-cycle-break-circuit-hooks-node.mjs` (17 check). Review avversariale: NON CONFUTATO su tutte le 7 linee.
 
 ### Nuovo residuo aperto emerso dalla review
 

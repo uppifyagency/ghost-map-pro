@@ -33,9 +33,17 @@ import { getNavigationHooks } from '../lib/NavigationHooks.js';
 // M3-MISS1: Removed unused createBusinessContext, createPageContext, getContextPool imports
 import { getAutoScaler } from '../lib/AutoScaler.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
-import { scrapeWithTab, shouldRetryWithTab } from './TabScraperFallback.js';
+import { scrapeWithTab, shouldRetryWithTab, setCircuitHooks } from './TabScraperFallback.js';
 import { container } from '../lib/ServiceContainer.js';
 import { robotsCompliance } from '../lib/RobotsCompliance.js';
+
+// §3.D.3 CYCLE BREAK (2026-06-11): inject the per-domain circuit-breaker
+// hooks into TabScraperFallback instead of letting it import this module
+// back (HIGH-003 used to create the only import cycle in the codebase).
+// Function declarations are hoisted, so wiring at module-eval time is safe;
+// this module is TabScraperFallback's only importer, so the hooks are
+// guaranteed live before any scrapeWithTab call.
+setCircuitHooks({ isCircuitOpen, recordCircuitFailure });
 
 // ═══════════════════════════════════════════════════════════════════════════
 // B4-1 P0 FIX: Lazy SessionPool access via DI container
@@ -2119,7 +2127,9 @@ export default {
     resetStatistics,
     persistState,
     restoreState,
-    // HIGH-003 FIX: Export circuit breaker functions for TabScraperFallback
+    // Circuit-breaker functions (HIGH-003). Since the §3.D.3 cycle break,
+    // TabScraperFallback receives these via setCircuitHooks injection — the
+    // exports remain for tests and external consumers.
     isCircuitOpen,
     recordCircuitSuccess,
     recordCircuitFailure

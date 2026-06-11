@@ -9,7 +9,7 @@
 - `logger, sleep` from `../lib/utils.js` — structured logging + Promise-based sleep.
 - `getSessionPool` from `../lib/SessionPool.js` — imported but currently held only as `const sessionPool = getSessionPool()` (line 88); **never read** in the rest of the file (dead reference candidate).
 - `getStatistics` from `../lib/Statistics.js` — used once at line 743 (`statistics.recordEmail(true)`).
-- `emailScraper` default-import from `./email-scraper-v2.js` — used for circuit breaker (`isCircuitOpen`, `recordCircuitFailure`). HIGH-003 fix.
+- ~~`emailScraper` default-import~~ REMOVED (§3.D.3 cycle break, 2026-06-11): the HIGH-003 circuit functions now arrive via the injectable `_circuit` hooks (fail-open defaults) — `setCircuitHooks({isCircuitOpen, recordCircuitFailure})` is called by `email-scraper-v2` (this module's only importer) at module-eval time. This was the only import cycle in the codebase; eslint `import/no-cycle` is now ERROR.
 - `createSessionState` from `../lib/swState.js` (line 107) — builds the eviction-safe ledger.
 
 ### Constants
@@ -93,7 +93,7 @@ Five separate mirrors of "is this tab ours?" — the comment at lines 244–247 
 - Private, async. Returns `{isError: boolean, reason: string|null}`.
 - **Checks:** URL prefix `chrome-error://` (extracts error code from `#…`), `chrome://` (non-newtab), `about:blank`, then case-insensitive title scan against a 9-pattern blacklist (`err_connection_refused`, `dns_probe_finished`, etc.).
 - **Catches:** any `chrome.tabs.get` throw → `{isError: true, reason: 'TAB_ACCESS_ERROR'}`.
-- **Called-by:** `scrapeWithTab` line 614 — gate before page-loop; on positive match records circuit-breaker failure via `emailScraper.recordCircuitFailure(domain, 'CONNECTION_ERROR')` and short-circuits the whole scrape.
+- **Called-by:** `scrapeWithTab` line 614 — gate before page-loop; on positive match records circuit-breaker failure via the injected `_circuit.recordCircuitFailure(domain, 'CONNECTION_ERROR')` hook and short-circuits the whole scrape.
 
 #### `shouldRetryWithTab(error)` — line 502 (exported)
 - Public, sync. Returns `boolean`.
@@ -104,7 +104,7 @@ Five separate mirrors of "is this tab ours?" — the comment at lines 244–247 
 #### `scrapeWithTab(business, options = {})` — line 528 (exported, main entry)
 - Public, async, returns `Promise<{emails, socialLinks, italianTaxCodes, successfulPage, duration[, skipped, error]}>`.
 - **Validation:** missing `business.website` → early empty return.
-- **Circuit-breaker gate (lines 538–555):** parses URL, calls `emailScraper.isCircuitOpen(domain)`; if open returns `{skipped: true, ...}`.
+- **Circuit-breaker gate (lines 538–555):** parses URL, calls the injected `_circuit.isCircuitOpen(domain)` hook; if open returns `{skipped: true, ...}`.
 - **URL normalization:** prepends `https://` if missing (line 558).
 - **Big visible header logging:** `┏━…┃ [TAB FALLBACK] 🔄 Starting…┗━…` (lines 564–571).
 - **State:** `tab`, `foundEmails: Set<string>`, `socialLinks: {}`, `italianTaxCodes: {partitaIva: null, codiceFiscale: null}`, `successfulPage: null`.
@@ -290,7 +290,7 @@ No other persistence written by this module. The `chrome.windows.remove` and tab
 - **48eb5cc** — SW eviction safety: `_activeTabsState` survives wake; `forceCleanupAllTabs` reads persisted ledger so eviction-orphaned tabs can still be force-closed.
 - **B5-3 P0** — switched from `chrome.tabs.create({active:false})` (visible flicker in user's main window) to `chrome.windows.create({type:'popup'})`. Added `activeTabWindows: Map<tabId, windowId>` and atomic `chrome.windows.remove` in `cleanupTab`. Lines 174–181, 791–855, 1163–1226.
 - **BG-1** — removed two dead references to an undefined `activeTabs` identifier (`.add` in `createTab`, `.delete` in `cleanupTab`, `.clear` in `forceCleanupAllTabs`) that were throwing swallowed `ReferenceError`s. Lines 841–844, 1167, 1316.
-- **HIGH-003** — circuit-breaker integration (`emailScraper.isCircuitOpen` gate before tab-create; `emailScraper.recordCircuitFailure` after `isErrorPage` hit). Lines 538–555, 622.
+- **HIGH-003** — circuit-breaker integration (gate before tab-create; CONNECTION_ERROR recording after `isErrorPage` hit). Since 2026-06-11 (§3.D.3) both go through the injected `_circuit` hooks instead of a back-import of the orchestrator.
 - **HIGH-004** — `shouldRetryWithTab(null) === false` (don't retry clean fetches with no emails).
 - **H1-001** — try/finally ensures `cleanupTab` always runs (abort, timeout, exception, race). Lines 768–784.
 - **P1-001** — timeouts reduced (15s→10s page-load, 45s→30s total).

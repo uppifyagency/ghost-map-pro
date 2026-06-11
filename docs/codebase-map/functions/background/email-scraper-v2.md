@@ -75,7 +75,7 @@ Named exports:
 - Stats helpers: `getCrawlerStats`, `getCompactStats`, `getSessionStats`, `startStatistics`, `stopStatistics`, `resetStatistics` (lines 1952-1991)
 - State helpers: `persistState`, `restoreState` (lines 1997-2009)
 
-Default export (lines 2011-2034) re-exports the above plus internal `recordCircuitSuccess` / `recordCircuitFailure` (HIGH-003 — surfaced for `TabScraperFallback`).
+Default export (lines 2011-2034) re-exports the above plus internal `recordCircuitSuccess` / `recordCircuitFailure` (HIGH-003 — kept exported for tests/external consumers; since the §3.D.3 cycle break `TabScraperFallback` receives them via `setCircuitHooks` injection, wired at module-eval time right after the imports).
 
 ## Functions / class methods
 
@@ -122,7 +122,7 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 - **Returns:** `Promise<boolean>` — `true` means skip (circuit open or half-open budget exhausted).
 - **Side effects:** **may mutate persisted state** — transitions OPEN → HALF_OPEN when cooldown elapses, increments `halfOpenAttempts`, writes back to `chrome.storage.session`.
 - **Calls:** `_circuitMutex.runExclusive`, `_circuitBreakerState.get/set`, `getCooldownForError`, `logger.info`.
-- **Called by:** `scrapeEmailForBusiness` (line 1346) before any network call; also re-exported for `TabScraperFallback` (HIGH-003).
+- **Called by:** `scrapeEmailForBusiness` (line 1346) before any network call; also injected into `TabScraperFallback` via `setCircuitHooks` (HIGH-003, §3.D.3 cycle break).
 - **Throws:** propagates storage I/O errors.
 - **Notes:** BG-14 fix — the entire read-modify-write is wrapped in `_circuitMutex.runExclusive`. Pre-fix N callers in half-open all read `halfOpenAttempts=0`, all incremented to 1, all wrote back — the budget of 2 was silently bypassed and N concurrent probes hit the domain, usually triggering immediate re-block. The mutex-serialized protocol now strictly admits ≤ `CIRCUIT_HALF_OPEN_ATTEMPTS` probes.
 
