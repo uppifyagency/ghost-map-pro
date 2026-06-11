@@ -10,8 +10,7 @@
  */
 
 import { getBusinesses } from '../lib/db.js';
-import { escapeCsv } from '../lib/utils.js';
-import { logger } from '../lib/utils.js';
+import { escapeCsv, logger } from '../lib/utils.js';
 import { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv } from '../lib/phone-normalizer.js';
 import { CONFIG } from '../lib/config.js';
 import { haversineDistance } from '../lib/geo-grid.js';

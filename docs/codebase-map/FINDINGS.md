@@ -611,6 +611,10 @@ Verifica "zero importer di produzione" rifatta a HEAD prima di ogni cancellazion
 
 **Deliberatamente NON rimossi:** `lib/EmailExtractor.js` (reference dei parity-test `_stripIdentifierPrefix`, destinato a diventare SSOT vivo in DEBT-1); sottosistema webhook ExportAPI (QW-15 resta **decisione utente**: register/list/unregister sono API esterne funzionanti e il codice SSRF è nella lista don't-touch §7 — vedi sotto); `ui/sidepanel-reset.js` (vivo nei test); riferimenti già-morti a batchSave in `tests/security-tests.js` (file non caricato da nessun HTML — candidato a purge futuro).
 
+## Fase 4.1 — ESLint flat config introdotto (2026-06-11, HANDOFF §3.F.1)
+
+`eslint.config.mjs` + devDep pinnate project-local (`eslint@9.39.1`, `eslint-plugin-import@2.32.0`, `globals@16.5.0`, `@eslint/js@9.39.1`). Scope: solo produzione (lib/background/content/ui/offscreen); test esclusi by design. Politica severità: **error** per le classi che hanno GIÀ prodotto bug shippati (no-undef → forensic #8 `refreshStats` fantasma; no-dupe-keys; no-unreachable; import/no-duplicates — 1 trovato e fixato subito in data-exporter); **warn** per l'igiene progressiva (no-unused-vars; import/no-cycle, che rileva correttamente il ciclo §3.D.3 `email-scraper-v2 ⇄ TabScraperFallback` → alzare a error dopo la rottura del ciclo). Baseline al setup: **0 errori, 47 warning**. Comandi: `npm run lint` (gate errori) / `npm run lint:strict` (target finale, warnings inclusi).
+
 ### Nuovo residuo aperto emerso dalla review
 
 | ID | Severity | Status | Note |
