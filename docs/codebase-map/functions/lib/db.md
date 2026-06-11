@@ -60,8 +60,7 @@
 - Opens IndexedDB at `CONFIG.db.version`; in `onupgradeneeded` runs migrations sequentially from `oldVersion + 1` to `newVersion`. Throws on migration error (transaction auto-aborts).
 
 #### `async _transaction(storeName, mode, operation)` — line 548 (private)
-- Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. Resolves on `request.onsuccess`; rejects on `request.onerror`, `transaction.onerror`, or `transaction.onabort` (RES-1, 2026-06-11 — defensive: per spec an abort fires `AbortError` on still-pending requests, so paths normally settle via the request handlers; the onabort fallback synthesizes an `AbortError` when `transaction.error` is null, e.g. explicit `abort()`).
-- **KNOWN RESIDUAL (RES-3, open):** resolves BEFORE commit — for readwrite callers (`deleteBusiness`, `clear`) a commit-time abort after `request.onsuccess` is still reported as success (false-positive durability). See FINDINGS.md.
+- Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. **Mode-dependent resolve (RES-3, 2026-06-11):** `readwrite` resolves ONLY on `transaction.oncomplete` (commit confirmed — `request.result` captured at onsuccess and delivered after commit; pre-fix a commit-time abort after onsuccess was reported as success to `deleteBusiness`/`clear`); `readonly` keeps the fast early resolve on `request.onsuccess`. Rejects on `request.onerror`, `transaction.onerror`, or `transaction.onabort` (RES-1 — now load-bearing for readwrite, where a commit-time abort fires ONLY "abort"; defensive for readonly; synthesizes `AbortError` when `transaction.error` is null, e.g. explicit `abort()`).
 - **BLOCK-L3 doc (lines 514–518):** use `_transaction` for simple get/put/delete/clear; use manual transactions for cursor iteration.
 
 #### `async saveBusiness(business, { retry = true } = {})` — line 587

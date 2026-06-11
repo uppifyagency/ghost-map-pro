@@ -596,7 +596,7 @@ Test dedicato: `tests/run-forensic-phase0-residuals-node.mjs` (static + replica 
 
 | ID | Severity | Status | Note |
 |---|---|---|---|
-| **RES-3** | P3 | ⏳ aperto | `_transaction` risolve su `request.onsuccess`, PRIMA del commit: per i caller readwrite (`deleteBusiness`, `clear`) un abort a commit-time dopo l'onsuccess è riportato come **successo** (falsa durabilità). Fix possibile: resolve su `transaction.oncomplete` per mode `readwrite` (attenzione ai caller che si aspettano `request.result`). Nessun hang — solo false-positive. |
+| **RES-3** | P3 | ✅ RISOLTO 2026-06-11 | `_transaction` per mode `readwrite` ora risolve SOLO su `transaction.oncomplete` (commit confermato; `request.result` catturato a onsuccess e consegnato dopo); `readonly` mantiene l'early-resolve. Pre-fix `deleteBusiness`/`clear` riportavano successo anche se il commit poi abortiva. Tutti i caller verificati pronti alla nuova reject (delete_business/batch try/catch; clear_data → UI mostra errore; factoryReset #19 → `partial` onesto). L'onabort RES-1 è ora load-bearing per readwrite. Latenza marginale (transazioni già serializzate dal motore IDB). Test: sezione RES-3 in `tests/run-forensic-phase0-residuals-node.mjs` (9 check). Review avversariale: NON CONFUTATO. |
 
 ## Decisioni di prodotto ancora aperte (NON patchate — richiedono input utente)
 

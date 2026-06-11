@@ -17,10 +17,15 @@
  *          db.js ~:1000) re-listed the business in "Retry Failed" forever.
  *
  *   NOTE (adversarial review 2026-06-11): in _transaction the promise
- *   resolves at request.onsuccess BEFORE commit, so no hang existed there —
- *   its onabort handler is defensive only. The real _transaction residual
- *   (readwrite false-success on commit-time abort) is tracked as RES-3 in
- *   docs/codebase-map/FINDINGS.md, intentionally NOT fixed here.
+ *   used to resolve at request.onsuccess BEFORE commit, so no hang existed
+ *   there. The review surfaced the real residual instead:
+ *
+ *   RES-3  lib/db.js — _transaction readwrite false-success. Resolving at
+ *          request.onsuccess reported success for deleteBusiness/clear whose
+ *          commit then aborted (false-positive durability). FIXED in the
+ *          same session: readwrite ops now resolve only on
+ *          transaction.oncomplete (result captured at onsuccess); readonly
+ *          ops keep the fast early resolve.
  *
  * Scope:
  *   • Static source assertions on lib/db.js (not importable in Node —
@@ -166,6 +171,70 @@ function settleOrHang(promise, ms = 50) {
     });
     const r = await settleOrHang(p);
     check('FIXED replica: explicit abort (error=null) → synthetic AbortError', r.name, 'AbortError');
+}
+
+// ─── RES-3: _transaction readwrite durability ─────────────────────────────
+console.log('\n━━━ RES-3: _transaction readwrite resolves only after commit ━━━');
+
+if (txWrapper) {
+    // Re-match the block AFTER the RES-3 fix landed (txWrapper was captured
+    // from the same source string, so it already reflects the current code).
+    checkTrue('_transaction has a readwrite branch gating the resolve',
+        /if \(mode === 'readwrite'\) \{/.test(txWrapper[0]));
+    checkTrue('readwrite: resolve happens on transaction.oncomplete (commit confirmed)',
+        /transaction\.oncomplete = \(\) => resolve\(result\);/.test(txWrapper[0]));
+    checkTrue('readwrite: request.onsuccess only captures the result (no resolve)',
+        /request\.onsuccess = \(\) => \{ result = request\.result; \};/.test(txWrapper[0]));
+    checkTrue('readonly: early resolve on request.onsuccess preserved',
+        /request\.onsuccess = \(\) => resolve\(request\.result\);/.test(txWrapper[0]));
+}
+
+// Pure-logic replica: readwrite op whose put/delete succeeds but whose commit
+// aborts must REJECT (pre-fix it resolved at onsuccess = false durability).
+function transactionReplica({ mode, commitOutcome }) {
+    return new Promise((resolve, reject) => {
+        const transaction = { onerror: null, onabort: null, oncomplete: null, error: null };
+        const request = { onsuccess: null, onerror: null, result: 'req-result' };
+
+        if (mode === 'readwrite') {
+            let result;
+            request.onsuccess = () => { result = request.result; };
+            transaction.oncomplete = () => resolve(result);
+        } else {
+            request.onsuccess = () => resolve(request.result);
+        }
+        request.onerror = () => reject(request.error);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => {
+            const err = transaction.error || Object.assign(
+                new Error('[DB] Transaction aborted'), { name: 'AbortError' });
+            reject(err);
+        };
+
+        queueMicrotask(() => {
+            request.onsuccess();                       // op succeeded in-memory
+            if (commitOutcome === 'abort') {           // ...but commit failed
+                transaction.error = Object.assign(
+                    new Error('quota'), { name: 'QuotaExceededError' });
+                transaction.onabort();
+            } else if (transaction.oncomplete) {
+                transaction.oncomplete();
+            }
+        });
+    });
+}
+
+{
+    const r1 = await settleOrHang(transactionReplica({ mode: 'readwrite', commitOutcome: 'abort' }));
+    check('FIXED: readwrite commit-abort → REJECTED (no more false success)', r1.outcome, 'rejected');
+    check('FIXED: rejection carries the commit error name', r1.name, 'QuotaExceededError');
+
+    const r2 = await settleOrHang(transactionReplica({ mode: 'readwrite', commitOutcome: 'complete' }));
+    check('FIXED: readwrite happy path resolves with the request result', r2.outcome, 'resolved');
+    check('FIXED: request result delivered after commit', r2.v, 'req-result');
+
+    const r3 = await settleOrHang(transactionReplica({ mode: 'readonly', commitOutcome: 'complete' }));
+    check('readonly: still resolves early at request.onsuccess', r3.outcome, 'resolved');
 }
 
 // ─── RES-2: buildBusinessUpdates clears stale scrapeError on success ──────

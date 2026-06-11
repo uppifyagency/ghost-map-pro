@@ -82,7 +82,7 @@ Tutto vive in `docs/forensic-review-2026-06-10/`:
 |---|---|
 | `transaction.onabort` mancante (**RES-1**) | ✅ Risolto: handler `onabort` in `_saveBusinessOnce` (l'hang reale — resolve solo su `oncomplete`) + difensivo in `_transaction`; nome errore preservato (quota → dead-letter, AbortError → retry); flag anti log-triplo. Test: `tests/run-forensic-phase0-residuals-node.mjs`. |
 | Clear `scrapeError` al successo (**RES-2**) | ✅ Risolto: `buildBusinessUpdates` emette `scrapeError: null` quando trova email; percorsi di fallimento e invariante PIVA-01 intatti; assert PIVA-01 aggiornato. |
-| **RES-3** (NUOVO, P3, ⏳ aperto — emerso dalla review avversariale) | `_transaction` risolve su `request.onsuccess` PRIMA del commit: per i caller readwrite (`deleteBusiness`, `clear`) un abort a commit-time dopo l'onsuccess è riportato come **successo** (falsa durabilità, nessun hang). Tracciato in `FINDINGS.md`. |
+| **RES-3** (emerso dalla review avversariale) | ✅ Risolto (sessione 3): `_transaction` readwrite ora risolve solo su `transaction.oncomplete`; readonly invariato. Caller tutti pronti alla nuova reject. Vedi `FINDINGS.md`. |
 
 ### 3.C — Fase 1: purge peso morto (~3.7 kLOC, rischio ~zero) 🧹
 
@@ -166,7 +166,7 @@ hai domande?
 @docs/forensic-review-2026-06-10/HANDOFF.md  Continua il lavoro sul forensic
 2026-06-10. I 18 bug numerati + i residui §3.B + DEBT-CSV-1 sono chiusi (vedi
 §2 e §3.B/§3.G). Procedi su
-[SCEGLI: §3.C purge dead-code Fase 1 | §3.D-F refactoring | RES-3 (P3)].
+[SCEGLI: §3.C purge dead-code Fase 1 | §3.D-F refactoring].
 Metodo invariato: ondate piccole, un test di regressione per fix, gate
 npm test + probe_audit + node --check su ogni file, review avversariale prima
 di ogni commit, sync docs/codebase-map. Prima di toccare UI (#12) o robots
