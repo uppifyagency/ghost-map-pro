@@ -112,9 +112,10 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - **⚠️ Forward throttle (2026-05-28 deep-research):** the result handler at `observer.js:493-497` rebuilds a fresh `fields = {}` containing **only** `phone`/`website`/`address`/`rating` (plus `latitude`/`longitude` since EXP-01). `detail-fetcher.js#extractFieldsFromBody` also produces `reviewCount`/`hoursRaw`/`hoursDaysFound`, but they are dropped **here** — a third pipeline boundary, upstream of the DB. The matching merge branches in `index.js:1551-1560` therefore never fire (dead code). This is the true death of what an earlier audit mislabeled "stored-but-not-exported": those fields are never stored at all. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 - Fire-and-forget; promise-chain errors are swallowed (kill-switch in `detail-fetcher.js` handles systemic failures).
 
-#### `fetchDetailViaNetwork(href, {timeoutMs=12000, query='place'}={})` — line 533
+#### `fetchDetailViaNetwork(href, {timeoutMs=40000, query='place'}={})` — line 533
 - **Returns:** `Promise<{ok, fields, status, latencyMs, error}>`.
-- **Mechanism:** generates a unique `id`, registers a temporary `window.message` handler matching `data.type === 'gmp:detail:response' && data.id === id`, posts `{type:'gmp:detail:request', id, payload:{cid, fid, placeId, lat, lng, query}}` to MAIN world. Resolves on response or 12 s timeout (cleans up listener either way).
+- **Mechanism:** generates a unique `id`, registers a temporary `window.message` handler matching `data.type === 'gmp:detail:response' && data.id === id`, posts `{type:'gmp:detail:request', id, payload:{cid, fid, placeId, lat, lng, query}}` to MAIN world. Resolves on response or timeout (cleans up listener either way).
+- **Forensic #16 (2026-06-11):** default timeout raised **12s → 40s** to cover the MAIN-world detail-fetcher's worst case (3 attempts × 10s + 2s+4s backoff + jitter ≈ 36.5s; it always posts a response). Pre-fix the 12s timer fired first, dropping slow-but-successful fetches, stranding the URL in `_detailFetchAttempted` forever, and the late success even reset the fetcher kill-switch. On a `timeout` result the URL is now removed from `_detailFetchAttempted` so a later trigger can retry.
 - **Cross-world contract:** `detail-fetcher.js` (MAIN) performs the actual `fetch('/maps/preview/place?…')`.
 - **Note:** unlike `_setupStateMapListener`, this listener uses `event.source !== window` as filter (line 518) — acceptable here because the response is matched on a session-unique `id`.
 
@@ -122,7 +123,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - Returns `entry.formatted || entry.canonical || null` from the legacy phone-only map. Used in `extractBusinessData` line 1033.
 
 #### `_setupDetailWatcher()` — line 565, `@private`
-- Monkey-patches `history.pushState` and `history.replaceState` (idempotent across observer cycles via `window.__ghostMapHistoryHooked` guard) to dispatch a custom `ghostmap:locationchange` event. Also listens to native `popstate`. Both events route to `this._detailTrigger` → `_onDetailUrlMaybeChanged`. Fires once immediately to handle pages that already load on `/maps/place/X`.
+- **Forensic #2 (2026-06-11):** listens to `gmp:urlchange` (dispatched by the MAIN-world `maps-state-watcher.js` from the page's real `history.pushState`/`replaceState`) **plus** native `popstate`; both route to `this._detailTrigger` → `_onDetailUrlMaybeChanged`. Fires once immediately for pages already on `/maps/place/X`. The pre-fix code monkey-patched `history` in the ISOLATED world and listened to its own `ghostmap:locationchange` — which the page's SPA navigation never triggered, so R-DETAIL was DEAD for the dominant flow (card click → detail panel). DOM events cross isolated-world boundaries, so the MAIN watcher's event is the correct source; the dead ISOLATED patch (`__ghostMapHistoryHooked`) was removed.
 
 #### `_teardownDetailWatcher()` — line 601, `@private`
 - Removes the two listeners, clears `_detailDebounceTimer`. Leaves the `history.*` monkey-patches in place (intentional — idempotent on next start).
@@ -229,7 +230,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - **Fallback inject (CO-8 / R-STATE FALLBACK):** if 3 s after start neither map is populated, observer self-injects `chrome.runtime.getURL('content/gmb/maps-state-watcher.js')` as a `<script src>` — requires the script to be in `web_accessible_resources` (now restricted to Google origins per manifest comment).
 
 ### R-DETAIL (detail-panel enrichment)
-- **URL-change detection:** monkey-patches `history.pushState`/`replaceState` to dispatch `ghostmap:locationchange`, plus native `popstate` (lines 571–588). Cannot use `chrome.tabs.*` from a content script.
+- **URL-change detection (forensic #2, 2026-06-11):** listens to `gmp:urlchange` (dispatched by MAIN-world `maps-state-watcher.js` from the page's real history methods) + native `popstate`. The pre-fix ISOLATED-world `history` patch + `ghostmap:locationchange` was dead for SPA navigation (it never saw the page's pushState). Cannot use `chrome.tabs.*` from a content script.
 - **DOM target:** `div[role="main"][aria-label]` (with `[role="main"]` fallback).
 - **Fields extracted** (delegated to `selectorEngine.extractDetailFields`): `placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes[], reviewDistribution, phone`. Since EXP-01 the payload also carries best-effort `latitude`/`longitude` parsed from the detail-panel URL via `_idsFromUrl` (added after the defer-gate; URL coords never count toward it).
 - **Defer-rule:** if every field is default (no placeId, no description, claimStatus `unknown`, no `lastUpdatedByOwner`, empty `reviewThemes`, no `reviewDistribution`, no `phone`), the panel hasn't rendered — skip (the next debounce fire will retry).

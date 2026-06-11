@@ -1,14 +1,15 @@
 # lib/AutoScaler.js (444 LOC)
 
-> **Role:** Adaptive concurrency controller (Crawlee-inspired). Maintains a rolling success window and an "effective" rate (min of plain and weighted means), scales `desiredConcurrency` up when success is high and the system isn't overloaded, scales down on overload or low success. Exports the class plus a module-level singleton (`getAutoScaler` / `resetAutoScaler` / `resetAutoScalerForTest`) with conflict detection on the authoritative config.
+> **Role:** Adaptive concurrency controller (Crawlee-inspired). Maintains a rolling success window and an "effective" rate (min of plain and weighted means), scales `desiredConcurrency` up when success is high and the system isn't overloaded, scales down on overload or low success. Exports the class plus a module-level singleton (`getAutoScaler` / `configureAutoScaler` / `resetAutoScaler` / `resetAutoScalerForTest`).
 > **Consumed by:** `background/jobQueue.js`, `background/index.js`, `background/email-scraper-v2.js`, `tests/singleton-config.test.js`.
+> **Forensic #9 (2026-06-11):** the singleton was first-config-wins, and an eager no-option `getAutoScaler()` at email-scraper-v2 module load won over the authoritative config — so the live scaler silently ran the constructor defaults (a max of **10**, double the anti-detection ceiling). Fix: `configureAutoScaler()` (called once from `index.js` initialize) `reconfigure()`s the live instance regardless of creation order; constructor default ceiling lowered **10→5**; `getAutoScaler(opts)` after creation now WARNs instead of swallowing; all non-authoritative callers use the pure `getAutoScaler()` accessor.
 
 ## Module-level
 ### Imports
 - `logger` from `./utils.js` (line 23).
 
 ### Constants (with values where literal)
-None at module scope. Defaults live in the constructor (lines 56–69): `minConcurrency: 1`, `maxConcurrency: 10`, `desiredConcurrency: 3`, `scaleUpStepSize: 1`, `scaleDownStepSize: 1`, `scaleUpIntervalMs: 10000`, `scaleDownIntervalMs: 5000`, `successRateThresholdUp: 0.9`, `successRateThresholdDown: 0.7`, `windowSize: 20`, `errorCooldownMs: 30000`.
+None at module scope. Defaults live in the constructor: `minConcurrency: 1`, `maxConcurrency: 5` (forensic #9: lowered 10→5, the anti-detection ceiling), `desiredConcurrency: 3`, `scaleUpStepSize: 1`, `scaleDownStepSize: 1`, `scaleUpIntervalMs: 10000`, `scaleDownIntervalMs: 5000`, `successRateThresholdUp: 0.9`, `successRateThresholdDown: 0.7`, `windowSize: 20`, `errorCooldownMs: 30000`. **Authoritative** config applied once by `configureAutoScaler()` (index.js initialize) via `reconfigure()`.
 
 ### Module-level state (singletons, module-scope Map/Set/let)
 - `_instance: AutoScaler|null` (line 387) — singleton. SW-EVICTION-SAFE per block lines 376–386: rolling stats reset at wake; re-converges quickly.

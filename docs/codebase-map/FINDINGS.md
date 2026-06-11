@@ -546,3 +546,46 @@ Un'analisi esterna sosteneva che `hoursRaw`/`reviewCount`/`hoursDaysFound` (deta
 |---|---|---|---|
 | **DEBT-CSV-1** | P2 | ⏳ aperto | `index.js:1551-1558` merge morto per `hoursRaw`/`reviewCount`/`hoursDaysFound`. Decidere: (a) cablare `observer.js:497-500` a inoltrarli + aggiungere colonne, oppure (b) rimuovere il merge morto. |
 | **DEBT-CSV-2** | P3 | ⏳ aperto (low value) | Campi watcher ancora estratti-ma-non-mergiati, valore basso: `addressFull` (`inner[18]`), `addressLine1/2` (`inner[2][0..1]`), `street` (`inner[82][1]`), `languageCode` (`inner[110]`), `reviewsText` (`inner[4][3][1]`), `reviewsUrl` (`inner[4][3][0]`). Lasciati intenzionalmente. **Correzione 2026-05-28:** `primaryCategory` (`inner[13][0]`) era elencato qui ma **non** è droppato — è consumato come fallback `category` a `observer.js:1050→1068` (`stateCategory`), stesso pattern-ombra di `addressFormatted` pre-fix: popola il campo condiviso `category` solo quando il valore DOM è vuoto, altrimenti è sovrascritto silenziosamente. Value-flow in campo rinominato, non drop (verificato via grep). |
+
+---
+
+# Forensic review 2026-06-10 — risoluzione (chiuso 2026-06-11)
+
+> **Source:** `docs/forensic-review-2026-06-10/` (mega-report + 8 raw + verifica avversariale).
+> **Esito:** 16/18 bug funzionali patchati in 3 ondate, ciascuna con suite + 28 probe + review avversariale indipendente (2 BLOCKER trovati e corretti nell'ondata P0). 2 item restano **decisioni di prodotto aperte** (sotto).
+> **Commit:** `bcc7e40` (P0 #1-#8) · `ffe684a` (config-fantasma #9-#12) · `9d69af1` (resa/compliance #14-#19).
+> Suite a fine lavoro: **103/103**, probe **28/28**.
+
+## Chiusi
+
+| # | Bug | Fix | File |
+|---|---|---|---|
+| 1 | ReDoS regex P.IVA (quadratica, 15.7s@100k) | gap `{0,20}` + collapse whitespace orizzontale pre-pass + timing test | `lib/partitaIva.js` |
+| 2 | Trigger R-DETAIL morto per SPA (patch ISOLATED non vede i pushState della pagina) | ascolta `gmp:urlchange` dal MAIN watcher + `popstate`; rimossa patch ISOLATED morta | `content/gmb/observer.js`, `maps-state-watcher.js` |
+| 3 | wrapper `saveBusiness` droppava le options (`{retry:false}` del drain DLQ ignorato) | firma `(business, options)` → forward | `lib/db.js` |
+| 4 | Export API troncati a 1000 con `success:true` | `{maxLimit}` override sui 3 `exportAs*`; `api_query` resta cappato | `lib/ExportAPI.js` |
+| 5 | Keepalive leak post-area-search (alarm mai fermato su completamento naturale) | hook `setOnRunFinished` in `finishTurbo` + **refcount per holder** (email vs area — fix BLOCKER review: i due flussi condividevano l'alarm) | `background/area-search.js`, `index.js` |
+| 6 | Harness browser test morto (import di moduli cancellati rigettava l'intero graph) | re-point a `email-scraper-v2`, rimossi test del modulo debounce cancellato, net d'integrità import, scan wave4 esteso a `tests/` | `tests/*` |
+| 7 | `finishTurbo` disonesto (duration epocale su abort + "Complete! 🎉" su ogni esito) | guard su `startTime` + campo `reason` (completed/stopped/aborted/saturated) + funnel del crash del run-loop | `background/area-search.js`, `ui/area-search-modal.js` |
+| 8 | HTML malformato sidepanel (footer dentro body, overlay non chiuso) + `refreshStats()` fantasma | div bilanciati 136/136; `window.GhostMapUI.loadStats()` reale | `ui/sidepanel.html`, `ui/failed-modal.js` |
+| 9 | AutoScaler girava coi default (max **10**, doppio del tetto anti-detection 5) per race singleton first-config-wins | `configureAutoScaler()` autoritativa (reconfigure live) + default costruttore 10→5 + accessor puri | `lib/AutoScaler.js`, `index.js`, `jobQueue.js`, `email-scraper-v2.js` |
+| 10 | slider `maxConcurrent` write-only | `getAutoScaler().setConcurrency()` in `update_settings`/`loadSettings`; tetto UI 10→5 | `index.js`, `ui/sidepanel.html` |
+| 11 | SessionPool coi default (3 err/3600s invece di 5/1800s) | `initialize()` ri-applica i knob all'istanza viva; rimosso `getSessionPool()` morto/eager in TabScraperFallback; area-search lazy | `lib/SessionPool.js`, `TabScraperFallback.js`, `area-search.js` |
+| 12 | `loadConfig()` mai invocato (override selettori UI morti) — **metà tecnica** | `loadConfig()` ora awaited nel realm content-script (dove `CONFIG.selectors` è consumato). **Metà UI = decisione aperta** (sotto) | `content/gmb/index.js` |
+| 14 | Half-open sotto-soglia in ENTRAMBI i circuit breaker (un singolo errore transiente escalava a aperto; il check soglia era irraggiungibile) | guard: macchina half-open solo per circuiti realmente aperti (`failures>=THRESHOLD && openedAt`) | `lib/CircuitBreaker.js`, `email-scraper-v2.js` (+ replica test allineata) |
+| 15 | Double-accounting Cloudflare (cooldown degradato 5→3min) + zero-accounting EMPTY_HTML | single-accounting via errore taggato `_fetchAccounted`; il catch salta la tripla; EMPTY_HTML resta non-circuit (routing a tab fallback, deliberato) | `email-scraper-v2.js` |
+| 16 | Mismatch timeout 12s/36s detail-fetch (fetch lenti-ma-riusciti persi, URL bloccato per sempre) | timeout 12s→40s (copre worst-case fetcher); su timeout libera `_detailFetchAttempted` per retry | `content/gmb/observer.js` |
+| 17 | Fallback R-STATE non iniettava il detail-fetcher | helper `_injectMainWorldScript` inietta SIA watcher SIA detail-fetcher (specchia il manifest) | `content/gmb/observer.js` |
+| 18 | Celle griglia perse in silenzio (coda batch abbandonata, contata come completata) | i 3 path di abort registrano la coda in `failedSearches`; stat `cellsNotSearched` accumulata, preservata in DB-truth, mostrata nel dialog | `background/area-search.js`, `ui/area-search-modal.js` |
+| 19 | `factoryReset` disonesto (clear inghiottito, `deleteIndexedDB` mai rigetta) | `deleteIndexedDB` ritorna `{ok,failed,blocked,timedOut}`; `factoryReset` calcola `dataCleared` e ritorna `'partial'` se non confermato; UI onora lo status | `background/index.js`, `ui/sidepanel.js` |
+
+**Refutato dalla review avversariale (nessun fix):** `onQueueEmpty` double-fire (guard H-3 già corretto by design).
+
+**Corruzioni da edit interrotto trovate e riparate durante il lavoro** (non parte dei 18, ma scoperte e fixate): `lib/SessionPool.js` `initialize()` troncata, `lib/AutoScaler.js` costruttore con `maxConcurrency`/`desiredConcurrency` droppati. Entrambe colte da `node --check` + probe regression-gate.
+
+## Decisioni di prodotto ancora aperte (NON patchate — richiedono input utente)
+
+| ID | Severity | Status | Note |
+|---|---|---|---|
+| **FORENSIC-12-UI** | P2 | ⏳ aperto | I 4 campi selettore del Settings UI (`title`/`phone`/`website`/`address`) puntano a chiavi che **nessun consumer legge**: `SelectorEngine` ha strategie hardcoded e ignora `CONFIG.selectors`; l'unico consumer reale (`observer.js:920`) legge solo `businessLink`. La metà tecnica (`loadConfig()` mai invocato) è chiusa; far funzionare i 4 input richiede O **rimuovere il tab finto** O **costruire la feature** (wire SelectorEngine + content script agli override). Decisione utente. |
+| **FORENSIC-13-ROBOTS** | P1 | ⏳ aperto (utente: "ci penseremo in un secondo passaggio") | Bypass robots.txt via tab fallback: `scrapeWithTab` parte incondizionatamente quando 0 email e non ricontrolla robots; `getCrawlDelay` parsato e mai applicato. Enforcement pieno ridurrebbe la resa sui siti disallowed — l'utente vuole testare prima. |

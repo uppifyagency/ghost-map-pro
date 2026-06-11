@@ -105,7 +105,8 @@ Documenti in `docs/codebase-map/functions/`. **58 file documentati**, ~10.000 LO
 [`functions/lib/FingerprintGenerator.md`](functions/lib/FingerprintGenerator.md) · [`functions/lib/RobotsCompliance.md`](functions/lib/RobotsCompliance.md) · [`functions/lib/SitemapDiscovery.md`](functions/lib/SitemapDiscovery.md) · [`functions/lib/NavigationHooks.md`](functions/lib/NavigationHooks.md) · [`functions/lib/data-browser-versions.md`](functions/lib/data-browser-versions.md)
 
 #### Monitoring / observability
-[`functions/lib/Statistics.md`](functions/lib/Statistics.md) · [`functions/lib/SystemMonitor.md`](functions/lib/SystemMonitor.md) · [`functions/lib/devLogger.md`](functions/lib/devLogger.md) · [`functions/lib/RequestContext.md`](functions/lib/RequestContext.md) · [`functions/lib/TurboStateMachine.md`](functions/lib/TurboStateMachine.md)
+[`functions/lib/Statistics.md`](functions/lib/Statistics.md) · [`functions/lib/SystemMonitor.md`](functions/lib/SystemMonitor.md) · [`functions/lib/devLogger.md`](functions/lib/devLogger.md) · [`functions/lib/RequestContext.md`](functions/lib/RequestContext.md)
+<!-- TurboStateMachine.md link removed 2026-06-11 (forensic sync): lib/TurboStateMachine.js was deleted as an orphan (MUTEX-01) and its doc with it; the dangling link is gone. -->
 
 #### API / infrastructure
 [`functions/lib/ExportAPI.md`](functions/lib/ExportAPI.md) · [`functions/lib/opportuni-auth.md`](functions/lib/opportuni-auth.md) · [`functions/lib/ServiceContainer.md`](functions/lib/ServiceContainer.md) · [`functions/lib/infrastructure.md`](functions/lib/infrastructure.md) · [`functions/lib/enrichmentRetryQueue.md`](functions/lib/enrichmentRetryQueue.md) · [`functions/lib/config.md`](functions/lib/config.md) · [`functions/lib/utils.md`](functions/lib/utils.md) · [`functions/lib/geo-grid.md`](functions/lib/geo-grid.md)

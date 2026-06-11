@@ -120,8 +120,10 @@
 ### `lib/RequestContext.js` (574 LOC)
 **Purpose:** Logging context unificato + `RequestContextPool` (maxSize=1000, completed=100).
 
-### `lib/TurboStateMachine.js` (~427 LOC)
-**Purpose:** State machine turbo mode con mutex (FIX C-002); fix LIB-15: `withEmail` stat correttamente incrementata.
+<!-- lib/TurboStateMachine.js — DELETED (orphan, zero importers; MUTEX-01 2026-06-10).
+     Phantom section removed 2026-06-11 (forensic codebase-map sync). The TURBO
+     state machine that actually runs lives inline in background/area-search.js
+     (TURBO_STATE + runTurboV3), not in this deleted module. -->
 
 ### `lib/PerformanceMonitor.js` (~80 LOC, in background/)
 **Purpose:** Metriche passive (job duration, error histogram).
