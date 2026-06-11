@@ -165,6 +165,16 @@ checkTrue('db.js: quota excluded from retry', /QuotaExceededError'\s*\)\s*return
     'quota must fast-fail, never retry');
 checkTrue('db.js: saveBusiness has a retry loop', /MAX_SAVE_ATTEMPTS|attempt\s*<=\s*MAX/.test(dbSrc));
 checkTrue('db.js: backoff via setTimeout', /setTimeout\(.*\b(backoff|backoffMs|r\b)/.test(dbSrc) || /backoffMs/.test(dbSrc));
+// Forensic #3 (2026-06-11): the legacy export wrapper had signature (business)
+// and dropped the options bag — the DLQ drain's {retry:false} never reached
+// Database.saveBusiness, so dead-letter records silently retried 3× anyway.
+checkTrue('db.js: legacy saveBusiness wrapper FORWARDS options (forensic #3)',
+    /export\s+async\s+function\s+saveBusiness\s*\(\s*business\s*,\s*options\s*\)/.test(dbSrc) &&
+    /dbInstance\.saveBusiness\s*\(\s*business\s*,\s*options\s*\)/.test(dbSrc),
+    'wrapper must be (business, options) → dbInstance.saveBusiness(business, options)');
+checkTrue('index.js: DLQ drain passes {retry:false} through the wrapper',
+    /drainDeadLetter\(\s*\(\s*b\s*\)\s*=>\s*saveBusiness\(\s*b\s*,\s*\{\s*retry:\s*false\s*\}\s*\)\s*\)/
+        .test(readFileSync(resolve(root, 'background/index.js'), 'utf8')));
 
 console.log('\n━━━ STATIC: background/index.js routing ━━━');
 const idxSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');

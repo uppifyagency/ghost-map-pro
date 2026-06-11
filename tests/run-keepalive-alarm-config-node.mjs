@@ -41,8 +41,10 @@ console.log('\n📦 keepalive alarm config (B1-1 fix)\n');
 
 const src = await readFile(indexPath, 'utf-8');
 
-// Locate startKeepAlive function
-const startKeepAliveMatch = src.match(/function startKeepAlive\s*\(\)\s*\{([\s\S]*?)\n\}/);
+// Locate startKeepAlive function.
+// 2026-06-11 (forensic #5 follow-up): signature gained a `holder` param — the
+// keepalive alarm is refcounted across email-scraping and area-search flows.
+const startKeepAliveMatch = src.match(/function startKeepAlive\s*\([^)]*\)\s*\{([\s\S]*?)\n\}/);
 checkTrue('startKeepAlive function found', startKeepAliveMatch !== null);
 
 if (startKeepAliveMatch) {

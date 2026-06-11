@@ -695,14 +695,23 @@
                     </div>
                 </div>
 
-                <div class="modal-footer">
-                    <button class="btn btn-ghost" id="cancelSettingsBtn">Cancel</button>
-                    <button class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
-                </div>
+            </div>
+
+            <!-- Forensic #8a (2026-06-11): the footer used to be NESTED inside
+                 .modal-body and the #settingsModal overlay div was never
+                 closed (136 div openings vs 135 closings) — the parser
+                 auto-corrected into a DOM different from the authored markup
+                 (footer inheriting body padding/scroll). Footer now sits as a
+                 sibling of .modal-body inside .modal-content, and the overlay
+                 is properly closed below. -->
+            <div class="modal-footer">
+                <button class="btn btn-ghost" id="cancelSettingsBtn">Cancel</button>
+                <button class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
             </div>
         </div>
+    </div>
 
-        <!-- Scripts -->
+    <!-- Scripts -->
         <!-- 2026-05-15: dev-bootstrap.js MUST load before any other
              script — it monkey-patches console.* so subsequent
              console.log/warn/error calls in messaging.js / sidepanel.js /

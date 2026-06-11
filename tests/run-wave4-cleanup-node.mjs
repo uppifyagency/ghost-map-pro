@@ -167,8 +167,12 @@ function searchInDir(dir, pattern, exts = ['.js', '.html', '.json']) {
     }
     return found;
 }
-// Use simpler approach: just check the main entry points
-const mainFiles = ['ui/sidepanel.html', 'ui/sidepanel.js', 'manifest.json'];
+// Use simpler approach: just check the main entry points.
+// Forensic #6 (2026-06-11): extended to the browser-test harness — a stale
+// sidepanel-debounce import in tests/sidepanel.test.js killed the whole
+// tests/index.html module graph and this scan never looked there.
+const mainFiles = ['ui/sidepanel.html', 'ui/sidepanel.js', 'manifest.json',
+    'tests/index.html', 'tests/sidepanel.test.js'];
 for (const f of mainFiles) {
     const path = resolve(root, f);
     if (existsSync(path)) {

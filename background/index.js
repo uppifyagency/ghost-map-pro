@@ -556,6 +556,14 @@ _initializePromise = initialize().then(
 
 // Inject dependencies (unchanged — runs after init)
 AreaSearch.setSaveHandler(handleBusinessBatch);
+// Forensic #5 (2026-06-11): release the keepalive alarm on EVERY run end
+// (natural completion / saturation / abort / stop). Pre-fix only the manual
+// 'stop_area_search' handler called stopKeepAlive(), so a run that finished
+// on its own left the 30s alarm keeping the SW alive indefinitely.
+AreaSearch.setOnRunFinished((reason) => {
+    logger.info(`[AREA SEARCH] Run finished (${reason}) — releasing keepalive holder`);
+    stopKeepAlive('area-search');
+});
 
 /**
  * Load settings from storage
@@ -591,7 +599,7 @@ async function loadSettings() {
 function setupQueueCallbacks() {
     jobQueue.onQueueEmpty = () => {
         logger.info('All email scraping jobs completed');
-        stopKeepAlive(); // Stop keepalive when queue empty
+        stopKeepAlive('email-scraping'); // Stop keepalive when queue empty
         _stopPhase2Heartbeat();  // UX-1: stop progress heartbeat
         broadcastMessage({
             action: 'email_scraping_finished',
@@ -1111,7 +1119,7 @@ async function handleMessage(message, sender) {
 
             case 'start_area_search':
                 // P1 FIX: Start keep-alive to prevent SW termination during long sessions
-                startKeepAlive();
+                startKeepAlive('area-search');
                 return await AreaSearch.start(payload);
 
             case 'pause_area_search':
@@ -1122,7 +1130,7 @@ async function handleMessage(message, sender) {
 
             case 'stop_area_search':
                 // P1 FIX: Stop keep-alive when area search ends
-                stopKeepAlive();
+                stopKeepAlive('area-search');
                 return await AreaSearch.stop();
 
             case 'get_area_search_status':
@@ -1721,7 +1729,7 @@ async function startEmailScraping() {
         });
 
         // Start keepalive
-        startKeepAlive();
+        startKeepAlive('email-scraping');
 
         // BUG-FIX: Setup offscreen document BEFORE adding jobs
         // Previously this was fire-and-forget with .catch(), causing race condition
@@ -1855,7 +1863,7 @@ function stopEmailScraping() {
     // M2-RACE1 FIX: Request cancellation so addJobsInBatches stops between batches
     jobQueue.requestCancellation();
     jobQueue.pause();
-    stopKeepAlive();
+    stopKeepAlive('email-scraping');
     _stopPhase2Heartbeat();  // UX-1: stop heartbeat on user-requested pause
     logger.info('Email scraping paused');
     return { status: 'paused' };
@@ -2373,7 +2381,7 @@ async function factoryReset() {
             // FIX: Reset isPaused flag so new jobs can auto-start after reset
             jobQueue.isPaused = false;
         }
-        stopKeepAlive();
+        stopKeepAliveAll();
 
         // Step 2: Clear businesses from database first
         logger.info('[RESET] Step 2: Clearing businesses...');
@@ -2753,7 +2761,18 @@ function broadcastMessage(message) {
 //
 // Reference: docs/HANDOFF_ULTRAREVIEW_BLOCKS.md Block 1 §B1-1
 // ═══════════════════════════════════════════════════════════════════════════
-function startKeepAlive() {
+// Forensic #5 adversarial follow-up (2026-06-11): the single 'keepalive'
+// alarm is SHARED by two independent flows (email scraping and area search).
+// Pre-fix, any stop site cleared the alarm unconditionally, so e.g. an area
+// search finishing killed the keepalive of an email-scraping run still in
+// flight (and vice versa via onQueueEmpty). Holder refcount: the alarm is
+// cleared only when NO flow holds it. In-memory is fine — if the SW is
+// evicted the set resets, but the next stop from any flow still clears the
+// (persisted) alarm, which is the pre-existing best-effort behavior.
+const _keepAliveHolders = new Set();
+
+function startKeepAlive(holder) {
+    _keepAliveHolders.add(holder || 'default');
     // B1-1 fix: 0.5min = 30s, the documented MV3 minimum.
     // delayInMinutes ensures first fire enters the safety window;
     // without it the first tick would be 30s out, racing with eviction.
@@ -2761,16 +2780,28 @@ function startKeepAlive() {
         delayInMinutes: 0.5,
         periodInMinutes: 0.5
     });
-    logger.debug('[KEEPALIVE] Started: delay 30s, period 30s');
+    logger.debug(`[KEEPALIVE] Started (holder: ${holder || 'default'}; active: ${[..._keepAliveHolders].join(',')})`);
 
     // Immediate platform-info call resets the SW idle timer right now —
     // documented Chrome behavior, doesn't rely on undocumented sendMessage hack.
     chrome.runtime.getPlatformInfo().catch(() => { });
 }
 
-function stopKeepAlive() {
+function stopKeepAlive(holder) {
+    _keepAliveHolders.delete(holder || 'default');
+    if (_keepAliveHolders.size > 0) {
+        logger.debug(`[KEEPALIVE] Holder '${holder || 'default'}' released; still held by: ${[..._keepAliveHolders].join(',')}`);
+        return;
+    }
     chrome.alarms.clear('keepalive');
-    logger.debug('[KEEPALIVE] Stopped');
+    logger.debug('[KEEPALIVE] Stopped (no holders left)');
+}
+
+// Factory reset / global teardown: drop every holder and clear the alarm.
+function stopKeepAliveAll() {
+    _keepAliveHolders.clear();
+    chrome.alarms.clear('keepalive');
+    logger.debug('[KEEPALIVE] Stopped (all holders cleared)');
 }
 
 // Listen for keepalive alarm. On each tick, call chrome.runtime.getPlatformInfo()

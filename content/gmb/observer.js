@@ -579,8 +579,19 @@ export class DOMObserver {
     /**
      * R-DETAIL: install URL change + initial-state hooks.
      * Maps is a SPA — `history.pushState`/`replaceState` mutate the URL
-     * without firing `popstate`. We monkey-patch them once, plus listen
-     * to `popstate`, and finally fire once for the current URL on start.
+     * without firing `popstate`.
+     *
+     * Forensic #2 (2026-06-11): this script runs in the ISOLATED world, so
+     * patching `history` here only intercepted OUR OWN pushState calls (which
+     * never happen) — the page's SPA navigation was invisible and the trigger
+     * was dead for the dominant flow (card click → detail panel). The MAIN-world
+     * watcher (maps-state-watcher.js) already patches the page's real history
+     * and dispatches `gmp:urlchange` on window; DOM events cross isolated-world
+     * boundaries, so we listen to that instead. `popstate` is kept both as the
+     * browser-native back/forward signal and as a degraded path when the MAIN
+     * scripts are not installed. The event carries no data — the trigger only
+     * re-reads location.href (debounced), so a page forging `gmp:urlchange`
+     * gains nothing beyond what forging `popstate` already allowed.
      * @private
      */
     _setupDetailWatcher() {
@@ -588,25 +599,8 @@ export class DOMObserver {
             // Bound trigger so we can remove the listener on stop().
             this._detailTrigger = () => this._onDetailUrlMaybeChanged();
 
-            // History API hooks (idempotent across observer.start/stop cycles)
-            if (!window.__ghostMapHistoryHooked) {
-                const origPush = history.pushState;
-                const origReplace = history.replaceState;
-                history.pushState = function (...args) {
-                    const r = origPush.apply(this, args);
-                    window.dispatchEvent(new Event('ghostmap:locationchange'));
-                    return r;
-                };
-                history.replaceState = function (...args) {
-                    const r = origReplace.apply(this, args);
-                    window.dispatchEvent(new Event('ghostmap:locationchange'));
-                    return r;
-                };
-                window.__ghostMapHistoryHooked = true;
-            }
-
             window.addEventListener('popstate', this._detailTrigger);
-            window.addEventListener('ghostmap:locationchange', this._detailTrigger);
+            window.addEventListener('gmp:urlchange', this._detailTrigger);
 
             // Initial fire (Maps may already be on a /maps/place/X URL)
             this._onDetailUrlMaybeChanged();
@@ -623,7 +617,7 @@ export class DOMObserver {
         try {
             if (this._detailTrigger) {
                 window.removeEventListener('popstate', this._detailTrigger);
-                window.removeEventListener('ghostmap:locationchange', this._detailTrigger);
+                window.removeEventListener('gmp:urlchange', this._detailTrigger);
                 this._detailTrigger = null;
             }
             if (this._detailDebounceTimer) {

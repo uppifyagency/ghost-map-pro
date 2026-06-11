@@ -1,5 +1,9 @@
 import { describe, test, expect } from './test-utils.js';
-import emailScraper from '../background/email-scraper.js';
+// Forensic #6 (2026-06-11): background/email-scraper.js (v1) was deleted; the
+// broken import rejected the whole tests/index.html module graph, killing all
+// 23 browser suites. The five helpers under test live on as NAMED exports in
+// email-scraper-v2.js — same behavioral contract, so the assertions are kept.
+import * as emailScraper from '../background/email-scraper-v2.js';
 import { JobQueue } from '../background/jobQueue.js';
 import { createEmailScrapingController } from '../background/email-scraping-controller.js';
 
@@ -93,11 +97,21 @@ describe('EmailScraper', () => {
     });
 
     test('should detect Cloudflare challenge', () => {
+        // Forensic #6 follow-up (2026-06-11): the v1 fixture had a single
+        // indicator (cf-wrapper; "Just a moment..." is NOT in the v2 list).
+        // email-scraper-v2's isCloudflareChallenge (P1-002 FIX) requires ≥2
+        // indicators to avoid false positives, so the fixture now mirrors a
+        // real challenge page (wrapper + spinner + verification div + message).
         const cloudflareHTML = `
             <html>
                 <head><title>Just a moment...</title></head>
                 <body>
-                    <div id="cf-wrapper">Cloudflare challenge</div>
+                    <div id="cf-wrapper">
+                        <div id="cf-browser-verification" class="cf-im-under-attack">
+                            <div class="cf-spinner-please-wait">Checking your browser before accessing the site.</div>
+                            <noscript>This process is automatic.</noscript>
+                        </div>
+                    </div>
                 </body>
             </html>
         `;
@@ -106,6 +120,11 @@ describe('EmailScraper', () => {
 
         const normalHTML = '<html><body>Normal website content</body></html>';
         expect(emailScraper.isCloudflareChallenge(normalHTML)).toBe(false);
+
+        // A single incidental mention (e.g. "Ray ID:" in a footer) must NOT
+        // trigger — that is exactly the false-positive P1-002 guards against.
+        const footerMention = `<html><body>${'Lorem ipsum dolore sit amet. '.repeat(10)}<footer>Performance by Cloudflare — Ray ID: abc123</footer></body></html>`;
+        expect(emailScraper.isCloudflareChallenge(footerMention)).toBe(false);
     });
 
     test('should handle URL generation for different domains', () => {
