@@ -619,6 +619,15 @@ Verifica "zero importer di produzione" rifatta a HEAD prima di ogni cancellazion
 
 L'unico ciclo del codebase (`email-scraper-v2 ⇄ TabScraperFallback`, nato dal back-import HIGH-003 per `isCircuitOpen`/`recordCircuitFailure`) è rotto via **injection**: `TabScraperFallback` espone `setCircuitHooks()` con default fail-open (stesso comportamento osservabile del pre-fix `?.`); `email-scraper-v2` — suo unico importer — inietta le 2 funzioni a module-eval (hoisting → sicuro; SW restart → re-wiring automatico). `recordCircuitSuccess` non serve nel fallback: il successo è registrato by-design dall'orchestratore (esv2 ~:2017-2030). **`import/no-cycle` alzato warn → ERROR** (passa: 0 errori, 45 warning). Test: `tests/run-cycle-break-circuit-hooks-node.mjs` (17 check). Review avversariale: NON CONFUTATO su tutte le 7 linee.
 
+## E2E-HARNESS-1 — walking-skeleton E2E rotto agli stadi 3-4 (pre-esistente, NON una regressione)
+
+**Scoperto 2026-06-11 durante l'assessment di rilascio.** `npm run test:e2e` fallisce a "3. content-script INJECTION (MAIN world)" (`__gmpMapsStateWatcherInstalled` mai visto; solo `__gmpCaptured`, che è l'hook del test stesso) e di conseguenza a "4. watcher POSTS". Evidenza di triage:
+- **Identico fallimento al commit pre-forensic `5c59407`** (worktree, stessa Chrome 149): stesso first-break, stessa diagnostica → NON causato dalle ondate forensic.
+- Fallisce uguale in headless E headful; lo stadio 5 dà Protocol error (`Target.attachToTarget`) → fragilità dell'harness puppeteer, non della spine.
+- **Smoke reale dell'utente lo stesso giorno (pub a Verona, profilo Chrome reale): l'estensione produce output** → l'iniezione MAIN-world via manifest funziona nel browser reale; il problema è il Chrome lanciato da puppeteer (content_scripts `world: MAIN` + `--load-extension` su Chrome 149 è una combinazione con regressioni note).
+
+**Status:** ⏳ aperto, P3 (harness-only). Da investigare: flag di lancio del walking-skeleton vs Chrome 149; il test NON fa parte di `npm test` quindi nessun gate è compromesso. Fino al fix, la verifica live si fa col giro manuale (area search piccola → email scrape → export).
+
 ### Nuovo residuo aperto emerso dalla review
 
 | ID | Severity | Status | Note |
