@@ -47,9 +47,9 @@ None. Pure module: only imports and function declarations.
 | 6 | `Scrape Status` | ternary on `b.emailScraped` / `b.email` → `'success'`/`'no_email'`/`'pending'` (P2-004 fix, line 303) |
 | 7 | `Partita IVA` | `formatPartitaIvaForCsv(b.partitaIva)` — Italian B2B |
 | 8 | `Codice Fiscale` | `formatPartitaIvaForCsv(b.codiceFiscale)` — Italian B2B, same formatter |
-| 9 | `Opening Hours` | `b.openingHours \|\| b.hoursRaw` via `escapeCsv` (legacy DOM hours snippet; detail-fetcher `hoursRaw` back-fill since DEBT-CSV-1 2026-06-11) |
-| 10 | `Rating` | `b.rating` raw (no escape) |
-| 11 | `Reviews` | `(b.reviews ?? b.reviewCount) \|\| ''` raw — card-extracted `reviews` wins; detail-fetcher `reviewCount` back-fills only when `reviews` is nullish (`??` keeps a card 0 from being masked; trailing `\|\| ''` preserves the historical 0/null → empty cell). DEBT-CSV-1 2026-06-11 |
+| 9 | `Opening Hours` | `b.openingHours` via `escapeCsv` (legacy DOM hours snippet). The DEBT-CSV-1 `hoursRaw` fallback was **ROLLED BACK same day**: first real export showed hoursRaw is a raw 1000-char JSPB slice (PROVISIONAL telemetry input, not user-grade). |
+| 10 | `Rating` | `b.rating` raw (no escape). ⚠️ RATING-LOCALE-1 (open): Italian comma decimals truncated somewhere upstream → integer ratings. |
+| 11 | `Reviews` | `b.reviews \|\| ''` raw. The DEBT-CSV-1 `reviewCount` fallback was **ROLLED BACK same day** (DF-PARSE-1: detail-fetcher anchor regex mis-parses — review counts equal to digits in business names). Both detail fields still reach DB + JSON export. |
 | 12 | `Address` | `escapeCsv` |
 | 13–16 | `Facebook`, `Instagram`, `Twitter`, `LinkedIn` | `b.social?.{facebook,instagram,twitter,linkedin}` via `escapeCsv` |
 | 17 | `Google Maps URL` | `escapeCsv` |

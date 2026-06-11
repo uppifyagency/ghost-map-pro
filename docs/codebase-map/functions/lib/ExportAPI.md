@@ -116,7 +116,7 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 
 #### `exportAsCSV(params)` — line 588
 - Exported, async. Internally raises limit to 10000 (line 593) — bypasses the 1000 cap for export operations.
-- **CSV headers (13 cols, line 614):** Title, Category, Phone, Website, Email, Status, Partita IVA, Codice Fiscale, Rating, Reviews, Address, Google Maps URL, Scraped At. The `Reviews` cell is `(b.reviews ?? b.reviewCount) || ''` (DEBT-CSV-1 2026-06-11 — detail-fetcher `reviewCount` back-fills a nullish card `reviews`; card 0 not masked).
+- **CSV headers (13 cols, line 614):** Title, Category, Phone, Website, Email, Status, Partita IVA, Codice Fiscale, Rating, Reviews, Address, Google Maps URL, Scraped At. The `Reviews` cell is `b.reviews || ''` — the DEBT-CSV-1 `reviewCount` fallback was rolled back the same day (DF-PARSE-1 mis-parse; field still in DB + JSON).
 - **CSV escape rules (M6-SEC1, in `utils.escapeCsv`):** every cell wrapped by `escapeCsvValue`. Dangerous prefixes neutralized by single-quote prefix: `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, `|`, `%`, `!`, `^`. DDE patterns rejected: `^cmd|`, `^powershell|`, `^MSEXCEL|`, `^+ cmd`, `^= cmd`. Null bytes (`\0`) stripped. Cells with `,` `"` `\n` `\r` wrapped in double-quotes with internal `"` doubled.
 - **Filename:** `ghost_map_export_${Date.now()}.csv`.
 

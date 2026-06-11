@@ -16,12 +16,15 @@
  * Fix (wire, not remove — merge + telemetry + export consumers all existed):
  *   1. observer.js `_tryEnrichDetail` forwards the 3 fields (guards mirror
  *      the merge's own: != null for the numerics, truthy for hoursRaw).
- *   2. CSV surfacing via FALLBACK into the existing same-semantics columns
- *      (no near-duplicate columns): data-exporter 'Reviews' =
- *      (b.reviews ?? b.reviewCount) || '', 'Opening Hours' =
- *      b.openingHours || b.hoursRaw || ''; ExportAPI CSV 'Reviews' likewise.
- *      hoursDaysFound stays DB/telemetry-only (diagnostic count, not a
- *      user-facing value). JSON export spreads the whole record — no change.
+ *   2. CSV surfacing — ROLLED BACK (2026-06-11, sera). The first real
+ *      export (Verona run) proved the detail-fetcher values are NOT yet
+ *      user-grade: hoursRaw is a raw 1000-char JSPB slice (PROVISIONAL
+ *      telemetry input), and the rating/reviewCount anchor regex
+ *      mis-parses (review counts equal to digits in the business NAME:
+ *      88TRE→88, Pub 900→900). CSV cells are back to b.openingHours/'',
+ *      b.reviews/'' — the fields still reach DB + JSON export, and the
+ *      fallbacks may return once the parser is validated (DF-PARSE-1).
+ *      hoursDaysFound stays DB/telemetry-only.
  *
  * Scope:
  *   • Static: observer.js forwards the 3 fields inside _maybeFireDetailFetch;
@@ -108,8 +111,8 @@ checkTrue('merge type-guards f.reviewCount (number, finite, >= 0 — formula-inj
 checkTrue('merge type-guards f.hoursDaysFound (number, finite)',
     /typeof f\.hoursDaysFound === 'number' && Number\.isFinite\(f\.hoursDaysFound\)/.test(idxSrc));
 
-// ─── REAL: generateCSV fallback semantics ─────────────────────────────────
-console.log('\n━━━ Real module: data-exporter generateCSV fallbacks ━━━');
+// ─── REAL: generateCSV — rollback semantics pinned ────────────────────────
+console.log('\n━━━ Real module: generateCSV (fallbacks ROLLED BACK) ━━━');
 
 const base = {
     category: '', phone: '', website: '', email: '', address: '', social: {},
@@ -144,22 +147,25 @@ check('column count unchanged (53 — no near-duplicate columns added)', header.
 const rowOf = (t) => lines.slice(1).find(l => l.startsWith(t + ','));
 const cellsOf = (t) => rowOf(t).split(',');
 
-check('detail-only row: reviewCount back-fills Reviews', cellsOf('DetailOnly')[reviewsIdx], '321');
-checkTrue('detail-only row: hoursRaw back-fills Opening Hours',
-    rowOf('DetailOnly').includes('lunedi 09-18; martedi 09-18'));
+// ROLLBACK pins: detail-fetcher values must NOT surface in the CSV until
+// the parser is validated (DF-PARSE-1) — they remain DB/JSON-only.
+check('detail-only row: reviewCount does NOT surface in Reviews (rollback)',
+    cellsOf('DetailOnly')[reviewsIdx], '');
+checkTrue('detail-only row: hoursRaw does NOT surface in Opening Hours (raw JSPB slice)',
+    !rowOf('DetailOnly').includes('lunedi 09-18'));
 check('card-wins row: card reviews kept (55, not 999)', cellsOf('CardWins')[reviewsIdx], '55');
-checkTrue('card-wins row: card openingHours kept (hoursRaw not used)',
+checkTrue('card-wins row: card openingHours kept',
     rowOf('CardWins').includes('Mon 9-18') && !rowOf('CardWins').includes('SHOULD_NOT_APPEAR'));
-check('zero-reviews row: card 0 NOT masked by detail 777 (?? guard) → historical empty cell',
+check('zero-reviews row: historical 0 → empty cell, detail 777 NOT surfaced',
     cellsOf('ZeroReviews')[reviewsIdx], '');
 check('neither row: Reviews cell empty', cellsOf('Neither')[reviewsIdx], '');
 checkTrue('neither row: Opening Hours cell empty', cellsOf('Neither')[hoursIdx] === '');
 
-// ─── STATIC: ExportAPI CSV fallback ───────────────────────────────────────
-console.log('\n━━━ Static: lib/ExportAPI.js exportAsCSV Reviews fallback ━━━');
+// ─── STATIC: ExportAPI CSV rollback ───────────────────────────────────────
+console.log('\n━━━ Static: lib/ExportAPI.js exportAsCSV Reviews (rollback) ━━━');
 const apiSrc = readFileSync(resolve(root, 'lib/ExportAPI.js'), 'utf8');
-checkTrue('ExportAPI Reviews cell uses (b.reviews ?? b.reviewCount)',
-    /\(b\.reviews \?\? b\.reviewCount\) \|\| ''/.test(apiSrc));
+checkTrue('ExportAPI Reviews cell back to b.reviews (no reviewCount fallback)',
+    /b\.reviews \|\| ''/.test(apiSrc) && !/b\.reviews \?\? b\.reviewCount/.test(apiSrc));
 
 // ─── Summary ──────────────────────────────────────────────────────────────
 console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

@@ -619,6 +619,18 @@ Verifica "zero importer di produzione" rifatta a HEAD prima di ogni cancellazion
 
 L'unico ciclo del codebase (`email-scraper-v2 ⇄ TabScraperFallback`, nato dal back-import HIGH-003 per `isCircuitOpen`/`recordCircuitFailure`) è rotto via **injection**: `TabScraperFallback` espone `setCircuitHooks()` con default fail-open (stesso comportamento osservabile del pre-fix `?.`); `email-scraper-v2` — suo unico importer — inietta le 2 funzioni a module-eval (hoisting → sicuro; SW restart → re-wiring automatico). `recordCircuitSuccess` non serve nel fallback: il successo è registrato by-design dall'orchestratore (esv2 ~:2017-2030). **`import/no-cycle` alzato warn → ERROR** (passa: 0 errori, 45 warning). Test: `tests/run-cycle-break-circuit-hooks-node.mjs` (17 check). Review avversariale: NON CONFUTATO su tutte le 7 linee.
 
+## DEBT-CSV-1 ROLLBACK parziale + DF-PARSE-1 + RATING-LOCALE-1 (2026-06-11, sera — dal primo export reale)
+
+L'analisi del primo CSV reale (run utente, pub Verona, 56 righe) ha smentito la metà *user-facing* di DEBT-CSV-1 e scoperto 2 bug dati:
+
+| ID | Severity | Status | Evidenza e stato |
+|---|---|---|---|
+| **DEBT-CSV-1-ROLLBACK** | P2 | ✅ fatto | I fallback CSV (`Opening Hours ← hoursRaw`, `Reviews ← reviewCount`) sono stati REVERTITI: `hoursRaw` è uno slice JSPB grezzo da 1000 char (input di telemetria PROVISIONAL, mai pensato per l'utente) e `reviewCount` è mis-parsato (vedi DF-PARSE-1). Il forwarding observer→merge e la persistenza DB/JSON RESTANO (corretti); ri-abilitare i fallback solo dopo la validazione del parser. Test aggiornato (pin del rollback). |
+| **DF-PARSE-1** | P2 | ⏳ aperto | La regex anchor `<rating>,<reviewCount>` di `content/gmb/detail-fetcher.js` (~:212-220) si aggancia male nel pb reale: nei business con numeri nel NOME il reviewCount = il numero del nome (evidenza empirica: 88TRE→88, Benaco 70→70, Pizzeria 80/90s→80, Pub 900→900); nelle altre righe rating==reviews (4,4 / 5,5). Il campo era marcato PROVISIONAL con telemetria apposta — la telemetria ora è raggiungibile (post DEBT-CSV-1 wire) e va letta su un run di smoke per ri-ancorare la regex. |
+| **RATING-LOCALE-1** | P2 | ⏳ aperto | Rating sempre INTERO nell'export (4 o 5) mentre i rating reali sono 4,x: i decimali italiani con la VIRGOLA ("4,6") vengono troncati da `parseFloat`/`parseInt` da qualche parte nella catena card/state/detail (es. Art Café: istogramma prezzi con 163 recensioni ma Rating=4, Reviews=4). Pre-esistente, NON introdotto dalle ondate forensic. Root-cause da fare: cercare `parseFloat`/`parseInt` su testo localizzato in observer (card), state-catalog (`ratingDecimal`) e detail-fetcher. |
+
+Nota positiva dallo stesso export: coordinate 56/56 (EXP-01 ✓), P.IVA estratte+formattate ✓, email reali ✓ (rumore da template: `office@yourcompany.com`, `hi@inspiro.com`, social wpzoom, piattaforme menu/booking leggimenu/bookta/superagenda — candidati blacklist), Hours Weekly strutturate ✓, status coerenti ✓, escaping RFC corretto anche sulle celle JSPB ✓.
+
 ## E2E-HARNESS-1 — walking-skeleton E2E rotto agli stadi 3-4 (pre-esistente, NON una regressione)
 
 **Scoperto 2026-06-11 durante l'assessment di rilascio.** `npm run test:e2e` fallisce a "3. content-script INJECTION (MAIN world)" (`__gmpMapsStateWatcherInstalled` mai visto; solo `__gmpCaptured`, che è l'hook del test stesso) e di conseguenza a "4. watcher POSTS". Evidenza di triage:
