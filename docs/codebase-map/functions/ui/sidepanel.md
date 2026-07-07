@@ -203,6 +203,7 @@ Two listeners are registered at the very bottom:
 ### `exportCSV()` — line 1093
 - **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_data' }`.
 - **Calls:** `showLoading`, `downloadFile`, `showToast`, `hideLoading`.
+- **BUG-6 (2026-07-07):** the success toast reads `response.count` with `??` (not `||`) so a truthful `0` (every row dropped) is shown rather than falling back to `state.stats.total`. When `response.discarded > 0` it appends `(N discarded out of radius)`. `count` is now the POST-filter row total returned by `exportData` — it matches the rows actually in the CSV, not the pre-filter DB total.
 
 ### `exportMD()` — line 1114
 - **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_emails_markdown' }`.
@@ -306,7 +307,7 @@ Every SW-bound call below uses the **UI-3 helper** (`window.sendMessageWithTimeo
 | 9 | `get_queue_status` | `{}` | `loadStats` L833 | `{ pending, failed }` |
 | 10 | `get_live_stats` | `{}` | `updateLiveStats` L1319 | `{ runtimeFormatted, requestsFinished, requestsTotal, requestsRetried, emailsFound, emailsPerMinute, requestsPerSecond, bytesDownloadedFormatted, cloudflareBlocks, rateLimitHits, timeouts, sessionsRetired, sessionsCreated, peakMemoryMB, error? }` |
 | 11 | `get_autoscaler_stats` | `{}` | `updateLiveStats` L1368 | `{ autoscaler:{ currentConcurrency, desiredConcurrency, maxConcurrency, successRate, scaleUpCount, scaleDownCount } }` |
-| 12 | `export_data` | `{}` | `exportCSV` L1096 | `{ status:'success', csv, count }` |
+| 12 | `export_data` | `{}` | `exportCSV` L1096 | `{ status:'success', csv, count, discarded }` (BUG-6: `count` = POST-filter rows in the CSV; `discarded` = out-of-radius rows dropped) |
 | 13 | `export_emails_markdown` | `{}` | `exportMD` L1117 | `{ status:'success'\|'no_emails', markdown?, count? }` |
 | 14 | `factory_reset` | `{}` | `resetAll` L1161 | `{ ok }` |
 | 15 | `update_settings` | `{ settings:{rateLimit,maxConcurrent,timeout} }` | `saveSettings` L1489 | `{ ok }` |

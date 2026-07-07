@@ -1111,7 +1111,16 @@ async function exportCSV() {
             if (response.csv) {
                 downloadFile(response.csv, `ghost_map_export_${Date.now()}.csv`, 'text/csv');
             }
-            showToast(`📤 Exported ${response.count || state.stats.total} records`, 'success');
+            // BUG-6: `count` is the POST-filter row total (rows actually in the
+            // CSV). Use ?? not || so a truthful 0 (every row dropped) isn't
+            // silently replaced by the pre-filter stat. When rows were dropped
+            // for being out of radius, tell the user how many.
+            const written = response.count ?? state.stats.total;
+            const discarded = response.discarded || 0;
+            const msg = discarded > 0
+                ? `📤 Exported ${written} records (${discarded} discarded out of radius)`
+                : `📤 Exported ${written} records`;
+            showToast(msg, 'success');
         } else {
             throw new Error(response?.error || 'Export failed');
         }

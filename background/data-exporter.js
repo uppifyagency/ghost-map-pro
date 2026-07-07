@@ -20,7 +20,7 @@ const getEmailBlacklist = () => CONFIG.extraction.email.blacklist;
 
 /**
  * Export all business data as CSV format
- * @returns {Promise<{status: 'no_data'|'success'|'error', csv?: string, count?: number, error?: string}>} Export result with CSV data and metadata
+ * @returns {Promise<{status: 'no_data'|'success'|'error', csv?: string, count?: number, discarded?: number, error?: string}>} Export result with CSV data and metadata
  * @example
  * const result = await exportData();
  * if (result.status === 'success') {
@@ -36,7 +36,14 @@ export async function exportData() {
         }
 
         const csv = generateCSV(businesses);
-        return { status: 'success', csv, count: businesses.length };
+        // BUG-6 (2026-07-07): report the POST-filter count — the rows actually
+        // written to the CSV — not `businesses.length` (pre-filter). When
+        // DISCARD_OUT_OF_RADIUS drops rows, the old count over-reported and the
+        // user never learned rows were dropped. `selectExportRows` is the same
+        // partition generateCSV uses, so `count` matches the file exactly and
+        // `discarded` tells the UI how many were removed for being out of radius.
+        const { emitted, discarded } = selectExportRows(businesses);
+        return { status: 'success', csv, count: emitted.length, discarded };
 
     } catch (error) {
         logger.error('Export failed:', error);
@@ -271,6 +278,26 @@ function radiusColumns(b) {
     return [km.toFixed(1), km > b.searchRadiusKm ? 'Yes' : 'No'];
 }
 
+/**
+ * BUG-6 (2026-07-07): single source of truth for which rows the CSV export
+ * actually writes vs. how many were hard-dropped for being out-of-radius.
+ * Both `generateCSV` (row emission) and `exportData` (the user-facing count)
+ * partition through this helper, so the reported count can never drift from
+ * the rows really in the file.
+ *
+ * CF4/P7 guard: rows without finite coords / stamped center+radius are never
+ * judged out-of-radius (isOutOfRadius → false), so coord-less and
+ * non-area-search rows are always emitted and never counted as discarded.
+ *
+ * @param {Array<object>} businesses
+ * @returns {{ emitted: Array<object>, discarded: number }}
+ */
+export function selectExportRows(businesses) {
+    const list = Array.isArray(businesses) ? businesses : [];
+    const emitted = DISCARD_OUT_OF_RADIUS ? list.filter(b => !isOutOfRadius(b)) : list;
+    return { emitted, discarded: list.length - emitted.length };
+}
+
 export function generateCSV(businesses) {
     const headers = [
         // ── CORE (existing — DO NOT REORDER, downstream consumers depend on column index) ──
@@ -342,9 +369,9 @@ export function generateCSV(businesses) {
 
     // RCA Root Cause B: drop provably out-of-radius rows (flag-gated, default ON).
     // CF4: rows without coords / center / radius are never out-of-radius → kept.
-    const emitted = DISCARD_OUT_OF_RADIUS
-        ? businesses.filter(b => !isOutOfRadius(b))
-        : businesses;
+    // BUG-6: partition via the shared helper so the count exportData reports is
+    // sourced from the exact same filter that decides which rows are written.
+    const { emitted } = selectExportRows(businesses);
 
     const rows = emitted.map(b => [
         // ── CORE ──

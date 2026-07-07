@@ -1,4 +1,4 @@
-# background/data-exporter.js (533 LOC)
+# background/data-exporter.js (573 LOC)
 
 > **Role:** Generates the user-facing export artifacts from the IndexedDB business store: a CSV with 53 columns (core + R-DETAIL + R-STATE-FULL + `Comune` + `Address (Formatted)` + area-search `Distance From Center (km)` / `Out Of Radius`), a deduplicated Markdown email list, and a deduplicated URL list. Owns the column ordering contract (downstream consumers index by position — comment line 234), the email-cleaning rules (shared between CSV and Markdown), and the Italian-aware Phone / Partita IVA / Codice Fiscale formatting. Formula-injection prevention is **delegated** to `lib/utils.js#escapeCsv` (HIGH FIX #7, M6-SEC1).
 > **Loaded by:** `background/index.js` lines 50–54 (`exportData`, `exportEmailsMarkdown`, `exportUrls` imported and rewrapped at index.js lines 2111, 2118, 2125).
@@ -26,15 +26,23 @@ None. Pure module: only imports and function declarations.
 ## Public API
 
 ### `exportData()` — line 30
-- exported async, no params. Returns `Promise<{status:'no_data'|'success'|'error', csv?:string, count?:number, error?:string}>`.
-- Calls `getBusinesses()` (line 32), then `generateCSV(businesses)` (line 38). Logs failures via `logger.error` and returns `{status:'error', error: message}` rather than throwing (line 42).
+- exported async, no params. Returns `Promise<{status:'no_data'|'success'|'error', csv?:string, count?:number, discarded?:number, error?:string}>`.
+- Calls `getBusinesses()`, then `generateCSV(businesses)`. Logs failures via `logger.error` and returns `{status:'error', error: message}` rather than throwing.
+- **BUG-6 (2026-07-07):** `count` is now the **POST-filter** row total (`selectExportRows(businesses).emitted.length`) — the rows actually written to the CSV — not the pre-filter `businesses.length`. It also returns `discarded` (rows dropped for being out-of-radius). Previously `count = businesses.length` over-reported whenever `DISCARD_OUT_OF_RADIUS` dropped rows, and the user was never told any rows were removed; the toast in `ui/sidepanel.js` consumes both fields. `count` is sourced from the same `selectExportRows` partition `generateCSV` uses, so it can never drift from the file.
 - Called by: `background/index.js` line ~2111 wrapper.
+
+### `selectExportRows(businesses)` — line ~274 (**exported** since BUG-6, 2026-07-07)
+- exported sync. Param: `businesses: Array<object>`. Returns `{ emitted: Array<object>, discarded: number }`.
+- Single source of truth for the out-of-radius partition: `emitted` = rows that survive the discard filter (`DISCARD_OUT_OF_RADIUS ? list.filter(b => !isOutOfRadius(b)) : list`), `discarded` = `list.length - emitted.length`. Guards a non-array input to `[]`.
+- Consumed by **both** `generateCSV` (row emission) and `exportData` (truthful `count` + `discarded`) so the reported count and the file contents share one filter and cannot diverge.
+- **CF4/P7 guard preserved:** relies on `isOutOfRadius`, which returns `false` for any row missing finite coords / center / radius — so coord-less and non-area-search rows are always emitted and never counted as discarded.
+- Tested by `tests/run-out-of-radius-count-bug6-node.mjs`.
 
 ### `generateCSV(businesses)` — line 232
 - exported sync. Param: `businesses: Array<{title?, category?, phone?, website?, email?, rating?, reviews?, address?, social?:{facebook?,instagram?,twitter?,linkedin?}, googleMapsUrl, scrapedAt?, …}>` (full schema in JSDoc at lines 50).
 - Returns: `string` — CRLF-free CSV with a header row plus one row per **emitted** business.
 - The **header row** is hand-defined inline (lines 233–294). Comment at line 234 makes the contract explicit: **"DO NOT REORDER, downstream consumers depend on column index"**.
-- **Out-of-radius discard (Root Cause B, 2026-05-28):** before the row map, when `DISCARD_OUT_OF_RADIUS` is ON, `businesses` is filtered through `b => !isOutOfRadius(b)`, dropping rows that are provably outside the stamped search radius. **CF4 guard:** `isOutOfRadius` returns `false` for any row missing finite `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` — so coord-less rows (~81% of exports) and non-area-search rows are never dropped. The `Distance From Center (km)` / `Out Of Radius` annotation columns are still emitted for the surviving rows. Tested by `tests/run-export-radius-discard-node.mjs`.
+- **Out-of-radius discard (Root Cause B, 2026-05-28; refactored BUG-6, 2026-07-07):** before the row map, when `DISCARD_OUT_OF_RADIUS` is ON, the emitted set is computed via `selectExportRows(businesses).emitted` (the shared partition helper — was an inline `businesses.filter(b => !isOutOfRadius(b))` pre-BUG-6), dropping rows that are provably outside the stamped search radius. **CF4 guard:** `isOutOfRadius` returns `false` for any row missing finite `searchCenterLat`/`searchCenterLon`/`searchRadiusKm`/`latitude`/`longitude` — so coord-less rows (~81% of exports) and non-area-search rows are never dropped. The `Distance From Center (km)` / `Out Of Radius` annotation columns are still emitted for the surviving rows. Tested by `tests/run-export-radius-discard-node.mjs`.
 
 **Full column list (in order):**
 | # | Header | Source |
@@ -148,6 +156,7 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 - **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.
 - **OUT-OF-RADIUS DISCARD — Root Cause B (2026-05-28, step 02-01)** — `generateCSV` now hard-discards provably out-of-radius rows via the `isOutOfRadius` predicate, gated behind `DISCARD_OUT_OF_RADIUS` (default ON). Companion to Fix A (geocoding centering, step 01-01): even with the correct center, Google ignores the `,14z` viewport hint and returns businesses 12–24 km outside the tile; those now drop instead of leaking into the CSV. CF4 guard preserved — coord-less / non-area-search rows are never dropped. Annotation columns kept. Tested by `tests/run-export-radius-discard-node.mjs`.
 - **MARKDOWN-CSV ALIGNMENT FIX** (18 Dec 2025) — Markdown export reuses `cleanEmailsForCsv` to match CSV cleaning (lines 455–468). Pre-fix Markdown leaked `info@domain.comwww.website.com`-style concatenations.
+- **BUG-6 — truthful export count + reported discards (2026-07-07)** — extracted the out-of-radius partition into the exported `selectExportRows(businesses) → { emitted, discarded }` helper, now used by both `generateCSV` and `exportData`. `exportData` reports `count = emitted.length` (POST-filter, matches the CSV) plus `discarded`. Fixes the lie where `count = businesses.length` (pre-filter) over-reported "Exported N records" whenever out-of-radius rows were dropped, with no indication any rows were removed. `generateCSV`'s public signature (returns a `string`) is unchanged — backward compatible with all existing callers/tests. CF4/P7 guard preserved (coord-less/non-area-search rows never dropped, never counted as discarded). Toast wiring in `ui/sidepanel.js:1114` consumes `count` (via `??`) and `discarded`. Tested by `tests/run-out-of-radius-count-bug6-node.mjs`.
 - **EXP-02** (2026-06-09) — `cleanEmailsForCsv` is now **exported**, and its blacklist domain match changed from **substring** (`blockedDomains.some(d => domain.includes(d) || domain === d)`) to **suffix-match** (`domain === d || domain.endsWith('.' + d)`) at line 89, aligning with `offscreen/parser.js` and `background/index.js`. Stops legitimate addresses whose domain merely *contains* a blacklist entry (`negoziowix.com` vs `wix.co`, `ecotest.com` vs `test.co`) from being silently dropped from both CSV and Markdown exports (`exportEmailsMarkdown` reuses `cleanEmailsForCsv`).
 
 ## Flags (unused/dead-code)
