@@ -38,6 +38,15 @@ None. Pure module: only imports and function declarations.
 - **CF4/P7 guard preserved:** relies on `isOutOfRadius`, which returns `false` for any row missing finite coords / center / radius — so coord-less and non-area-search rows are always emitted and never counted as discarded.
 - Tested by `tests/run-out-of-radius-count-bug6-node.mjs`.
 
+### `deriveScrapeStatus(business, cleanedEmail)` — line ~131 (**exported** since BUG-5, 2026-07-07)
+- exported sync. Params: `business: {emailScraped?, scrapeError?}`, `cleanedEmail: string` (the result of `cleanEmailsForCsv(business.email)`). Returns `'pending'|'success'|'scrape_failed'|'no_email'`.
+- Single source of the `Scrape Status` cell, keyed off the POST-clean email so the status can never disagree with the Email cell:
+  - `pending` — `!emailScraped` (not scraped yet).
+  - `success` — `cleanedEmail` non-empty (a usable email survived the blacklist/garbage filter and is shown).
+  - `scrape_failed` — scraped, no usable email, and `scrapeError` set (recorded by `buildBusinessUpdates` only when the raw email was empty).
+  - `no_email` — scraped, no usable email, no error: the site had none OR everything found was blacklisted; either way the Email cell is empty, so this is truthful.
+- Consumed by `generateCSV` (row map). Tested by `tests/run-scrape-status-bug5-node.mjs` (behaviorally, through `generateCSV`).
+
 ### `generateCSV(businesses)` — line 232
 - exported sync. Param: `businesses: Array<{title?, category?, phone?, website?, email?, rating?, reviews?, address?, social?:{facebook?,instagram?,twitter?,linkedin?}, googleMapsUrl, scrapedAt?, …}>` (full schema in JSDoc at lines 50).
 - Returns: `string` — CRLF-free CSV with a header row plus one row per **emitted** business.
@@ -51,8 +60,8 @@ None. Pure module: only imports and function declarations.
 | 2 | `Category` | `b.category` via `escapeCsv` |
 | 3 | `Phone` | `formatPhoneForCsv(b.phone)` — Italian-aware normalize+format |
 | 4 | `Website` | `b.website` via `escapeCsv` |
-| 5 | `Email` | `cleanEmailsForCsv(b.email)` then `escapeCsv` |
-| 6 | `Scrape Status` | ternary on `b.emailScraped` / `b.email` → `'success'`/`'no_email'`/`'pending'` (P2-004 fix, line 303) |
+| 5 | `Email` | `cleanEmailsForCsv(b.email)` computed once per row into `cleanedEmail`, then `escapeCsv` |
+| 6 | `Scrape Status` | `deriveScrapeStatus(b, cleanedEmail)` → `'pending'`/`'success'`/`'scrape_failed'`/`'no_email'`. **BUG-5 (2026-07-07):** derived from the **POST-clean** `cleanedEmail` (the same value shown in the Email cell), NOT the raw `b.email`. Pre-fix ternary `emailScraped ? (email ? 'success':'no_email') : 'pending'` read raw email → a record whose only email was blacklisted showed an empty Email cell but `success`. |
 | 7 | `Partita IVA` | `formatPartitaIvaForCsv(b.partitaIva)` — Italian B2B |
 | 8 | `Codice Fiscale` | `formatPartitaIvaForCsv(b.codiceFiscale)` — Italian B2B, same formatter |
 | 9 | `Opening Hours` | `b.openingHours` via `escapeCsv` (legacy DOM hours snippet). The DEBT-CSV-1 `hoursRaw` fallback was **ROLLED BACK same day**: first real export showed hoursRaw is a raw 1000-char JSPB slice (PROVISIONAL telemetry input, not user-grade). |
@@ -150,7 +159,8 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 ## Recent fixes referenced
 - **BLOCK-M1** — centralized blacklist via `getEmailBlacklist()` accessor over `CONFIG.extraction.email.blacklist` (lines 18, 19, 66, 386).
 - **HIGH FIX #7 / M6-SEC1** — formula-injection guards (delegated to `lib/utils.js#escapeCsv`).
-- **P2-004** — `Scrape Status` column added: `pending`/`success`/`no_email` ternary (line 303, comment at line 240).
+- **P2-004** — `Scrape Status` column added: originally a `pending`/`success`/`no_email` ternary. **Superseded by BUG-5 (2026-07-07)** — the derivation moved into `deriveScrapeStatus` and now reads the post-clean email (see below).
+- **BUG-5 — Scrape Status coherence + blacklist gap (2026-07-07)** — two defects fixed together. (1) The `Scrape Status` derivation was extracted into the exported `deriveScrapeStatus(business, cleanedEmail)` and now keys off the **POST-clean** email (the value the user actually sees in the Email cell), not raw `b.email`. Pre-fix, a record whose only stored address was blacklisted exported an empty Email cell yet `success` — the status lied. States are now `pending`/`success`/`scrape_failed`/`no_email` (`scrape_failed` surfaces the existing `scrapeError` field). `generateCSV`'s row map computes `cleanedEmail = cleanEmailsForCsv(b.email)` once and feeds it to both the Email cell and `deriveScrapeStatus`. (2) The email blacklist (`lib/config.js`) gained the template/theme placeholders and Italian menu/booking aggregators flagged in FINDINGS as export noise — `yourcompany.com`(+.co/.it), `inspiro.com`, `leggimenu`/`bookta`/`superagenda` (each .it/.com/.co) — matched by the same EXP-02 suffix-rule (no substring regression). Tested by `tests/run-scrape-status-bug5-node.mjs`.
 - **R-DETAIL** (2026-05-05) — review-distribution / review-themes / claim-status / Place ID / description columns + serializers (lines 109–130, 253–259).
 - **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
 - **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.

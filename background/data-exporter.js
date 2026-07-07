@@ -110,6 +110,38 @@ export function cleanEmailsForCsv(rawEmails) {
 }
 
 /**
+ * BUG-5 (2026-07-07): derive the "Scrape Status" CSV cell from the email the
+ * user ACTUALLY sees — i.e. the POST-clean value (blacklist + garbage filtered
+ * by cleanEmailsForCsv) — never the raw `business.email`.
+ *
+ * The old inline derivation `emailScraped ? (email ? 'success' : 'no_email')
+ * : 'pending'` read the RAW email, so a record whose only stored address was
+ * blacklisted (e.g. office@yourcompany.com) exported an EMPTY Email cell yet a
+ * "success" status: the status lied about the cell.
+ *
+ * Honest states (coherent with the Email cell):
+ *   - 'pending'       — not scraped yet (emailScraped falsy)
+ *   - 'success'       — a usable email survived the filter and is shown
+ *   - 'scrape_failed' — scraped, no usable email, and an error was recorded
+ *                       (scrapeError; set by buildBusinessUpdates only when the
+ *                       raw email was empty)
+ *   - 'no_email'      — scraped, no usable email, no error: either the site had
+ *                       none, or everything found was blacklisted/garbage. In
+ *                       both cases the Email cell is empty, so this is truthful.
+ *
+ * @param {{emailScraped?: boolean, scrapeError?: string|null}} business
+ * @param {string} cleanedEmail - result of cleanEmailsForCsv(business.email)
+ * @returns {'pending'|'success'|'scrape_failed'|'no_email'}
+ */
+export function deriveScrapeStatus(business, cleanedEmail) {
+    const b = business || {};
+    if (!b.emailScraped) return 'pending';
+    if (cleanedEmail) return 'success';
+    if (b.scrapeError) return 'scrape_failed';
+    return 'no_email';
+}
+
+/**
  * R-DETAIL (2026-05-05): serialize the `reviewThemes` array to a stable
  * pipe-separated string suitable for spreadsheet inspection.
  * Format: "theme: count | theme: count | …"
@@ -373,14 +405,19 @@ export function generateCSV(businesses) {
     // sourced from the exact same filter that decides which rows are written.
     const { emitted } = selectExportRows(businesses);
 
-    const rows = emitted.map(b => [
+    const rows = emitted.map(b => {
+        // BUG-5 (2026-07-07): clean the email ONCE, then derive the Scrape Status
+        // from that same post-filter value — so the status cell can never claim
+        // "success" while the Email cell (also post-filter) is empty.
+        const cleanedEmail = cleanEmailsForCsv(b.email);
+        return [
         // ── CORE ──
         escapeCsv(b.title),
         escapeCsv(b.category),
         formatPhoneForCsv(b.phone),
         escapeCsv(b.website),
-        escapeCsv(cleanEmailsForCsv(b.email)),
-        b.emailScraped ? (b.email ? 'success' : 'no_email') : 'pending',
+        escapeCsv(cleanedEmail),
+        deriveScrapeStatus(b, cleanedEmail),
         formatPartitaIvaForCsv(b.partitaIva || ''),
         formatPartitaIvaForCsv(b.codiceFiscale || ''),
         // DEBT-CSV-1 ROLLBACK (2026-06-11, sera): the hoursRaw/reviewCount
@@ -447,7 +484,8 @@ export function generateCSV(businesses) {
         escapeCsv(b.websiteDomain || ''),
         // ── AREA-SEARCH RADIUS ──
         ...radiusColumns(b)
-    ]);
+        ];
+    });
 
     return [
         headers.join(','),
@@ -568,6 +606,7 @@ export async function exportUrls() {
 export default {
     exportData,
     generateCSV,
+    deriveScrapeStatus,
     exportEmailsMarkdown,
     exportUrls
 };
