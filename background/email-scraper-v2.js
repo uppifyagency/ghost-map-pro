@@ -22,7 +22,7 @@ import { CONFIG } from '../lib/config.js';
 import { logger } from '../lib/utils.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 import { updateBusiness } from '../lib/db.js';
-import { buildBusinessUpdates } from '../lib/businessUpdates.js'; // PIVA-01
+import { buildBusinessUpdates, mergeSocialLinks } from '../lib/businessUpdates.js'; // PIVA-01, BUG-3
 import { setupOffscreenDocument } from './offscreen-manager.js'; // HIGH FIX #5
 // B4-1: SessionPool no longer eager-imported — resolved lazily via _getPool()
 // from ServiceContainer to preserve restoreFromStorage semantics. The unused
@@ -1533,10 +1533,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 }
             }
 
-            // Capture social links
-            if (homepageResult.socialLinks) {
-                socialLinks = homepageResult.socialLinks;
-            }
+            // Capture social links (BUG-3: null-safe merge — the parser emits
+            // null for every platform it did not find; a plain assignment
+            // seeded a null-filled object that poisoned every later merge)
+            socialLinks = mergeSocialLinks(socialLinks, homepageResult.socialLinks);
 
             // Check for emails on homepage - EARLY EXIT opportunity!
             if (homepageResult.emails?.length > 0) {
@@ -1569,9 +1569,12 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     const emailList = Array.from(allEmails);
                     // PIVA-01: helper omits partitaIva/codiceFiscale/social when
                     // empty so this early-exit save never clobbers prior enrichment.
+                    // BUG-3: existingSocial lets it merge found socials per-key
+                    // with the snapshot's, since the full put replaces the object.
                     const updates = buildBusinessUpdates({
                         emailList, socialLinks, italianTaxCodes,
                         scrapedFrom: successfulPage || homepageUrl,
+                        existingSocial: business.social,
                     });
                     const updatedBusiness = { ...business, ...updates };
                     await updateBusiness(updatedBusiness);
@@ -1734,10 +1737,11 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     }
                 }
 
-                // Store social links early too
-                if (result.socialLinks && Object.keys(socialLinks).length === 0) {
-                    socialLinks = result.socialLinks;
-                }
+                // Store social links early too (BUG-3: accumulate found values
+                // across pages; the old `length === 0` guard was defeated by the
+                // parser's null-filled homepage object and dropped later finds,
+                // while a page without socials must never wipe earlier finds)
+                socialLinks = mergeSocialLinks(socialLinks, result.socialLinks);
 
                 // Check results
                 if (result.emails?.length > 0) {
@@ -1759,10 +1763,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                         break;
                     }
 
-                    // Store social links
-                    if (result.socialLinks) {
-                        socialLinks = result.socialLinks;
-                    }
+                    // NOTE: social links are captured for EVERY page by the
+                    // mergeSocialLinks call above — the plain overwrite that
+                    // lived here let an email-bearing page with no socials
+                    // clobber socials found on earlier pages (BUG-3).
 
                     // NOTE: Italian tax codes are now extracted OUTSIDE this block
                     // to capture them even when no emails are found on a page
@@ -1948,10 +1952,9 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 // Update success tracking
                 successfulPage = tabResult.successfulPage;
 
-                // Merge social links if found
-                if (tabResult.socialLinks && Object.keys(tabResult.socialLinks).length > 0) {
-                    socialLinks = { ...socialLinks, ...tabResult.socialLinks };
-                }
+                // Merge social links if found (BUG-3: the raw spread let null
+                // keys from the tab result overwrite values found via fetch)
+                socialLinks = mergeSocialLinks(socialLinks, tabResult.socialLinks);
 
                 // ITALIAN B2B FEATURE: Merge tax codes if found
                 if (tabResult.italianTaxCodes) {
@@ -2002,9 +2005,12 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     // this run, so a failed/empty re-scrape can't erase values from a previous
     // run (updateBusiness is a full put). It also records scrapeError when no
     // email was found this run.
+    // BUG-3: existingSocial lets it merge found socials per-key with the
+    // snapshot's, since updates.social replaces the whole object on the put.
     const updates = buildBusinessUpdates({
         emailList, socialLinks, italianTaxCodes,
         scrapedFrom: successfulPage, lastError,
+        existingSocial: business.social,
     });
 
     const updatedBusiness = { ...business, ...updates };
