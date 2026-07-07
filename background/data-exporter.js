@@ -412,7 +412,18 @@ export function generateCSV(businesses) {
         'Website Domain',
         // ── AREA-SEARCH RADIUS (distance from the search center, stamped at scrape time) ──
         'Distance From Center (km)',
-        'Out Of Radius'
+        'Out Of Radius',
+        // ── BUG-8 (2026-07-07): unvalidated raw P.IVA ──
+        // At ingest (lib/sanitize.js:280-289) a P.IVA that fails the Italian
+        // checksum is moved to `partitaIvaRaw` and `partitaIva` set to null. The
+        // validated column above only ever holds a checksum-VALID value, so a
+        // false negative (OCR/typo on a real P.IVA, or a foreign-format VAT)
+        // used to EMPTY the "Partita IVA" cell with no trace — silent data loss.
+        // This dedicated LAST column surfaces the grezzo so nothing is lost,
+        // while keeping validated vs. unvalidated strictly distinguishable.
+        // Appended at the END on purpose: every existing column index stays
+        // stable for downstream consumers (see the CORE "DO NOT REORDER" note).
+        'Partita IVA (Raw/Unvalidated)'
     ];
 
     // RCA Root Cause B: drop provably out-of-radius rows (flag-gated, default ON).
@@ -499,7 +510,16 @@ export function generateCSV(businesses) {
         escapeCsv(serializeServiceOptions(b.serviceOptions)),
         escapeCsv(b.websiteDomain || ''),
         // ── AREA-SEARCH RADIUS ──
-        ...radiusColumns(b)
+        ...radiusColumns(b),
+        // ── BUG-8: unvalidated raw P.IVA ──
+        // `partitaIvaRaw` is untrusted free text (it FAILED the checksum and may
+        // carry OCR noise / stray labels / Excel-formula prefixes), so it goes
+        // through escapeCsv — the exact same formula-injection-safe path as every
+        // other free-text column — NOT formatPartitaIvaForCsv (whose hand-rolled
+        // ="…" wrapper does not double internal quotes and would column-shift on a
+        // raw containing "). It is only ever populated when the checksum failed,
+        // so a validated row leaves this cell empty.
+        escapeCsv(b.partitaIvaRaw || '')
         ];
     });
 

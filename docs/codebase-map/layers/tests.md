@@ -62,12 +62,16 @@ Otto nuovi test runner aggiunti durante lo sprint (10 PR merged: 5 BUG + 5 DEBT/
 
 ## Aggiornamento CSV field-completeness (2026-05-28, commit `53abf9a`)
 
-- `tests/run-r-detail-csv-node.mjs`: count-guard `headers.length` corretto `24` → `51` → **`53`** (commit `b884155`, colonne raggio area-search). **Era rosso silenzioso** (39/1, exit 0) da quando R-STATE-FULL portò il CSV a 49 colonne ma il guard non fu mai aggiornato. Ora 40/0.
+- `tests/run-r-detail-csv-node.mjs`: count-guard `headers.length` corretto `24` → `51` → `53` (commit `b884155`, colonne raggio area-search) → **`54`** (BUG-8 2026-07-07, colonna `Partita IVA (Raw/Unvalidated)` appesa in fondo). **Era rosso silenzioso** (39/1, exit 0) da quando R-STATE-FULL portò il CSV a 49 colonne ma il guard non fu mai aggiornato. Ora 41/0 (aggiunto anche `last column = Partita IVA (Raw/Unvalidated)`).
 - `tests/test_csv_export_full_state.js`: aggiunte copertura header+valore per le colonne `Comune` e `Address (Formatted)`; fixture estesa con `city`/`addressFormatted`. 64 → **68/0** (poi 70/0 con gli header `Distance From Center (km)`/`Out Of Radius`).
 - Confine osservato in `data-exporter.test.js` (browser, contains-based): non si rompe con colonne aggiunte. Dettaglio audit in `FINDINGS.md` **Appendix D**.
 
 ### Colonne raggio area-search (2026-05-28, commit `b884155`)
-- `tests/run-csv-radius-columns-node.mjs` (**nuovo**, 10/0): valida `Distance From Center (km)` + `Out Of Radius`. Casi: dentro-raggio→`No`, fuori-raggio (Sala Consilina ~77.6 km)→`Yes`, riga senza centro→vuoto, riga senza coordinate→vuoto. Conferma anche che le 2 colonne sono **append-only** (ultime due, indici stabili).
+- `tests/run-csv-radius-columns-node.mjs` (**nuovo**, 10/0): valida `Distance From Center (km)` + `Out Of Radius`. Casi: dentro-raggio→`No`, fuori-raggio (Sala Consilina ~77.6 km)→`Yes`, riga senza centro→vuoto, riga senza coordinate→vuoto. Conferma che le 2 colonne raggio restano ai loro indici noti — **BUG-8 (2026-07-07): non sono più le ultime due** (l'assertion "last two" è stata rilassata a "adiacenti, penultima+terzultima" perché la colonna `Partita IVA (Raw/Unvalidated)` è appesa dopo di esse; append-only → indici raggio invariati, raw è l'ultima).
+
+### Colonna raw P.IVA — BUG-8 (2026-07-07)
+- `tests/run-piva-raw-export-bug8-node.mjs` (**nuovo**, 23/0): valida che il grezzo P.IVA non-validato (checksum fallito → `partitaIva=null`, `partitaIvaRaw` valorizzato in `lib/sanitize.js:280-289`) NON si perda in export. (a) `partitaIva=null` + `partitaIvaRaw` presente → grezzo appare nella colonna dedicata (col 54), NON vuoto; (b) P.IVA valida → mostrata (col 7, wrapper `="…"`) e NON duplicata nella colonna raw (validata vs non-validata distinguibili); (c) grezzo con prefisso-formula + `"` + `,` → escapato via `escapeCsv` (no column-shift, no formula-injection — guard F8); (d) conteggio colonne coerente (54) e stabile su più righe, record legacy senza `partitaIvaRaw` → cella vuota (non "undefined"). Splitter CSV quote-aware interno per verificare le celle.
+- Count-guard bumpati 53 → 54: `run-r-detail-e2e-node.mjs` (header column count), `run-debt-csv1-detail-fields-node.mjs` (column count — invariante DEBT-CSV-1 "no near-dupes" preservata, la +1 è solo l'append BUG-8).
 
 ## Runtime-verification kit (2026-05-29) — `tests/runtime/`
 

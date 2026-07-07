@@ -134,7 +134,9 @@ function topLevelCols(line) {
 const headerCols = topLevelCols(lines[0]);
 const row1Cols = topLevelCols(lines[1]);
 const row2Cols = topLevelCols(lines[2]);
-check('header column count = 53', headerCols, 53);
+// BUG-8 (2026-07-07): 53 → 54 (raw-P.IVA column appended at END; CORE/R-DETAIL
+// indices checked below are unaffected by an append).
+check('header column count = 54', headerCols, 54);
 check('row1 column count matches header', row1Cols, headerCols);
 check('row2 column count matches header', row2Cols, headerCols);
 

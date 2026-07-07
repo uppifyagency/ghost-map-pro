@@ -61,9 +61,12 @@ console.log('\n=== R-DETAIL: generateCSV with 6 new columns ===\n');
     check('col[22] = Review Distribution', headers[22], 'Review Distribution');
     check('col[23] = Review Themes', headers[23], 'Review Themes');
     // Count guard: CORE(18) + R-DETAIL(6) + R-STATE-FULL(25) + Comune(1) + Address(Formatted)(1)
-    //            + area-search radius(2: Distance From Center, Out Of Radius) = 53.
-    // Was stale at 24 (never bumped when R-STATE-FULL landed); 51 → 53 (2026-05-28 radius columns).
-    check('header column count = 53', headers.length, 53);
+    //            + area-search radius(2: Distance From Center, Out Of Radius) = 53,
+    //            + BUG-8 raw P.IVA column(1: Partita IVA (Raw/Unvalidated)) = 54.
+    // Was stale at 24 (never bumped when R-STATE-FULL landed); 51 → 53 (2026-05-28 radius columns);
+    // 53 → 54 (2026-07-07 BUG-8 raw-P.IVA column, appended at END — no index shift).
+    check('header column count = 54', headers.length, 54);
+    check('last column = Partita IVA (Raw/Unvalidated)', headers[headers.length - 1], 'Partita IVA (Raw/Unvalidated)');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
