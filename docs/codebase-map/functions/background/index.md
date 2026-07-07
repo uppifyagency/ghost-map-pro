@@ -9,6 +9,7 @@
 - `CONFIG` from `../lib/config.js` — central config (selectors, blacklist, rateLimits, db, isDevelopment).
 - `initDB, saveBusiness, getBusiness, getBusinesses, getBusinessesForEmailScraping, getBusinessesWithoutWebsite, getFailedBusinesses, updateBusinessMerge, saveBusinessFillHoles, getStats, clearAllBusinesses, deleteBusiness, getOldEmailedBusinessIds, getOldBusinessIds` from `../lib/db.js` — IndexedDB CRUD. **BUG-4 (2026-07-07):** `updateBusiness` replaced by `updateBusinessMerge` (atomic merge for the retry-failed reset + invalid-URL back-fill); `saveBusinessFillHoles` added for the DLQ drain (fill-holes, not a full put of the frozen snapshot).
 - `sitemapDiscovery` from `../lib/SitemapDiscovery.js` — imported but not directly used in this file (kept for side-effect / future reference).
+- `buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL` from `../lib/businessUpdates.js` (**BUG-7, 2026-07-07**) — shared invalid-URL skip marker + patch builder used by `addJobsInBatches` (producer) and `getFailedBusinessesFromDB` (retry-count filter).
 - `normalizeGoogleMapsUrl, getCanonicalDbKey` from `../lib/urlNormalizer.js` — URL canonicalisation for DB keys.
 - `enrichmentRetryQueue` from `../lib/enrichmentRetryQueue.js` — race-window buffer for enrichment-before-found.
 - `enqueueDeadLetter, drainDeadLetter, getDeadLetterCount` from `../lib/saveDeadLetter.js` (SAVE-DLQ 2026-05-28) — durable recovery for save failures that survive `db.saveBusiness`'s retry.
@@ -450,8 +451,8 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `addJobsInBatches(validTargets, invalidTargets)` — line 1678
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** `jobQueue.resetCancellation`; iterates in `BATCH_SIZE=10` chunks; calls `addEmailJob` per valid target; `updateBusinessMerge(business.googleMapsUrl, {emailScraped:true, scrapedFrom:'skipped_invalid_url'}, business)` for invalids (BUG-4 — atomic merge, was `updateBusiness` full put); broadcasts `queue_progress` and finally `queue_ready`; yields via `yieldToMainThread` between batches.
-- **Notes:** M2-RACE1 cancellation-token checks between batches.
+- **Side effects:** `jobQueue.resetCancellation`; iterates in `BATCH_SIZE=10` chunks; calls `addEmailJob` per valid target; `updateBusinessMerge(business.googleMapsUrl, buildInvalidUrlSkipUpdate(), business)` for invalids (BUG-4 — atomic merge, was `updateBusiness` full put); broadcasts `queue_progress` and finally `queue_ready`; yields via `yieldToMainThread` between batches.
+- **Notes:** M2-RACE1 cancellation-token checks between batches. **BUG-7 (2026-07-07):** the invalid-URL marker is now built by `buildInvalidUrlSkipUpdate()` (`lib/businessUpdates.js`) which stamps `{emailScraped:true, scrapedFrom:SKIPPED_INVALID_URL, scrapedAt:Date.now()}`. Pre-fix it was an inline `{emailScraped:true, scrapedFrom:'skipped_invalid_url'}` with NO `scrapedAt`, so the export showed the lie `no_email` with an empty "Scraped At" (a permanent masked empty). `emailScraped:true` still removes the row from `getBusinessesForEmailScraping`'s candidate set → no retry loop on a URL that can never succeed.
 
 ### `yieldToMainThread()` — line 1759
 - **Visibility:** module-private.
@@ -533,7 +534,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `getFailedBusinessesFromDB()` — line 2177
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Returns:** array of business rows where `emailScraped===true && !email && website && scrapedFrom!=='skipped_invalid_url'`.
+- **Returns:** array of business rows where `emailScraped===true && !email && website && scrapedFrom!==SKIPPED_INVALID_URL`. **BUG-7 (2026-07-07):** the skip-marker literal is now the imported `SKIPPED_INVALID_URL` constant (`lib/businessUpdates.js`), same source of truth the producer stamps and the export reads. NOTE: this "Retry Failed **count**" path excludes skipped rows, but the "Retry Failed **action**" (`retry_failed_businesses` → `db.getFailedBusinesses()` in `lib/db.js`) does NOT filter them — a pre-existing inconsistency left untouched by BUG-7 (see the module's Flags / the BUG-7 residual note).
 
 ### `getFailedBusinessesCount()` — line 2201
 - **Visibility:** module-private.

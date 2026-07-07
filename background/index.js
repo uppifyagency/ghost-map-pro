@@ -34,6 +34,10 @@ import {
     getOldBusinessIds
 } from '../lib/db.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
+// BUG-7 (2026-07-07): shared invalid-URL skip marker + patch builder, so the
+// producer here, the retry-set filter (getFailedBusinessesFromDB) and the export
+// status (data-exporter.deriveScrapeStatus) key off ONE constant.
+import { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL } from '../lib/businessUpdates.js';
 import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
 import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
@@ -1841,10 +1845,11 @@ async function addJobsInBatches(validTargets, invalidTargets) {
             logger.info(`Skipping invalid/social URL for ${business.title}: ${business.website}`);
             // BUG-4: atomic merge — mark the row scraped-skipped without a full
             // put of the snapshot that would regress concurrent enrichment.
-            await updateBusinessMerge(business.googleMapsUrl, {
-                emailScraped: true,
-                scrapedFrom: 'skipped_invalid_url'
-            }, business);
+            // BUG-7 (2026-07-07): the marker now ALSO stamps scrapedAt and uses
+            // the shared builder, so the export can surface an HONEST, distinct
+            // 'skipped_invalid_url' status (never the lying 'no_email') and the
+            // "Scraped At" column stops being permanently empty for these rows.
+            await updateBusinessMerge(business.googleMapsUrl, buildInvalidUrlSkipUpdate(), business);
         }
 
         // Yield between batches
@@ -2320,7 +2325,7 @@ async function getFailedBusinessesFromDB() {
             const wasScraped = business.emailScraped === true;
             const hasNoEmail = !business.email || business.email.trim() === '';
             const hasWebsite = business.website && business.website.trim() !== '';
-            const isNotSkipped = business.scrapedFrom !== 'skipped_invalid_url';
+            const isNotSkipped = business.scrapedFrom !== SKIPPED_INVALID_URL;
 
             return wasScraped && hasNoEmail && hasWebsite && isNotSkipped;
         });

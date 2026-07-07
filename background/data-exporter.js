@@ -14,6 +14,9 @@ import { escapeCsv, logger } from '../lib/utils.js';
 import { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv } from '../lib/phone-normalizer.js';
 import { CONFIG } from '../lib/config.js';
 import { haversineDistance } from '../lib/geo-grid.js';
+// BUG-7 (2026-07-07): shared marker for the invalid-URL skip, so the export
+// status derivation keys off the SAME constant the producer stamps.
+import { SKIPPED_INVALID_URL } from '../lib/businessUpdates.js';
 
 // BLOCK-M1 FIX: Use centralized blacklist from CONFIG
 const getEmailBlacklist = () => CONFIG.extraction.email.blacklist;
@@ -120,23 +123,36 @@ export function cleanEmailsForCsv(rawEmails) {
  * "success" status: the status lied about the cell.
  *
  * Honest states (coherent with the Email cell):
- *   - 'pending'       — not scraped yet (emailScraped falsy)
- *   - 'success'       — a usable email survived the filter and is shown
- *   - 'scrape_failed' — scraped, no usable email, and an error was recorded
- *                       (scrapeError; set by buildBusinessUpdates only when the
- *                       raw email was empty)
- *   - 'no_email'      — scraped, no usable email, no error: either the site had
- *                       none, or everything found was blacklisted/garbage. In
- *                       both cases the Email cell is empty, so this is truthful.
+ *   - 'pending'             — not scraped yet (emailScraped falsy)
+ *   - 'success'             — a usable email survived the filter and is shown
+ *   - 'skipped_invalid_url' — BUG-7 (2026-07-07): the website was NEVER fetched
+ *                             because its URL is structurally un-scrapable
+ *                             (social/marketplace domain, no host dot, non-http;
+ *                             see isValidScrapableUrl). Distinct from 'no_email'
+ *                             (which implies we DID scrape and found nothing) and
+ *                             from 'scrape_failed' (we tried and errored). The
+ *                             pre-fix code returned the LIE 'no_email' here.
+ *   - 'scrape_failed'       — scraped, no usable email, and an error was recorded
+ *                             (scrapeError; set by buildBusinessUpdates only when
+ *                             the raw email was empty)
+ *   - 'no_email'            — scraped, no usable email, no error: either the site
+ *                             had none, or everything found was blacklisted/
+ *                             garbage. In both cases the Email cell is empty, so
+ *                             this is truthful.
  *
- * @param {{emailScraped?: boolean, scrapeError?: string|null}} business
+ * @param {{emailScraped?: boolean, scrapeError?: string|null, scrapedFrom?: string}} business
  * @param {string} cleanedEmail - result of cleanEmailsForCsv(business.email)
- * @returns {'pending'|'success'|'scrape_failed'|'no_email'}
+ * @returns {'pending'|'success'|'skipped_invalid_url'|'scrape_failed'|'no_email'}
  */
 export function deriveScrapeStatus(business, cleanedEmail) {
     const b = business || {};
     if (!b.emailScraped) return 'pending';
+    // A usable email in the (post-filter) cell always wins: 'success' stays
+    // coherent with a non-empty Email cell even if the row also carries a marker.
     if (cleanedEmail) return 'success';
+    // BUG-7: the URL was never fetched — surface the explicit, honest reason
+    // instead of 'no_email' (which would imply we attempted a scrape).
+    if (b.scrapedFrom === SKIPPED_INVALID_URL) return SKIPPED_INVALID_URL;
     if (b.scrapeError) return 'scrape_failed';
     return 'no_email';
 }

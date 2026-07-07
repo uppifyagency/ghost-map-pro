@@ -12,6 +12,7 @@
 - `normalizePhone`, `formatPhoneForCsv`, `formatPartitaIvaForCsv` from `../lib/phone-normalizer.js` (line 15). **`normalizePhone` is imported but not referenced in this file** (see Flags).
 - `CONFIG` from `../lib/config.js` (line 16).
 - `haversineDistance` from `../lib/geo-grid.js` (line 17) — canonical great-circle helper reused by `radiusColumns` for the area-search distance columns (no duplicate implementation, per BG-13/OF-1 anti-duplication stance).
+- `SKIPPED_INVALID_URL` from `../lib/businessUpdates.js` (**BUG-7, 2026-07-07**) — the shared invalid-URL skip marker; `deriveScrapeStatus` keys off the same constant the producer (`index.js`) stamps, so the export status stays honest without a magic-string copy. `businessUpdates.js` is zero-dependency, so this adds no import cycle.
 
 ### Constants
 - `getEmailBlacklist` (line 19) is a thin arrow accessor returning `CONFIG.extraction.email.blacklist` — the single source of truth (BLOCK-M1 fix), used by both `cleanEmailsForCsv` and `exportEmailsMarkdown`.
@@ -38,14 +39,15 @@ None. Pure module: only imports and function declarations.
 - **CF4/P7 guard preserved:** relies on `isOutOfRadius`, which returns `false` for any row missing finite coords / center / radius — so coord-less and non-area-search rows are always emitted and never counted as discarded.
 - Tested by `tests/run-out-of-radius-count-bug6-node.mjs`.
 
-### `deriveScrapeStatus(business, cleanedEmail)` — line ~131 (**exported** since BUG-5, 2026-07-07)
-- exported sync. Params: `business: {emailScraped?, scrapeError?}`, `cleanedEmail: string` (the result of `cleanEmailsForCsv(business.email)`). Returns `'pending'|'success'|'scrape_failed'|'no_email'`.
-- Single source of the `Scrape Status` cell, keyed off the POST-clean email so the status can never disagree with the Email cell:
+### `deriveScrapeStatus(business, cleanedEmail)` — line ~145 (**exported** since BUG-5, 2026-07-07; **BUG-7** 2026-07-07)
+- exported sync. Params: `business: {emailScraped?, scrapeError?, scrapedFrom?}`, `cleanedEmail: string` (the result of `cleanEmailsForCsv(business.email)`). Returns `'pending'|'success'|'skipped_invalid_url'|'scrape_failed'|'no_email'`.
+- Single source of the `Scrape Status` cell, keyed off the POST-clean email so the status can never disagree with the Email cell. Evaluated in order:
   - `pending` — `!emailScraped` (not scraped yet).
-  - `success` — `cleanedEmail` non-empty (a usable email survived the blacklist/garbage filter and is shown).
+  - `success` — `cleanedEmail` non-empty (a usable email survived the blacklist/garbage filter and is shown). Checked BEFORE the skip marker, so a usable email in the cell always wins (BUG-5 invariant preserved even for a row that also carries the skip marker).
+  - `skipped_invalid_url` — **BUG-7:** `scrapedFrom === SKIPPED_INVALID_URL` and no usable email. The website was NEVER fetched (structurally un-scrapable URL); distinct from `no_email` (we DID scrape, found none) and `scrape_failed` (we tried and errored). Pre-fix this row returned the LIE `no_email`.
   - `scrape_failed` — scraped, no usable email, and `scrapeError` set (recorded by `buildBusinessUpdates` only when the raw email was empty).
   - `no_email` — scraped, no usable email, no error: the site had none OR everything found was blacklisted; either way the Email cell is empty, so this is truthful.
-- Consumed by `generateCSV` (row map). Tested by `tests/run-scrape-status-bug5-node.mjs` (behaviorally, through `generateCSV`).
+- Consumed by `generateCSV` (row map). Tested by `tests/run-scrape-status-bug5-node.mjs` and `tests/run-skipped-invalid-url-bug7-node.mjs` (behaviorally, through `generateCSV`).
 
 ### `generateCSV(businesses)` — line 232
 - exported sync. Param: `businesses: Array<{title?, category?, phone?, website?, email?, rating?, reviews?, address?, social?:{facebook?,instagram?,twitter?,linkedin?}, googleMapsUrl, scrapedAt?, …}>` (full schema in JSDoc at lines 50).
@@ -61,7 +63,7 @@ None. Pure module: only imports and function declarations.
 | 3 | `Phone` | `formatPhoneForCsv(b.phone)` — Italian-aware normalize+format |
 | 4 | `Website` | `b.website` via `escapeCsv` |
 | 5 | `Email` | `cleanEmailsForCsv(b.email)` computed once per row into `cleanedEmail`, then `escapeCsv` |
-| 6 | `Scrape Status` | `deriveScrapeStatus(b, cleanedEmail)` → `'pending'`/`'success'`/`'scrape_failed'`/`'no_email'`. **BUG-5 (2026-07-07):** derived from the **POST-clean** `cleanedEmail` (the same value shown in the Email cell), NOT the raw `b.email`. Pre-fix ternary `emailScraped ? (email ? 'success':'no_email') : 'pending'` read raw email → a record whose only email was blacklisted showed an empty Email cell but `success`. |
+| 6 | `Scrape Status` | `deriveScrapeStatus(b, cleanedEmail)` → `'pending'`/`'success'`/`'skipped_invalid_url'`/`'scrape_failed'`/`'no_email'`. **BUG-5 (2026-07-07):** derived from the **POST-clean** `cleanedEmail` (the same value shown in the Email cell), NOT the raw `b.email`. Pre-fix ternary `emailScraped ? (email ? 'success':'no_email') : 'pending'` read raw email → a record whose only email was blacklisted showed an empty Email cell but `success`. **BUG-7 (2026-07-07):** a row skipped for an un-scrapable URL (`scrapedFrom === SKIPPED_INVALID_URL`) now exports the distinct `skipped_invalid_url` instead of the `no_email` lie. |
 | 7 | `Partita IVA` | `formatPartitaIvaForCsv(b.partitaIva)` — Italian B2B |
 | 8 | `Codice Fiscale` | `formatPartitaIvaForCsv(b.codiceFiscale)` — Italian B2B, same formatter |
 | 9 | `Opening Hours` | `b.openingHours` via `escapeCsv` (legacy DOM hours snippet). The DEBT-CSV-1 `hoursRaw` fallback was **ROLLED BACK same day**: first real export showed hoursRaw is a raw 1000-char JSPB slice (PROVISIONAL telemetry input, not user-grade). |
@@ -161,6 +163,7 @@ None. The download step (Blob construction, `chrome.downloads.download`) is perf
 - **HIGH FIX #7 / M6-SEC1** — formula-injection guards (delegated to `lib/utils.js#escapeCsv`).
 - **P2-004** — `Scrape Status` column added: originally a `pending`/`success`/`no_email` ternary. **Superseded by BUG-5 (2026-07-07)** — the derivation moved into `deriveScrapeStatus` and now reads the post-clean email (see below).
 - **BUG-5 — Scrape Status coherence + blacklist gap (2026-07-07)** — two defects fixed together. (1) The `Scrape Status` derivation was extracted into the exported `deriveScrapeStatus(business, cleanedEmail)` and now keys off the **POST-clean** email (the value the user actually sees in the Email cell), not raw `b.email`. Pre-fix, a record whose only stored address was blacklisted exported an empty Email cell yet `success` — the status lied. States are now `pending`/`success`/`scrape_failed`/`no_email` (`scrape_failed` surfaces the existing `scrapeError` field). `generateCSV`'s row map computes `cleanedEmail = cleanEmailsForCsv(b.email)` once and feeds it to both the Email cell and `deriveScrapeStatus`. (2) The email blacklist (`lib/config.js`) gained the template/theme placeholders and Italian menu/booking aggregators flagged in FINDINGS as export noise — `yourcompany.com`(+.co/.it), `inspiro.com`, `leggimenu`/`bookta`/`superagenda` (each .it/.com/.co) — matched by the same EXP-02 suffix-rule (no substring regression). Tested by `tests/run-scrape-status-bug5-node.mjs`.
+- **BUG-7 — invalid-URL skip = permanent masked empty (2026-07-07)** — `deriveScrapeStatus` gained a `skipped_invalid_url` branch (checked after `success`, before `scrape_failed`) that fires when `scrapedFrom === SKIPPED_INVALID_URL` (imported from `lib/businessUpdates.js`). Pre-fix a row whose website was skipped for being un-scrapable (social/marketplace domain, no host dot, non-http) was marked `{emailScraped:true, scrapedFrom:'skipped_invalid_url'}` by `index.js` with NO `scrapedAt`; the export therefore returned `no_email` (implying we fetched the site and found nothing) with an EMPTY "Scraped At" — a permanent masked empty indistinguishable from a genuine no-email row. The producer now also stamps `scrapedAt` (via `buildInvalidUrlSkipUpdate()`), so the "Scraped At" column is honest too. Tested by `tests/run-skipped-invalid-url-bug7-node.mjs`.
 - **R-DETAIL** (2026-05-05) — review-distribution / review-themes / claim-status / Place ID / description columns + serializers (lines 109–130, 253–259).
 - **R-STATE-FULL** (2026-05-05) — full `APP_INITIALIZATION_STATE` catalog (lines 132–230, 260–293).
 - **AREA-SEARCH RADIUS COLUMNS** (2026-05-28) — `Distance From Center (km)` + `Out Of Radius` (cols 52–53) via `radiusColumns` + imported `haversineDistance`. Visibility/audit tool (Step 1) for the area-search out-of-radius bug — non-destructive (marks, never drops rows). Depends on `area-search.js` stamping `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` per business.
