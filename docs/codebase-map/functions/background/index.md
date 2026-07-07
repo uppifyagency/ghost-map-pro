@@ -7,7 +7,7 @@
 
 ### Imports
 - `CONFIG` from `../lib/config.js` — central config (selectors, blacklist, rateLimits, db, isDevelopment).
-- `initDB, saveBusiness, getBusiness, getBusinesses, getBusinessesForEmailScraping, getBusinessesWithoutWebsite, getFailedBusinesses, updateBusiness, getStats, clearAllBusinesses, deleteBusiness, getOldEmailedBusinessIds, getOldBusinessIds` from `../lib/db.js` — IndexedDB CRUD.
+- `initDB, saveBusiness, getBusiness, getBusinesses, getBusinessesForEmailScraping, getBusinessesWithoutWebsite, getFailedBusinesses, updateBusinessMerge, saveBusinessFillHoles, getStats, clearAllBusinesses, deleteBusiness, getOldEmailedBusinessIds, getOldBusinessIds` from `../lib/db.js` — IndexedDB CRUD. **BUG-4 (2026-07-07):** `updateBusiness` replaced by `updateBusinessMerge` (atomic merge for the retry-failed reset + invalid-URL back-fill); `saveBusinessFillHoles` added for the DLQ drain (fill-holes, not a full put of the frozen snapshot).
 - `sitemapDiscovery` from `../lib/SitemapDiscovery.js` — imported but not directly used in this file (kept for side-effect / future reference).
 - `normalizeGoogleMapsUrl, getCanonicalDbKey` from `../lib/urlNormalizer.js` — URL canonicalisation for DB keys.
 - `enrichmentRetryQueue` from `../lib/enrichmentRetryQueue.js` — race-window buffer for enrichment-before-found.
@@ -29,7 +29,8 @@
 - `container` from `../lib/ServiceContainer.js` — DI registry.
 - `robotsCompliance` from `../lib/RobotsCompliance.js`.
 - `validateMessageSender` from `./message-validator.js` — defense-in-depth M2-SEC1 origin check.
-- `safeMerge`, `fillHolesMerge` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03); `fillHolesMerge` is the additive merge-on-duplicate used by `handleBusinessFound` (2026-05-28).
+- `safeMerge`, `fillHolesPatch` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03); `fillHolesPatch` is the SPARSE-patch de-dup back-fill fed to `db.updateBusinessMerge` by `handleBusinessFound` (BUG-4 inverse, 2026-07-07 — was `fillHolesMerge` + `saveBusiness`).
+- `computeEnrichmentPatch` from `../lib/enrichmentMerge.js` — enrichment per-field merge policy, applied atomically inside `db.updateBusinessMerge` by `_doEnrichmentMerge` (BUG-4 inverse, 2026-07-07).
 - `shutdownInfrastructure` from `../lib/infrastructure.js` — Step 03-04 coordinated shutdown.
 - `{ circuitBreaker }` from `../lib/CircuitBreaker.js` — **named import of the frozen namespace** (DEBT-3, PR #74, 2026-05-27; previously `import * as circuitBreakerModule` in BUG-3 Step 1 PR #72 `8e814b5`; even earlier `stopCleanupTimer as stopCircuitBreakerTimer`). Post-DEBT-3 the symbol `circuitBreaker` is an `Object.freeze({...public functions...})` exported by `CircuitBreaker.js` (lines ~545–579); the raw state Map is renamed `_circuitBreakerStateMap`. The trap that BUG-3 Step 1 mitigated with a defensive warn is now structurally closed at the binding site. At line ~2781, passed directly: `circuitBreaker,` — shorthand property satisfies the `{ stopCleanupTimer }` contract without indirection.
 - `createSessionState` from `../lib/swState.js` — chrome.storage.session-backed state cells.
@@ -114,7 +115,7 @@ Dispatch contract:
 - **Handler:** `handleBusinessEnrichment(payload)` (line 770 → 1439).
 - **Sender:** `observer.js` (ISOLATED world) — two distinct producers post this same action: **R-DETAIL** (panel scrape, `_tryEnrichDetail`) and **R-DETAIL-FETCH** (network-fetch result handler).
 - **Payload:** the union of the two producers' field sets — R-DETAIL sends `{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes, reviewDistribution, phone, latitude?, longitude?}`; R-DETAIL-FETCH sends `{phone?, website?, address?, rating?, reviewCount?, hoursRaw?, hoursDaysFound?, latitude?, longitude?}`. **DEBT-CSV-1 RESOLVED (WIRE, 2026-06-11):** pre-fix the R-DETAIL-FETCH handler narrowed the detail-fetcher result to 4 fields and `reviewCount`/`hoursRaw`/`hoursDaysFound` died at the observer boundary; they are now forwarded and the merge branches below are live.
-- **Side effects:** Merges fields into existing business via `_doEnrichmentMerge` → `saveBusiness`; or enqueues into `enrichmentRetryQueue` if business not yet saved (race window).
+- **Side effects:** Merges fields into existing business via `_doEnrichmentMerge` → `updateBusinessMerge` (atomic, BUG-4 inverse); or enqueues into `enrichmentRetryQueue` if business not yet saved (race window).
 - **Response:** `{status: 'enriched'|'queued'|'rejected'|'error', id?, error?}`.
 
 #### `selector_telemetry`
@@ -133,7 +134,7 @@ Dispatch contract:
 - **Response:** `{saved, duplicates, errors, quotaFailures, dlqDropped}` (SAVE-DLQ 2026-05-28 added the last two).
 
 #### `drain_save_dead_letter` (SAVE-DLQ 2026-05-28)
-- **Handler:** inline (near the `retry_failed_businesses` case) → `drainDeadLetter(b => saveBusiness(b, {retry:false}))`.
+- **Handler:** inline (near the `retry_failed_businesses` case) → `drainDeadLetter(b => saveBusinessFillHoles(b))`. **BUG-4 (2026-07-07):** was `saveBusiness(b, {retry:false})` — a full put of the frozen DLQ snapshot (up to 14 days old) regressed fields later runs enriched onto that URL. `saveBusinessFillHoles` is a single-attempt atomic fill-holes merge (never regresses; inserts fresh when the row is absent).
 - **Sender:** UI (manual "retry failed saves" affordance).
 - **Side effects:** single-attempt, budgeted drain of the `chrome.storage.local` dead-letter queue; successfully re-saved records removed, still-failing kept.
 - **Response:** `{drained, remaining, agedOut, examined}`.
@@ -168,7 +169,7 @@ Dispatch contract:
 
 #### `retry_failed_businesses`
 - **Handler:** inline (line 849, P3-002 FIX).
-- **Side effects:** Fetches `getFailedBusinesses`; resets `emailScraped=false, scrapeError=null` via `updateBusiness`; re-queues via `jobQueue.addTypedJob('email_scrape', ...)`; starts queue if idle.
+- **Side effects:** Fetches `getFailedBusinesses`; resets `emailScraped=false, scrapeError=null` via `updateBusinessMerge(business.googleMapsUrl, {…}, business)` (BUG-4 — atomic merge, was `updateBusiness` full put of the snapshot); re-queues via `jobQueue.addTypedJob('email_scrape', ...)`; starts queue if idle.
 - **Response:** `{success:true, count}` or `{noFailed:true, message}` or `{success:false, error}`.
 
 #### `export_data`
@@ -411,9 +412,9 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Async:** yes.
 - **Params:** `business: {googleMapsUrl, title, website, ...}`.
 - **Returns:** `{status:'saved'|'duplicate', merged?:true, id}`.
-- **Side effects:** Canonicalises `googleMapsUrl` via `getCanonicalDbKey`; `getBusiness` (dedup); `saveBusiness`; drains `enrichmentRetryQueue.takeIfReady(dbKey)` → `_doEnrichmentMerge`.
+- **Side effects:** Canonicalises `googleMapsUrl` via `getCanonicalDbKey`; `getBusiness` (dedup decision); on duplicate → `updateBusinessMerge` (atomic fill-holes back-fill, BUG-4 inverse), on new → `saveBusiness`; drains `enrichmentRetryQueue.takeIfReady(dbKey)` → `_doEnrichmentMerge`.
 - **Throws:** Re-throws save errors.
-- **MERGE-ON-DUPLICATE (2026-05-28):** on a duplicate key the function no longer early-returns/skips. It calls `fillHolesMerge(existing, business, ['googleMapsUrl'])` (`lib/sanitize.js`) and `saveBusiness(merged)` **only when `changed`** — returning `{status:'duplicate', merged:true}`. Fixes first-save-wins data loss proven by the DUALPATH instrumented run: during area search the content-script observer saves each card first, so area-search's later save (carrying the radius stamp `searchCenterLat/Lon/RadiusKm`) was discarded 79/79. The `changed` guard keeps the hot path cheap — the same card re-fires `business_found` many times per scroll and those add nothing → no write. Merge is strictly additive (never overwrites a populated field), so the observer's richer record (coords/R-STATE) is preserved while the stamp back-fills the holes. `status` stays `'duplicate'` so batch stats are unchanged. Test: `tests/run-fill-holes-merge-node.mjs`.
+- **MERGE-ON-DUPLICATE (2026-05-28; made ATOMIC 2026-07-07):** on a duplicate key the function no longer early-returns/skips. **BUG-4 inverse:** was `fillHolesMerge(existing,…)` + `saveBusiness(merged)` (read outside the tx → full put, which could regress a field the email-scraper/enrichment wrote between the read and the put). Now `await updateBusinessMerge(dbKey, current => fillHolesPatch(current, business, ['googleMapsUrl']))` — the back-fill patch is computed against the CURRENT record inside the readwrite tx; it returns the key when it wrote (→ `{status:'duplicate', merged:true}`) or `null` when the patch was empty (nothing new → NO write, preserving the hot-path skip the old `changed` guard gave: the same card re-fires `business_found` many times per scroll). Fixes first-save-wins data loss proven by the DUALPATH run (radius stamp `searchCenterLat/Lon/RadiusKm` discarded 79/79). Additive (never overwrites a populated field). `status` stays `'duplicate'` so batch stats are unchanged. Tests: `tests/run-fill-holes-merge-node.mjs`, `tests/run-fullput-race-bug4-node.mjs`.
 - **Notes:** Auto-scrape on discovery disabled (Phase 4 commented out, lines 1402-1407).
 
 ### `handleBusinessEnrichment(payload)` — line 1439
@@ -424,12 +425,12 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Side effects:** `getBusiness(dbKey)`; on miss tries `normalizeGoogleMapsUrl` legacy-shape fallback; on still-miss enqueues into `enrichmentRetryQueue`; on hit calls `_doEnrichmentMerge`.
 - **Notes:** v9.10 race-window queue. TODO-2026-05-21 to remove legacy-shape fallback.
 
-### `_doEnrichmentMerge(existing, fields, dbKey)` — line 1549
+### `_doEnrichmentMerge(existing, fields, dbKey)` — line ~1611
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** Strict "fill the holes" merge of 14+ fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `latitude`, `longitude`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`); writes via `saveBusiness`; updates `enrichmentTelemetry`.
-- **EXP-01 FIX (2026-06-10), lines 1575-1587:** now fill-holes merges `latitude`/`longitude` from enrichment fields (observer propagates the card-URL coords), with type+range validation at this trust boundary too (`typeof === 'number'`, `Number.isFinite`, `|lat| <= 90`, `|lng| <= 180`); only fills when `merged.latitude == null` / `merged.longitude == null` — never overwrites existing coords. Pre-fix coords were never merged here, so only ~21% of rows (JSPB state catalog) had them and the export radius filter ran fail-open on the rest.
-- **DEBT-CSV-1 RESOLVED (WIRE, 2026-06-11):** the `reviewCount` / `hoursRaw` / `hoursDaysFound` merge branches were dead code (the only sender narrowed the detail-fetcher result to 4 fields) — the observer now forwards all three, so the branches and the `hoursFound`/`hoursDaysFoundSum` telemetry are live. The numerics are type-validated at this trust boundary (EXP-01 standard: `typeof === 'number'`, `Number.isFinite`, `reviewCount >= 0`) because the MAIN-world postMessage bridge is page-forgeable and `reviewCount` reaches the CSV `Reviews` cell unescaped. `hoursRaw` needs no guard here (CSV cell goes through `escapeCsv`). Test: `tests/run-debt-csv1-detail-fields-node.mjs`.
+- **BUG-4 INVERSE FIX (2026-07-07):** was `merged = {...existing}` + inline per-field merge + `saveBusiness(merged)` — a read OUTSIDE the tx then a full put, which regressed `email`/`emailScraped`/`social`/`partitaIva` if the email-scraper wrote them into the DB between this enrichment's `getBusiness` snapshot and its put (the SAME data-loss class as BUG-4, opposite direction). Now: `await updateBusinessMerge(dbKey, current => computeEnrichmentPatch(current, fields), existing)` — the per-field patch is computed against the CURRENT record INSIDE `updateBusinessMerge`'s single readwrite tx (atomic; retried on transient IDB errors). `existing` is the fallback only if the row was deleted between the read and the merge. The `hoursFound`/`hoursDaysFoundSum` telemetry (depends only on incoming fields) stays here, outside the tx.
+- **Merge policy moved to `lib/enrichmentMerge.js` `computeEnrichmentPatch(current, fields)`** — a pure, importable, unit-tested function returning the SPARSE patch for the 14+ enrichment fields (`placeId`, `description`, `claimStatus`, `lastUpdatedByOwner`, `reviewThemes`, `reviewDistribution`, `phone`, `address`, `website`, `latitude`, `longitude`, `rating`, `reviewCount`, `hoursRaw`, `hoursDaysFound`).
+- **EXP-01 (2026-06-10) + DEBT-CSV-1 (2026-06-11) guards preserved in `computeEnrichmentPatch`:** `latitude`/`longitude` hole-fill with type+range validation (`typeof === 'number'`, `Number.isFinite`, `|lat| <= 90`, `|lng| <= 180`); `reviewCount`/`hoursDaysFound` numeric type-guards (page-forgeable MAIN-world bridge, `reviewCount` reaches the CSV Reviews cell unescaped); `reviewThemes` richer-wins (never shrink); `reviewDistribution` higher-total-wins. Tests: `tests/run-enrichment-coords-exp01-node.mjs`, `tests/run-debt-csv1-detail-fields-node.mjs`, `tests/run-fullput-race-bug4-node.mjs`.
 - **Called by:** `handleBusinessFound` (drain), `handleBusinessEnrichment`, `enrichmentRetryQueue` callback.
 
 ### `handleBusinessBatch(businesses)` — line 1553
@@ -449,7 +450,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `addJobsInBatches(validTargets, invalidTargets)` — line 1678
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** `jobQueue.resetCancellation`; iterates in `BATCH_SIZE=10` chunks; calls `addEmailJob` per valid target; `updateBusiness` (`emailScraped:true, scrapedFrom:'skipped_invalid_url'`) for invalids; broadcasts `queue_progress` and finally `queue_ready`; yields via `yieldToMainThread` between batches.
+- **Side effects:** `jobQueue.resetCancellation`; iterates in `BATCH_SIZE=10` chunks; calls `addEmailJob` per valid target; `updateBusinessMerge(business.googleMapsUrl, {emailScraped:true, scrapedFrom:'skipped_invalid_url'}, business)` for invalids (BUG-4 — atomic merge, was `updateBusiness` full put); broadcasts `queue_progress` and finally `queue_ready`; yields via `yieldToMainThread` between batches.
 - **Notes:** M2-RACE1 cancellation-token checks between batches.
 
 ### `yieldToMainThread()` — line 1759
@@ -595,8 +596,10 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### Persistence touch points
 
 **IndexedDB (via lib/db.js helpers):**
-- `saveBusiness` — in `handleBusinessFound`, `_doEnrichmentMerge`.
-- `updateBusiness` — in `retry_failed_businesses` handler, `addJobsInBatches` (invalid-URL marking).
+- `saveBusiness` — in `handleBusinessFound` (new-record insert path only).
+- `updateBusinessMerge` (function form) — `_doEnrichmentMerge` (`computeEnrichmentPatch`) and `handleBusinessFound` dedup back-fill (`fillHolesPatch`), both atomic (BUG-4 inverse).
+- `updateBusinessMerge` (BUG-4) — in `retry_failed_businesses` handler, `addJobsInBatches` (invalid-URL marking). Atomic merge, replaced `updateBusiness` full put.
+- `saveBusinessFillHoles` (BUG-4) — in the `drain_save_dead_letter` handler. Fill-holes merge for DLQ recovery, replaced `saveBusiness(b,{retry:false})`.
 - `deleteBusiness` — in `delete_business`, `delete_business_batch` handlers.
 - `clearAllBusinesses` — in `clearAllData`, `factoryReset`.
 - `initDB` — in `initialize`, `factoryReset`.

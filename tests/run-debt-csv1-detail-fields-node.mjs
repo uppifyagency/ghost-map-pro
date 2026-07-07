@@ -92,24 +92,32 @@ checkTrue('detail-fetcher still extracts reviewCount', /fields\.reviewCount = pa
 checkTrue('detail-fetcher still extracts hoursRaw', /fields\.hoursRaw = text\.slice\(/.test(dfSrc));
 checkTrue('detail-fetcher still extracts hoursDaysFound', /fields\.hoursDaysFound = /.test(dfSrc));
 
-// ─── STATIC: index.js merge is now reachable and unchanged ────────────────
-console.log('\n━━━ Static: background/index.js _doEnrichmentMerge consumers ━━━');
+// ─── STATIC: merge policy (moved to lib/enrichmentMerge.js, BUG-4 inverse) ─
+// BUG-4 inverse (2026-07-07): the per-field merge moved out of the inline
+// `merged.* = f.*` block in _doEnrichmentMerge into the pure, importable
+// `computeEnrichmentPatch(current, fields)` — applied ATOMICALLY inside
+// db.updateBusinessMerge so it can't regress concurrent email-scraper writes.
+// The hole-filling guards + numeric type-guards live there now (naming: cur/patch).
+console.log('\n━━━ Static: lib/enrichmentMerge.js computeEnrichmentPatch consumers ━━━');
 const idxSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');
+const emSrc = readFileSync(resolve(root, 'lib/enrichmentMerge.js'), 'utf8');
+checkTrue('index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateBusinessMerge (atomic)',
+    /updateBusinessMerge\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(idxSrc));
 checkTrue('merge consumes f.reviewCount (hole-filling guard intact)',
-    /\(merged\.reviewCount == null \|\| merged\.reviewCount === ''\) && f\.reviewCount != null/.test(idxSrc));
+    /\(cur\.reviewCount == null \|\| cur\.reviewCount === ''\) && f\.reviewCount != null/.test(emSrc));
 checkTrue('merge consumes f.hoursRaw (hole-filling guard intact)',
-    /if \(!merged\.hoursRaw && f\.hoursRaw\) merged\.hoursRaw = f\.hoursRaw;/.test(idxSrc));
+    /if \(!cur\.hoursRaw && f\.hoursRaw\) patch\.hoursRaw = f\.hoursRaw;/.test(emSrc));
 checkTrue('merge consumes f.hoursDaysFound (hole-filling guard intact)',
-    /merged\.hoursDaysFound == null && f\.hoursDaysFound != null/.test(idxSrc));
-checkTrue('hours telemetry still keyed on f.hoursRaw (now reachable on the found path)',
+    /cur\.hoursDaysFound == null && f\.hoursDaysFound != null/.test(emSrc));
+checkTrue('hours telemetry still keyed on f.hoursRaw (stays in index.js _doEnrichmentMerge)',
     /if \(f\.hoursRaw\) \{[\s\S]{0,200}hoursDaysFoundSum/.test(idxSrc));
 // Adversarial-review hardening: the bridge is page-forgeable and reviewCount
 // lands UNESCAPED in the CSV Reviews cell — the merge must type-validate the
 // numerics (EXP-01 standard, same trust boundary as lat/lng above it).
 checkTrue('merge type-guards f.reviewCount (number, finite, >= 0 — formula-injection hardening)',
-    /typeof f\.reviewCount === 'number' && Number\.isFinite\(f\.reviewCount\) && f\.reviewCount >= 0/.test(idxSrc));
+    /typeof f\.reviewCount === 'number' && Number\.isFinite\(f\.reviewCount\) && f\.reviewCount >= 0/.test(emSrc));
 checkTrue('merge type-guards f.hoursDaysFound (number, finite)',
-    /typeof f\.hoursDaysFound === 'number' && Number\.isFinite\(f\.hoursDaysFound\)/.test(idxSrc));
+    /typeof f\.hoursDaysFound === 'number' && Number\.isFinite\(f\.hoursDaysFound\)/.test(emSrc));
 
 // ─── REAL: generateCSV — rollback semantics pinned ────────────────────────
 console.log('\n━━━ Real module: generateCSV (fallbacks ROLLED BACK) ━━━');

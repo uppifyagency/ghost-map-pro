@@ -172,9 +172,18 @@ checkTrue('db.js: legacy saveBusiness wrapper FORWARDS options (forensic #3)',
     /export\s+async\s+function\s+saveBusiness\s*\(\s*business\s*,\s*options\s*\)/.test(dbSrc) &&
     /dbInstance\.saveBusiness\s*\(\s*business\s*,\s*options\s*\)/.test(dbSrc),
     'wrapper must be (business, options) → dbInstance.saveBusiness(business, options)');
-checkTrue('index.js: DLQ drain passes {retry:false} through the wrapper',
-    /drainDeadLetter\(\s*\(\s*b\s*\)\s*=>\s*saveBusiness\(\s*b\s*,\s*\{\s*retry:\s*false\s*\}\s*\)\s*\)/
+// BUG-4 (2026-07-07): the DLQ drain now re-saves via saveBusinessFillHoles — a
+// SINGLE-attempt (no retry loop) atomic fill-holes merge — instead of
+// saveBusiness(b,{retry:false}). Both are single-attempt; the merge additionally
+// stops the frozen 14-day-old snapshot from regressing fields later runs
+// enriched. The forensic #3 concern (no hidden 3× retry) is preserved because
+// saveBusinessFillHoles has no retry loop.
+checkTrue('index.js: DLQ drain uses single-attempt saveBusinessFillHoles (BUG-4)',
+    /drainDeadLetter\(\s*\(\s*b\s*\)\s*=>\s*saveBusinessFillHoles\(\s*b\s*\)\s*\)/
         .test(readFileSync(resolve(root, 'background/index.js'), 'utf8')));
+checkTrue('db.js: saveBusinessFillHoles is a single-attempt atomic method (no retry loop)',
+    /async\s+saveBusinessFillHoles\s*\(/.test(dbSrc) &&
+    !/saveBusinessFillHoles[\s\S]*?MAX_SAVE_ATTEMPTS/.test(dbSrc));
 
 console.log('\n━━━ STATIC: background/index.js routing ━━━');
 const idxSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');

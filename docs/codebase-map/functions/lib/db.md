@@ -8,9 +8,11 @@
 - `CONFIG` from `./config.js` (line 12).
 - `logger` from `./utils.js` (line 13).
 - `getCanonicalDbKey` from `./urlNormalizer.js` (line 14).
+- `fillHolesMerge` from `./sanitize.js` (line 15) — used by `saveBusinessFillHoles` (BUG-4, 2026-07-07).
 
 ### Constants (with values where literal)
 - `MIGRATIONS: {1, 2, 3}` (lines 198–308) — schema registry, see Migrations section.
+- `BUSINESS_KEY_PATH = 'googleMapsUrl'` (line 19) — the businesses store keyPath, referenced by the atomic merge helpers so they never re-key a record (BUG-4).
 
 ### Module-level state (singletons, module-scope Map/Set/let)
 - `dbInstance: Database = new Database()` (line 1385) — module-scope singleton; `default` export.
@@ -99,11 +101,26 @@
 #### `async resetFailedForRetry()` — line 1007
 - Loops `getFailedBusinesses()` then `updateBusiness` clearing `emailScraped/scrapeError/scrapedFrom/scrapedAt`. Returns the reset count.
 
-#### `async updateBusiness(url, updates)` — line 1035
+#### `async updateBusiness(url, updates)` — line 1044
 - Loads the record, spreads `updates` over it, calls `saveBusiness` (which is an upsert via `put`).
 - **Throws:** when the business is not found.
+- **Note (BUG-4):** this is a NON-atomic read (`getBusiness`) + full `put` in TWO transactions. Only `resetFailedForRetry` still uses it (it re-reads FRESH, so it does not regress enrichment; the residual is a narrow TOCTOU window). Enrichment writers that hold a job-start snapshot must use `updateBusinessMerge` instead.
 
-#### `async deleteBusiness(googleMapsUrl)` — line 1055
+#### `async updateBusinessMerge(key, updates, fallbackRecord = null)` — line ~1098 (BUG-4 FIX, 2026-07-07)
+- **Atomic read-modify-write with retry.** Normalizes `key`, then loops up to `MAX_SAVE_ATTEMPTS` over `_updateBusinessMergeOnce`, retrying only TRANSIENT IDB errors (`_isTransientDbError`) with 50/100/200 ms backoff; quota / non-transient fast-fail. (FINDING #2, 2026-07-07: restores the retry the pre-BUG-4 full-put path had via `saveBusiness{retry:true}`; the get+put is idempotent so retrying the whole tx is safe.)
+- **`updates` may be an OBJECT patch OR a function `(current) => patch`** (FINDING #1, 2026-07-07). The function form computes a bespoke per-field patch AGAINST THE CURRENT record from inside the tx — used by `_doEnrichmentMerge` (`computeEnrichmentPatch`) and `handleBusinessFound`'s dedup (`fillHolesPatch`) so their merges are atomic and never regress concurrent writes.
+- **Why:** the enrichment writers (`email-scraper-v2` terminal/speculative/cloudflare saves, `website-extractor`, `retry_failed`, invalid-URL back-fill) read a fresh snapshot at job START, then scrape for seconds/minutes. A full put of `{...snapshot, ...updates}` regressed any field a concurrent detail-fetch enrichment wrote meanwhile (placeId, description, coordinates, reviewCount, hoursRaw, claimStatus, reviewThemes…). This merges onto the CURRENT record instead.
+- **Merge semantics:** a key PRESENT in the patch wins even when null/`''` (explicit clear, e.g. `scrapeError:null`, cloudflare `email:''`); a key ABSENT is preserved from the CURRENT record. An EMPTY patch (no own keys) is a **no-op — no write** (preserves the de-dup hot-path skip). Composes with `buildBusinessUpdates` (SPARSE patch), so PIVA-01 / BUG-3 preserved — verified by `tests/run-fullput-race-bug4-node.mjs`.
+- Resolves the key on write; resolves `null` (no write) when the patch is empty, OR when the row was deleted mid-job AND no `fallbackRecord` is given (no resurrection); merges onto `fallbackRecord` (legacy upsert behavior) when one is given.
+
+#### `async _updateBusinessMergeOnce(canonicalKey, updates, fallbackRecord)` — line ~1163 (private)
+- Single atomic merge attempt (no retry). Opens ONE `readwrite` transaction: `store.get(canonicalKey)` then, inside `getReq.onsuccess`, computes `base = current || fallbackRecord`, resolves `patch` (object or `updates(base)`), and `store.put({...base, ...patch})` — all in the SAME tx. IndexedDB serializes overlapping readwrite transactions, so no writer interleaves between the read and the write. Always stores under `canonicalKey`, re-derives `hasWebsite`. The retry wrapper re-runs this whole method on a transient failure.
+
+#### `async saveBusinessFillHoles(business)` — line 1168 (BUG-4 FIX, 2026-07-07)
+- **Atomic fill-holes upsert for the DLQ drain.** One `readwrite` transaction: `store.get(key)` then `store.put(fillHolesMerge(current, business).merged)` — or inserts `business` fresh when the row was never persisted. Single-attempt (no retry loop) — the per-record retry lives in `saveBusiness` and must NOT be re-applied inside the budgeted drain.
+- **Why:** the save dead-letter queue holds a FROZEN business snapshot captured up to 14 days before the drain. Re-saving it with a full put (`saveBusiness(b, {retry:false})`) regressed every field later runs enriched onto that URL. Fill-holes keeps populated CURRENT fields (same policy as `handleBusinessFound`'s dedup path via `sanitize.fillHolesMerge`). Used by `background/index.js` (`drain_save_dead_letter`) and `background/area-search.js` (`finishTurbo`).
+
+#### `async deleteBusiness(googleMapsUrl)` — line 1214
 - Simple `store.delete(googleMapsUrl)` via `_transaction`.
 
 #### `async clear(storeName = CONFIG.db.stores.businesses)` — line 1066
@@ -137,7 +154,7 @@
 
 ## Legacy/top-level exports (lines 1388–1478)
 
-- `initDB`, `saveBusiness`, `getBusinesses` (alias for `getAllBusinesses`), `getBusiness`, `getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `updateBusiness` (with AUDIT FIX #1 parameter validation), `deleteBusiness`, `clearAllBusinesses` (delegates to `clear()`), `getStats`, `getFailedBusinesses` (P3-002 FIX). All thin wrappers around `dbInstance`. (`batchSave` wrapper removed 2026-06-11.)
+- `initDB`, `saveBusiness`, `getBusinesses` (alias for `getAllBusinesses`), `getBusiness`, `getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `updateBusiness` (with AUDIT FIX #1 parameter validation), `updateBusinessMerge` (BUG-4 — guards a missing key, else delegates to `dbInstance.updateBusinessMerge`), `saveBusinessFillHoles` (BUG-4), `deleteBusiness`, `clearAllBusinesses` (delegates to `clear()`), `getStats`, `getFailedBusinesses` (P3-002 FIX). All thin wrappers around `dbInstance`. (`batchSave` wrapper removed 2026-06-11.)
 - `default dbInstance` (line 1478).
 
 ## Persistence touch points

@@ -3177,8 +3177,12 @@ async function finishTurbo() {
         // never aborts completion.
         let recoveredFromQueue = 0;
         try {
+            // BUG-4 (2026-07-07): fill-holes merge, not a full put of the frozen
+            // snapshot — recovering a DLQ record must never regress fields that
+            // later runs enriched onto the same URL. Single-attempt by design
+            // (no retry loop), preserving the old {retry:false} drain budget.
             const drainRes = await drainDeadLetter(
-                (b) => dbInstance.saveBusiness(b, { retry: false }),
+                (b) => dbInstance.saveBusinessFillHoles(b),
                 { maxRecords: 100, maxMs: 3000 }
             );
             recoveredFromQueue = drainRes.drained;

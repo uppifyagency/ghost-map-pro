@@ -1,7 +1,7 @@
 # lib/sanitize.js (219 LOC)
 
 > **Role:** Content-script ingest-boundary sanitization. Three concerns: (1) HTML-tag and control-char strip on DOM-extracted strings (anti-XSS over the `chrome.runtime.sendMessage` wire), (2) prototype-pollution-safe deep merge replacing `Object.assign` for untrusted external data, (3) Italian Partita IVA Luhn-style checksum validation per DM 23/12/1976 — rejects 11-digit-but-mathematically-invalid PIVAs before they enter IndexedDB. Drops invalid PIVA to null while preserving the raw extraction on `partitaIvaRaw` and flagging the record `partitaIvaInvalid: true` so a future VIES active-check pass can revisit it. Sanitizes business-data objects in one call.
-> **Consumed by:** `content/extractor.js` (just before `chrome.runtime.sendMessage`), `background/services/enrichment.js` (validates extracted PIVA), `lib/db.js` `saveBusiness` (ingest boundary).
+> **Consumed by:** `content/extractor.js` (just before `chrome.runtime.sendMessage`), `background/services/enrichment.js` (validates extracted PIVA), `lib/db.js` `saveBusiness` (ingest boundary) + `saveBusinessFillHoles` (BUG-4 DLQ drain, uses `fillHolesMerge`), `background/index.js` `handleBusinessFound` (dedup back-fill via `fillHolesPatch` inside `db.updateBusinessMerge`, BUG-4 inverse 2026-07-07).
 
 ## Module-level
 
@@ -41,8 +41,14 @@ None.
 - **Params:** `existing: Object` (wins on every populated field), `incoming: Object` (donor for missing fields), `skipKeys: string[]` (extra keys never copied).
 - **Returns:** `{ merged: Object, changed: boolean }` — `merged` is a **shallow copy** of `existing` plus back-filled holes; `changed` is `false` when nothing was added.
 - **Algorithm:** copy `existing`; for each key in `incoming`, skip `DANGEROUS_KEYS ∪ skipKeys`, skip empty donor values (`undefined|null|''`), skip when `existing` already has a non-empty value, else assign + set `changed`. No deep merge (a populated array/object wins). `0` and `false` count as **populated** (not overwritten, not treated as holes).
-- **Used by:** `background/index.js#handleBusinessFound` merge-on-duplicate — the `changed` flag gates the DB write so the hot de-dup path (same card re-fires `business_found` repeatedly during scroll) writes only when a later save genuinely adds fields (e.g. area-search radius stamp, late coords). Fixes the first-save-wins data loss proven by the DUALPATH instrumented run (2026-05-28).
+- **Used by:** still exported; the merge-on-duplicate CALL site moved to `fillHolesPatch` inside `db.updateBusinessMerge` (BUG-4 inverse, see below). `saveBusinessFillHoles` in `lib/db.js` uses `fillHolesMerge` for the DLQ drain.
 - **Test:** `tests/run-fill-holes-merge-node.mjs` (14 assertions: additive, no-clobber, idempotent-no-write, skipKeys, proto-pollution, 0/false).
+
+### `fillHolesPatch(existing, incoming, skipKeys=[])` — line ~135 (added 2026-07-07, BUG-4 inverse)
+- **Returns:** the SPARSE patch (only the holes `incoming` fills), never the whole record — `{...existing, ...fillHolesPatch(existing, incoming)}` equals `fillHolesMerge(existing, incoming).merged`.
+- **Why:** fed to `db.updateBusinessMerge(key, current => fillHolesPatch(current, incoming, ['googleMapsUrl']))` so `handleBusinessFound`'s de-dup back-fill is ATOMIC — the patch is computed against the CURRENT record inside the readwrite tx (closing the read-outside → full-put race that regressed a concurrently-written email/enrichment). An EMPTY patch means "nothing new", so the merge issues NO write — preserving the hot-path skip the old `if (changed) saveBusiness(...)` guard provided.
+- Same "empty = undefined|null|''", `DANGEROUS_KEYS ∪ skipKeys` guard, and 0/false-are-populated rule as `fillHolesMerge`.
+- **Test:** `tests/run-fullput-race-bug4-node.mjs` (atomic de-dup back-fill preserves concurrent email; empty patch = no write).
 
 ### `normalizePartitaIva(value)` — line 112
 - **Params:** `value: string|any`.

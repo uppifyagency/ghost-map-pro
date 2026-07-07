@@ -7,7 +7,7 @@
 ## Module-level
 ### Imports
 - `logger` from `../lib/utils.js` (line 12). **Note:** `sleep` is NOT imported from `../lib/utils.js` here — instead a local copy is defined at line 645 (see "Flags").
-- `updateBusiness`, `getBusinessesWithoutWebsite` from `../lib/db.js` (line 13).
+- `updateBusinessMerge`, `getBusinessesWithoutWebsite` from `../lib/db.js` (line 13). **BUG-4 (2026-07-07):** was `updateBusiness` (stale-snapshot full put); the worker read `business` before the extraction, so a full put of `{...business, website}` regressed any field enriched meanwhile. Now writes only the discovered `website` onto the current record atomically.
 - `createSessionState` from `../lib/swState.js` (line 14) — thin handle around `chrome.storage.session` for SW-eviction-safe state.
 
 ### Constants
@@ -56,9 +56,9 @@
   4. Build local `queue = [...businesses]` (line 209).
   5. Spawn `WEBSITE_EXTRACTION_CONFIG.concurrency` workers (default 3, lines 324–326); each worker runs the inner `worker(workerId)` closure (line 237).
   6. `await Promise.all(workers)` (line 328); broadcast `website_extraction_finished`; finally block releases `_runLoopActive` FIRST (synchronous, line 345 — so a failure in the storage reset can never wedge the lock), then resets state (lines 342–349).
-- Inner worker loop: poll `_stateCache.shouldStop` / `_stateCache.isPaused`, shift one business, call `extractWebsiteFromGMB`, `updateBusiness` on hit, sleep `delayBetween`, update per-worker failure counter on error.
+- Inner worker loop: poll `_stateCache.shouldStop` / `_stateCache.isPaused`, shift one business, call `extractWebsiteFromGMB`, `updateBusinessMerge(business.googleMapsUrl, { website }, business)` on hit, sleep `delayBetween`, update per-worker failure counter on error.
 - Broadcasts: `website_extraction_progress` (lines 199, 260, 305), `website_extraction_finished` (line 331).
-- Calls: `getBusinessesWithoutWebsite`, `extractWebsiteFromGMB`, `updateBusiness`, `sleep`, `websiteExtractionStateAPI.set/patch/get`, `chrome.runtime.sendMessage`.
+- Calls: `getBusinessesWithoutWebsite`, `extractWebsiteFromGMB`, `updateBusinessMerge`, `sleep`, `websiteExtractionStateAPI.set/patch/get`, `chrome.runtime.sendMessage`.
 - Called by: `background/index.js` message handler for the UI "Extract Missing Websites" button; also self-called via `_restoreAndMaybeRespawn` (line 386) on eviction wake — the respawn does NO caller-managed locking, it just calls the function.
 - Throws: re-throws fatal errors from the orchestrator path (line 341) after logging; per-business errors are swallowed and tallied in `stats.errors`.
 - **IDX-01 side benefit:** pre-fix, a second start ALSO reset `shouldStop=false` on the live run (the state reset ran unconditionally), cancelling an in-flight user Stop; the guard closes that too.
@@ -113,7 +113,7 @@ This file IS the GMB-detail backfill pathway. It is invoked **only** when the us
 
 ## Persistence touch points
 - `chrome.storage.session` key `'website_extraction.state'` (via `createSessionState`) — stores `{isRunning, isPaused, shouldStop}` triple. Owned exclusively by this module. Listened to via `chrome.storage.onChanged` to keep `_stateCache` fresh.
-- IndexedDB (via `lib/db.js`): reads through `getBusinessesWithoutWebsite()`, writes through `updateBusiness({...business, website})`. No new fields added — fills existing `website` column.
+- IndexedDB (via `lib/db.js`): reads through `getBusinessesWithoutWebsite()`, writes through `updateBusinessMerge(business.googleMapsUrl, { website }, business)` (BUG-4 — atomic merge, was `updateBusiness({...business, website})` full put). No new fields added — fills existing `website` column, preserving any concurrent enrichment.
 
 ## chrome.* API usage
 - `chrome.storage.onChanged.addListener` — line 71.

@@ -21,7 +21,12 @@
 import { CONFIG } from '../lib/config.js';
 import { logger } from '../lib/utils.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
-import { updateBusiness } from '../lib/db.js';
+// BUG-4 (2026-07-07): updateBusinessMerge replaces the stale-snapshot full put.
+// Each save here read `business` a fresh snapshot at job start, then scraped for
+// seconds/minutes; a full put of `{...business, ...updates}` regressed any field
+// a concurrent detail-fetch enrichment wrote meanwhile. The merge re-reads the
+// CURRENT record inside one readwrite tx and applies only this job's `updates`.
+import { updateBusinessMerge } from '../lib/db.js';
 import { buildBusinessUpdates, mergeSocialLinks } from '../lib/businessUpdates.js'; // PIVA-01, BUG-3
 import { setupOffscreenDocument } from './offscreen-manager.js'; // HIGH FIX #5
 // B4-1: SessionPool no longer eager-imported — resolved lazily via _getPool()
@@ -1576,8 +1581,9 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                         scrapedFrom: successfulPage || homepageUrl,
                         existingSocial: business.social,
                     });
-                    const updatedBusiness = { ...business, ...updates };
-                    await updateBusiness(updatedBusiness);
+                    // BUG-4: atomic merge (see terminal save) — the early-exit
+                    // save must not regress concurrently-enriched fields either.
+                    await updateBusinessMerge(business.googleMapsUrl, updates, business);
                     logger.info(`✓✓✓ [SAVE] Saved ${allEmails.size} email(s) to database (speculative early-exit)`);
                     logger.info(`[NEXT] Ready for next business...\n`);
 
@@ -1889,8 +1895,9 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 scrapeError: 'cloudflare_protected'
             };
 
-            const updatedBusiness = { ...business, ...cloudflareUpdates };
-            await updateBusiness(updatedBusiness);
+            // BUG-4: atomic merge so a Cloudflare hit on a re-scrape marks the
+            // row scraped without regressing enrichment written during the job.
+            await updateBusinessMerge(business.googleMapsUrl, cloudflareUpdates, business);
 
             return {
                 emails: [],
@@ -2013,8 +2020,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         existingSocial: business.social,
     });
 
-    const updatedBusiness = { ...business, ...updates };
-    await updateBusiness(updatedBusiness);
+    // BUG-4: atomic merge onto the CURRENT DB record (not the job-start
+    // snapshot), so enrichment landed during this job is never regressed. The
+    // snapshot is the fallback only if the row was deleted mid-job.
+    await updateBusinessMerge(business.googleMapsUrl, updates, business);
 
     // Record business processing with email status (moved from start to end)
     const foundEmail = allEmails.size > 0;

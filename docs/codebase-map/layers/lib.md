@@ -87,6 +87,9 @@ Quality-scoring irraggiungibile, zero importer.
 **Purpose:** P.IVA italiano Luhn checksum (R15) + prototype pollution defense.
 **Algoritmo:** DM 23/12/1976; rifiuta sentinel all-zeros/all-same-digit.
 
+### `lib/enrichmentMerge.js` (NEW, 2026-07-07, BUG-4 inverse) (~100 LOC)
+**Purpose:** `computeEnrichmentPatch(current, fields)` — pure per-field merge policy for detail-fetch enrichment, extracted from `background/index.js` `_doEnrichmentMerge` so it can run INSIDE `db.updateBusinessMerge`'s readwrite tx (function form). Returns a SPARSE patch; hole-fill scalars, richer-wins `reviewThemes`/`reviewDistribution`, and EXP-01 coord / BUG-2 reviewCount type-guards preserved. Closes the inverse full-put race (enrichment read-outside → full-put regressing concurrent email-scraper writes). Test: `tests/run-fullput-race-bug4-node.mjs`, `tests/run-enrichment-coords-exp01-node.mjs`, `tests/run-debt-csv1-detail-fields-node.mjs`.
+
 ### `lib/partitaIva.js` (NEW, 2026-05-29) (~75 LOC)
 **Purpose:** SSOT estrazione P.IVA da testo pagina — `extractPartitaIva(text)`. De-triplica il regex prima copiato in `offscreen/parser.js`, `background/index.js` (`parseHTMLDirect`), `background/TabScraperFallback.js`.
 **Fix (regex gap):** pattern strict label-anchored + fallback **composite-label** `(?:P.IVA|Part.IVA|Cod.Fisc|C.F.)[^\d\r\n]{0,30}?(\d{11})` per i formati `P.IVA/C.F. NNN` / `Cod.Fisc./Part.IVA/R.I. di Modena NNN` (prima persi). Ogni candidata è **checksum-validata** via `validatePartitaIva` (wira il validatore prima morto → no P.IVA garbage in DB/CSV). ReDoS-safe (classe negata, no nesting). Test: `tests/run-piva-composite-label-node.mjs` (17). Diagnosi: `docs/runtime-verification/diagnose-piva-misses.mjs`.
