@@ -457,8 +457,17 @@ export function generateCSV(businesses) {
         // export; re-enable here only after the parser is validated
         // (FINDINGS: DEBT-CSV-1 rollback + DF-PARSE-1).
         escapeCsv(b.openingHours || ''),
-        b.rating || '',
-        b.reviews || '',
+        // F8-b (2026-07-07): escape Rating/Reviews at the CSV MOUTH too. F8
+        // closed the SOURCE (numeric type-guard in enrichmentMerge), so today
+        // these are always numbers — and escapeCsv is a no-op on a valid number
+        // (String(4.7)==="4.7", no dangerous prefix, no comma), so the current
+        // export stays byte-identical. But a legacy/forged record carrying a
+        // STRING ("4,4" Italian decimal, or "=cmd") would otherwise splice a
+        // comma / inject a formula through the ONLY two cells that skipped the
+        // escape. Defense-in-depth: escape here so a bad value can never shift
+        // columns or execute in a spreadsheet.
+        escapeCsv(b.rating || ''),
+        escapeCsv(b.reviews || ''),
         escapeCsv(b.address),
         escapeCsv(b.social?.facebook),
         escapeCsv(b.social?.instagram),

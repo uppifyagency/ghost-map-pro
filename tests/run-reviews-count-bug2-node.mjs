@@ -42,7 +42,72 @@
 
 globalThis.chrome = { runtime: { getManifest: () => ({ version: '9.0.1' }), id: 'test' } };
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import vm from 'node:vm';
+
 const { SelectorEngine } = await import('../lib/SelectorEngine.js');
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DETAIL_FETCHER_SRC = join(__dirname, '..', 'content', 'gmb', 'detail-fetcher.js');
+
+// ─── Drive the REAL content/gmb/detail-fetcher.js (residuo #2.2) ─────────────
+// The detail-fetcher runs in the MAIN world as a CLASSIC script (manifest
+// `world:MAIN` + <script src> fallback) — it cannot ES-import a shared lib/
+// module, and there is no bundler. So instead of a hand-copied MIRROR of its
+// reviewCount/rating anchor (which could silently drift from production), we
+// load the REAL source verbatim into a Node vm, mock ONLY the network, and
+// drive its public message contract — exactly like the high-fidelity replay
+// runner (tests/runtime/run-detail-fetcher-replay-node.mjs). If detail-fetcher.js
+// changes how it parses rating/reviewCount, THIS exercises the change.
+function runRealDetailFetcher(rawBody) {
+    return new Promise((resolve, reject) => {
+        const listeners = {};
+        const sandbox = {};
+        let srcRef = sandbox;
+        const mockFetch = () => Promise.resolve({
+            status: 200,
+            headers: { get: (h) => (/^content-type$/i.test(h) ? 'application/json; charset=UTF-8' : null) },
+            text: () => Promise.resolve(rawBody),
+        });
+        Object.assign(sandbox, {
+            window: sandbox, globalThis: sandbox, self: sandbox,
+            console, Date, JSON, Object, Array, Set, Map, WeakSet, Math,
+            parseInt, parseFloat, Number, String, Boolean, RegExp, Error, Promise, Symbol,
+            setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t),
+            performance: { now: () => Date.now() },
+            AbortController, DOMException, fetch: mockFetch,
+            location: { origin: 'https://www.google.com', href: 'https://www.google.com/maps/search/x' },
+            localStorage: { getItem: () => null, setItem() {} },
+        });
+        sandbox.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
+        sandbox.removeEventListener = (type, fn) => { listeners[type] = (listeners[type] || []).filter(f => f !== fn); };
+        sandbox.postMessage = (data, origin) => {
+            const evt = { source: srcRef, data, origin };
+            (listeners['message'] || []).forEach(fn => { try { fn(evt); } catch { /* ignore */ } });
+        };
+        const REQ_ID = 'bug2-c';
+        const hardTimeout = setTimeout(() => reject(new Error('no gmp:detail:response within 8s')), 8000);
+        sandbox.addEventListener('message', (e) => {
+            if (e && e.data && e.data.type === 'gmp:detail:response' && e.data.id === REQ_ID) {
+                clearTimeout(hardTimeout);
+                resolve(e.data);
+            }
+        });
+        vm.createContext(sandbox);
+        srcRef = vm.runInContext('globalThis', sandbox);
+        vm.runInContext(readFileSync(DETAIL_FETCHER_SRC, 'utf8'), sandbox, { filename: 'detail-fetcher.js' });
+        // Valid payload shape (isValidDetailPayload): observer.js-style ids.
+        sandbox.postMessage({
+            type: 'gmp:detail:request', id: REQ_ID,
+            payload: { cid: '0x1:0x2', fid: '/g/11xyz', placeId: 'ChIJdummyPlaceId', lat: 45.0, lng: 9.0 },
+        }, sandbox.location.origin);
+    });
+}
+// Wrap a decoy body as a valid XSSI /preview/place response so it passes the
+// fetcher's content-type + `)]}'` gate and reaches extractFieldsFromBody.
+const asPreviewBody = (decoy) => ")]}'\n" + decoy;
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -159,32 +224,14 @@ console.log('\n── (c) detail-fetcher reviewCount must NOT be the first-match
 
 // PRE-FIX replica of the production anchor — first-match on the whole body.
 // Kept ONLY for the bug-repro assertion below (mirrors Section F of
-// run-detail-fields-parser-node.mjs which keeps extractAddressBUGGY).
+// run-detail-fields-parser-node.mjs which keeps extractAddressBUGGY). This is a
+// FROZEN copy of the OLD (buggy) behaviour, deliberately NOT synced to
+// production — it documents what the bug WAS; the FIX assertions below run the
+// REAL detail-fetcher.js, not a copy.
 function extractRatingAndReviewCountBUGGY(text) {
     const fields = {};
     const m = text.match(/null,null,null,([1-5]\.\d),(\d{1,7})\b/);
     if (m) { fields.rating = parseFloat(m[1]); fields.reviewCount = parseInt(m[2], 10); }
-    return fields;
-}
-
-// LAST-SYNCED with content/gmb/detail-fetcher.js reviewCount anchor (~217).
-// Gathers ALL structural tuples and prefers the one whose reviewCount is
-// corroborated by a displayed "<N> recensioni"/"<N> reviews" string; falls
-// back to the first tuple otherwise.
-function extractRatingAndReviewCount(text) {
-    const fields = {};
-    const ratingTuples = [...text.matchAll(/null,null,null,([1-5]\.\d),(\d{1,7})\b/g)];
-    if (ratingTuples.length > 0) {
-        const displayedCounts = new Set();
-        for (const cm of text.matchAll(/(\d[\d.,]*)\s*(?:recension[ei]|reviews?)\b/gi)) {
-            const n = parseInt(cm[1].replace(/[.,]/g, ''), 10);
-            if (Number.isFinite(n)) displayedCounts.add(n);
-        }
-        const chosen = ratingTuples.find(t => displayedCounts.has(parseInt(t[2], 10)))
-            || ratingTuples[0];
-        fields.rating = parseFloat(chosen[1]);
-        fields.reviewCount = parseInt(chosen[2], 10);
-    }
     return fields;
 }
 
@@ -204,19 +251,21 @@ const decoyBody = 'HDR' + neighbourTuple + 'X'.repeat(3000) + subjectDisplay + s
     check('c2 PRE-FIX repro: first-match also mis-reports rating 4.9 (bug)',
         bug.rating, 4.9);
 
-    // The fix must lock onto the subject's corroborated tuple.
-    const fixed = extractRatingAndReviewCount(decoyBody);
-    check('c3 FIX: reviewCount = subject 2442 (NOT neighbour 50)', fixed.reviewCount, 2442);
-    check('c4 FIX: rating rides along = subject 4.3 (NOT 4.9)', fixed.rating, 4.3);
-    check('c5 FIX: reviewCount is a NUMBER', typeof fixed.reviewCount, 'number');
+    // The fix must lock onto the subject's corroborated tuple — asserted against
+    // the REAL detail-fetcher.js (loaded in a vm), NOT a mirror.
+    const resp = await runRealDetailFetcher(asPreviewBody(decoyBody));
+    check('c3 REAL fetcher ok (200 + XSSI parsed)', resp.ok, true);
+    check('c4 FIX: reviewCount = subject 2442 (NOT neighbour 50)', resp.fields?.reviewCount, 2442);
+    check('c5 FIX: rating rides along = subject 4.3 (NOT 4.9)', resp.fields?.rating, 4.3);
+    check('c6 FIX: reviewCount is a NUMBER', typeof resp.fields?.reviewCount, 'number');
 }
 {
     // Regression: single-place body (no neighbour, no display corroboration)
     // must still resolve via the first (only) tuple — unchanged behaviour.
     const singleBody = 'HDR' + 'Z'.repeat(2000) + subjectTuple;
-    const fixed = extractRatingAndReviewCount(singleBody);
-    check('c6 single-tuple body still extracts reviewCount 2442', fixed.reviewCount, 2442);
-    check('c7 single-tuple body still extracts rating 4.3', fixed.rating, 4.3);
+    const resp = await runRealDetailFetcher(asPreviewBody(singleBody));
+    check('c7 single-tuple body still extracts reviewCount 2442', resp.fields?.reviewCount, 2442);
+    check('c8 single-tuple body still extracts rating 4.3', resp.fields?.rating, 4.3);
 }
 
 console.log(`\n────────────────────────────────`);
