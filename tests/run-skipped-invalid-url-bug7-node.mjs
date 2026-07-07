@@ -205,6 +205,12 @@ globalThis.chrome = {
     runtime: { sendMessage: () => {}, lastError: null },
 };
 
+// ─── source-pin helpers (BUG-7 #7.2) ────────────────────────────────────────
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
 // ─── import REAL production modules ──────────────────────────────────────────
 const { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL } = await import('../lib/businessUpdates.js');
 const { generateCSV, deriveScrapeStatus } = await import('../background/data-exporter.js');
@@ -311,6 +317,57 @@ await db.default.init();
     ok('skipped invalid-URL business is NOT re-queued (emailScraped:true excludes it → no loop)',
         !keys.includes(getCanonicalDbKey(skipRaw)) && !keys.includes(skipRaw),
         `candidates=${JSON.stringify(keys)}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-7 #7.1: the "Retry Failed" ACTION must NOT re-list a skipped-invalid-URL
+// row. The COUNT path (getFailedBusinessesFromDB, index.js) already excludes it,
+// but the ACTION calls db.getFailedBusinesses() (lib/db.js) whose filter did NOT
+// — so retry reset {emailScraped:false, scrapeError:null}, re-queued a fetch on a
+// structurally un-scrapable host, and the final save overwrote scrapedFrom,
+// DESTROYING the honest 'skipped_invalid_url' label. This pins the real DB method.
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n=== BUG-7 #7.1: db.getFailedBusinesses() excludes skipped-invalid-URL rows (retry action) ===');
+{
+    const genuineRaw = 'https://www.google.com/maps/place/GenuineFail/@45.6,9.4,17z';
+    const skip2Raw = 'https://www.google.com/maps/place/Skipped2/@45.7,9.5,17z';
+    // Genuine failure: fetched, errored, no email → MUST remain retryable.
+    await db.saveBusiness({ googleMapsUrl: genuineRaw, title: 'GenuineFail', website: 'https://genuine.it', emailScraped: true, email: '', scrapeError: 'timeout' });
+    // Skipped invalid URL: never fetched → MUST NOT be a retry target.
+    await db.saveBusiness({ googleMapsUrl: skip2Raw, title: 'Skipped2', website: 'https://instagram.com/xyz', ...makeSkipMarker() });
+
+    const failed = await db.getFailedBusinesses();
+    const failedKeys = failed.map(b => b.googleMapsUrl);
+    const has = (raw) => failedKeys.includes(getCanonicalDbKey(raw)) || failedKeys.includes(raw);
+
+    ok('genuine scrape failure IS a retry target (still listed)', has(genuineRaw),
+        `failed=${JSON.stringify(failedKeys)}`);
+    ok('skipped-invalid-URL row is NOT a retry target (honest label preserved)', !has(skip2Raw),
+        `failed=${JSON.stringify(failedKeys)}`);
+    ok('the earlier skipped row is excluded too (no un-scrapable host re-fetched)',
+        !has('https://www.google.com/maps/place/Skipped/@45.5,9.3,17z'),
+        `failed=${JSON.stringify(failedKeys)}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-7 #7.2: SOURCE-PIN — the producer's invalid-target loop must persist the
+// skip via the single-source helper buildInvalidUrlSkipUpdate(), NOT an inline
+// literal that could silently drift (e.g. drop scrapedAt, re-introducing the
+// "when" lie). Reverting index.js:1852 to an inline shape must break this test.
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n=== BUG-7 #7.2: producer persists the skip via buildInvalidUrlSkipUpdate() (source pin) ===');
+{
+    const src = readFileSync(resolve(repoRoot, 'background/index.js'), 'utf-8');
+    ok('index.js calls buildInvalidUrlSkipUpdate() (not an inline marker literal)',
+        /updateBusinessMerge\([^)]*buildInvalidUrlSkipUpdate\(\)/.test(src) ||
+        src.includes('buildInvalidUrlSkipUpdate()'),
+        'producer must route the skip through the shared builder');
+    // Negative pin: the producer must not hand-roll the marker inline (which is
+    // how the "when" lie crept in pre-fix). Allow the constant/import; forbid an
+    // inline object literal that sets scrapedFrom to the skip marker directly.
+    ok('producer does NOT inline a { scrapedFrom: <skip> } object literal',
+        !/\{\s*emailScraped\s*:\s*true\s*,\s*scrapedFrom\s*:\s*(SKIPPED_INVALID_URL|['"]skipped_invalid_url['"])/.test(src),
+        'skip marker must come from buildInvalidUrlSkipUpdate(), not an inline literal');
 }
 
 console.log(`\n=== SUMMARY: ${pass} passed, ${fail} failed ===`);

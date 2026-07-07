@@ -6,8 +6,8 @@
     "phone": true,
     "address": true,
     "website": true,
-    "rating": false,
-    "reviewCount": false,
+    "rating": true,
+    "reviewCount": true,
     "hoursRaw": true
   },
   "anchors": {

@@ -14,12 +14,12 @@ import { escapeCsv, logger } from '../lib/utils.js';
 import { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv } from '../lib/phone-normalizer.js';
 import { CONFIG } from '../lib/config.js';
 import { haversineDistance } from '../lib/geo-grid.js';
-// BUG-7 (2026-07-07): shared marker for the invalid-URL skip, so the export
-// status derivation keys off the SAME constant the producer stamps.
-import { SKIPPED_INVALID_URL } from '../lib/businessUpdates.js';
-
-// BLOCK-M1 FIX: Use centralized blacklist from CONFIG
-const getEmailBlacklist = () => CONFIG.extraction.email.blacklist;
+// BUG-5 #5.1 (2026-07-07): email cleaning + honest Scrape Status derivation are
+// the SSOT in lib/exportSanitize.js, shared with lib/ExportAPI.js (which used to
+// hand-roll a divergent, weaker copy). Re-exported below so existing importers
+// (tests, generateCSV) keep resolving them from here.
+import { cleanEmailsForCsv, deriveScrapeStatus } from '../lib/exportSanitize.js';
+export { cleanEmailsForCsv, deriveScrapeStatus };
 
 /**
  * Export all business data as CSV format
@@ -46,6 +46,15 @@ export async function exportData() {
         // partition generateCSV uses, so `count` matches the file exactly and
         // `discarded` tells the UI how many were removed for being out of radius.
         const { emitted, discarded } = selectExportRows(businesses);
+        // BUG-6 #6.4 (observability): a "short" export (rows dropped for being out
+        // of radius) was only signalled via a transient UI toast — invisible after
+        // the fact. Log the emitted/discarded partition so a later "why is my CSV
+        // shorter than the map count?" question is answerable from the SW logs.
+        if (discarded > 0) {
+            logger.info(`[EXPORT] ${emitted.length} rows written, ${discarded} discarded (out of radius) — total scanned ${businesses.length}`);
+        } else {
+            logger.info(`[EXPORT] ${emitted.length} rows written (no rows discarded)`);
+        }
         return { status: 'success', csv, count: emitted.length, discarded };
 
     } catch (error) {
@@ -63,99 +72,8 @@ export async function exportData() {
  * const csv = generateCSV([{title: 'Acme Corp', email: 'info@acme.com', ...}]);
  * // Returns: "Title,Category,...\nAcme Corp,..."
  */
-/**
- * Clean emails for CSV export - applies same filtering as Markdown export
- * Removes: Sentry/Wixpress tracking, UUID patterns, test emails, truncated emails
- * @param {string} rawEmails - Comma-separated email string from database
- * @returns {string} - Cleaned comma-separated emails
- */
-export function cleanEmailsForCsv(rawEmails) {
-    if (!rawEmails || typeof rawEmails !== 'string') return '';
-
-    // BLOCK-M1 FIX: Use centralized blacklist from CONFIG (single source of truth)
-    const blockedDomains = getEmailBlacklist();
-
-    const emails = rawEmails.split(/[,;]/).map(e => e.trim()).filter(e => e);
-    const cleanedEmails = [];
-
-    for (const email of emails) {
-        const cleanEmail = email.toLowerCase().trim();
-
-        // Skip empty
-        if (!cleanEmail || !cleanEmail.includes('@')) continue;
-
-        const [localPart, domain] = cleanEmail.split('@');
-
-        // Skip if no valid structure
-        if (!localPart || !domain) continue;
-
-        // EXP-02 FIX (2026-06-09): suffix-match, NOT substring. The extraction
-        // filters (offscreen/parser.js:428, background/index.js) already use this
-        // exact form. `domain.includes(d)` wrongly dropped legitimate addresses
-        // whose domain merely CONTAINS a blacklist entry — e.g. negoziowix.com
-        // vs `wix.co`, ecotest.com vs `test.co`, subdomain.com vs `domain.co`.
-        // Those emails were in the DB but silently vanished from CSV/MD exports.
-        if (blockedDomains.some(d => domain === d || domain.endsWith('.' + d))) continue;
-
-        // Skip UUID/hash-like local parts (20+ hex chars)
-        if (localPart.length >= 20 && /^[a-f0-9]+$/.test(localPart)) continue;
-
-        // Skip truncated emails (local part too short, likely extraction error)
-        if (localPart.length < 2) continue;
-
-        // Skip generic test patterns
-        if (cleanEmail === 'user@domain.com' || cleanEmail === 'abc@xxx.com') continue;
-
-        cleanedEmails.push(email.trim());
-    }
-
-    return cleanedEmails.join(', ');
-}
-
-/**
- * BUG-5 (2026-07-07): derive the "Scrape Status" CSV cell from the email the
- * user ACTUALLY sees — i.e. the POST-clean value (blacklist + garbage filtered
- * by cleanEmailsForCsv) — never the raw `business.email`.
- *
- * The old inline derivation `emailScraped ? (email ? 'success' : 'no_email')
- * : 'pending'` read the RAW email, so a record whose only stored address was
- * blacklisted (e.g. office@yourcompany.com) exported an EMPTY Email cell yet a
- * "success" status: the status lied about the cell.
- *
- * Honest states (coherent with the Email cell):
- *   - 'pending'             — not scraped yet (emailScraped falsy)
- *   - 'success'             — a usable email survived the filter and is shown
- *   - 'skipped_invalid_url' — BUG-7 (2026-07-07): the website was NEVER fetched
- *                             because its URL is structurally un-scrapable
- *                             (social/marketplace domain, no host dot, non-http;
- *                             see isValidScrapableUrl). Distinct from 'no_email'
- *                             (which implies we DID scrape and found nothing) and
- *                             from 'scrape_failed' (we tried and errored). The
- *                             pre-fix code returned the LIE 'no_email' here.
- *   - 'scrape_failed'       — scraped, no usable email, and an error was recorded
- *                             (scrapeError; set by buildBusinessUpdates only when
- *                             the raw email was empty)
- *   - 'no_email'            — scraped, no usable email, no error: either the site
- *                             had none, or everything found was blacklisted/
- *                             garbage. In both cases the Email cell is empty, so
- *                             this is truthful.
- *
- * @param {{emailScraped?: boolean, scrapeError?: string|null, scrapedFrom?: string}} business
- * @param {string} cleanedEmail - result of cleanEmailsForCsv(business.email)
- * @returns {'pending'|'success'|'skipped_invalid_url'|'scrape_failed'|'no_email'}
- */
-export function deriveScrapeStatus(business, cleanedEmail) {
-    const b = business || {};
-    if (!b.emailScraped) return 'pending';
-    // A usable email in the (post-filter) cell always wins: 'success' stays
-    // coherent with a non-empty Email cell even if the row also carries a marker.
-    if (cleanedEmail) return 'success';
-    // BUG-7: the URL was never fetched — surface the explicit, honest reason
-    // instead of 'no_email' (which would imply we attempted a scrape).
-    if (b.scrapedFrom === SKIPPED_INVALID_URL) return SKIPPED_INVALID_URL;
-    if (b.scrapeError) return 'scrape_failed';
-    return 'no_email';
-}
+// cleanEmailsForCsv + deriveScrapeStatus now live in lib/exportSanitize.js (SSOT,
+// shared with lib/ExportAPI.js — see the import/re-export at the top of this file).
 
 /**
  * R-DETAIL (2026-05-05): serialize the `reviewThemes` array to a stable
@@ -466,6 +384,11 @@ export function generateCSV(businesses) {
         // comma / inject a formula through the ONLY two cells that skipped the
         // escape. Defense-in-depth: escape here so a bad value can never shift
         // columns or execute in a spreadsheet.
+        // F8.2 (rimanenze.md): this escape — NOT the write-path type-guard — is the
+        // load-bearing defense for legacy/forged records (computeEnrichmentPatch is
+        // not on their path). Do NOT remove it "because they're always numbers":
+        // the guarantee is enforced by tests/run-rating-reviews-escape-f8b-node.mjs
+        // (column-shift "4,4" + =HYPERLINK injection). Keep that runner as the gate.
         escapeCsv(b.rating || ''),
         escapeCsv(b.reviews || ''),
         escapeCsv(b.address),
@@ -557,9 +480,6 @@ export async function exportEmailsMarkdown() {
 
         // Extract all unique emails
         const uniqueEmails = new Set();
-
-        // BLOCK-M1 FIX: Use centralized blacklist from CONFIG (single source of truth)
-        const blockedDomains = getEmailBlacklist();
 
         // ═══════════════════════════════════════════════════════════════════════════════
         // MARKDOWN-CSV ALIGNMENT FIX (18 Dec 2025)

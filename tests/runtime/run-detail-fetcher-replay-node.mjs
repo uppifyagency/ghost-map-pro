@@ -162,18 +162,13 @@ check(`  address is the street prefix of "${gt.addressFormatted}"`,
 check('  hours: 7 day-keys clustered (hoursDaysFound === 7)', fields.hoursDaysFound === 7);
 check('  hours: raw block captured', typeof fields.hoursRaw === 'string' && fields.hoursRaw.length > 20);
 
-// KNOWN GAP surfaced by this seam test (NOT asserted as must-pass; tracked via the
-// presence-baseline below). The rating extractor anchors on `null,null,null,<r>,<n>`
-// (3 nulls). San Giorgio's body serializes the rating as `"€€€",null,null,4.8,3910`
-// (price-range + 2 nulls), so the regex misses it. The independent JSPB oracle has
-// rating=4.8 / reviewCount=3910 → the regex parser DIVERGES from ground truth here.
-// Reported as a finding; fixing detail-fetcher.js is a separate, reviewed change.
-if (fields.rating == null && gt.rating != null) {
-  console.log(`  ⚠ KNOWN GAP: rating not extracted (oracle=${gt.rating}); regex needs 3 nulls, body has price+2 nulls`);
-}
-if (fields.reviewCount == null && gt.reviewCount != null) {
-  console.log(`  ⚠ KNOWN GAP: reviewCount not extracted (oracle=${gt.reviewCount})`);
-}
+// BUG-2 #2.3 FIX (2026-07-07): the rating extractor now accepts a price-range
+// token (or null) in the leading slot — anchor `(?:null|"…"),null,null,<r>,<n>`.
+// San Giorgio's body serializes rating as `"€€€",null,null,4.8,3910` (price-range
+// + 2 nulls); the old 3-null anchor missed it. These are now HARD golden-anchor
+// assertions (regex parser must match the independent JSPB oracle), not a warning.
+checkEq('  rating (price-range leading slot)', fields.rating, gt.rating);
+checkEq('  reviewCount (price-range leading slot)', fields.reviewCount, gt.reviewCount);
 
 // ── Field-presence map (canary) ──
 const presence = {

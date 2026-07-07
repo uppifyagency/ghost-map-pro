@@ -482,5 +482,34 @@ console.log('\n━━━ FINDING #2 — resilience: retry transient IDB errors, 
     dbInstance.db._putFaults.length = 0;
 }
 
+// ── Case 17 (BUG-4 #4.2): handleBusinessFound NEW-record branch is atomic ─────
+// The new-record branch now persists via the fn-form merge with a `{}` fallback
+// (was a full-put `saveBusiness`). Two properties: (a) an ABSENT row → the `{}`
+// base makes fillHolesPatch emit every field → a clean INSERT; (b) if a concurrent
+// writer inserted the row first, the same call fill-holes merges (no clobber) and
+// returns null (no write) → the caller reports 'duplicate', not 'saved'.
+{
+    // (a) absent row → full insert via `{}` fallback
+    const raw = `https://www.google.com/maps/place/Fresh${_seq++}/@45.4,9.2,17z`;
+    const key = getCanonicalDbKey(raw);
+    const business = { googleMapsUrl: key, title: 'Nuovo Bar', address: 'Via Verdi 9', website: 'https://nuovobar.it', category: 'Bar', emailScraped: false };
+    const wroteKey = await db.updateBusinessMerge(key, (current) => fillHolesPatch(current, business, ['googleMapsUrl']), {});
+    const inserted = await db.getBusiness(key);
+    ok('absent row → fn+{} fallback INSERTS the record (wroteKey non-null)', wroteKey != null);
+    ok('inserted record carries the business fields', inserted && inserted.title === 'Nuovo Bar' && inserted.address === 'Via Verdi 9' && inserted.website === 'https://nuovobar.it');
+    ok('inserted record keyed by canonical googleMapsUrl', inserted && inserted.googleMapsUrl === key);
+
+    // (b) concurrent insert raced first → fill-holes, no clobber, no write, returns null
+    const raw2 = `https://www.google.com/maps/place/Raced${_seq++}/@45.4,9.2,17z`;
+    const key2 = getCanonicalDbKey(raw2);
+    const biz2 = { googleMapsUrl: key2, title: 'Raced Bar', address: 'Via Roma 1', website: 'https://raced.it', emailScraped: false };
+    // a racer inserts the SAME card (all fields populated) between the outer read and the tx
+    await db.saveBusiness({ ...biz2, email: 'racer@raced.it', emailScraped: true });
+    const wroteKey2 = await db.updateBusinessMerge(key2, (current) => fillHolesPatch(current, biz2, ['googleMapsUrl']), {});
+    const after2 = await db.getBusiness(key2);
+    ok('raced-to-existing → no holes to fill → merge returns null (caller reports duplicate)', wroteKey2 === null);
+    ok('raced insert not clobbered — concurrently-written email survives', after2 && after2.email === 'racer@raced.it' && after2.emailScraped === true);
+}
+
 console.log(`\n${failed === 0 ? '✅ PASS' : '❌ FAIL'} — ${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);

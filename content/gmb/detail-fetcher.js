@@ -226,7 +226,15 @@
         // renders its own aggregate count as text; a stray earlier tuple whose
         // count is not displayed loses). Fall back to the first tuple when
         // nothing corroborates — single-place bodies keep their prior behaviour.
-        const ratingTuples = [...text.matchAll(/null,null,null,([1-5]\.\d),(\d{1,7})\b/g)];
+        // BUG-2 #2.3 (2026-07-07): the leading slot before the two nulls is a
+        // price-range token that is `null` for places with no price band but a
+        // QUOTED string ("€€€", "€10–20", …) for those that have one. The old
+        // 3-null anchor `null,null,null,<r>,<n>` therefore MISSED every place with
+        // a price range (e.g. San Giorgio → `"€€€",null,null,4.8,3910`), silently
+        // dropping rating+reviewCount. Widen the leading slot to accept null OR a
+        // quoted string. The two structural nulls + rating shape keep it anchored;
+        // `"[^"]*"` cannot span a comma so it still can't swallow adjacent tuples.
+        const ratingTuples = [...text.matchAll(/(?:null|"[^"]*"),null,null,([1-5]\.\d),(\d{1,7})\b/g)];
         if (ratingTuples.length > 0) {
             const displayedCounts = new Set();
             // Strip grouping separators so "2.442 recensioni"/"2,442 reviews"

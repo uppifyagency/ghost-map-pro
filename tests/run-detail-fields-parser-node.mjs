@@ -87,14 +87,16 @@ function extractHours(text) {
     return fields;
 }
 
-// LAST-SYNCED: 2026-07-07 with content/gmb/detail-fetcher.js (BUG-2 / DF-PARSE-1).
-// Post-fix: gather ALL structural rating tuples and prefer the one whose
+// LAST-SYNCED: 2026-07-07 with content/gmb/detail-fetcher.js (BUG-2 #2.3).
+// Post-fix: the leading slot is a price-range token (null OR a quoted string like
+// "€€€") followed by two nulls; the old 3-null anchor missed every place with a
+// price band. Then gather ALL structural rating tuples and prefer the one whose
 // reviewCount is corroborated by a displayed "<N> recensioni"/"<N> reviews"
 // string (defends against a neighbour-place tuple serialized earlier in the
 // body winning a bare first-match); fall back to the first tuple otherwise.
 function extractRatingAndReviewCount(text) {
     const fields = {};
-    const ratingTuples = [...text.matchAll(/null,null,null,([1-5]\.\d),(\d{1,7})\b/g)];
+    const ratingTuples = [...text.matchAll(/(?:null|"[^"]*"),null,null,([1-5]\.\d),(\d{1,7})\b/g)];
     if (ratingTuples.length > 0) {
         const displayedCounts = new Set();
         for (const cm of text.matchAll(/(\d[\d.,]*)\s*(?:recension[ei]|reviews?)\b/gi)) {
@@ -359,11 +361,25 @@ console.log('\n🧪 Wave 1.1: rating anchor-based\n');
     check('full-body sim: reviewCount captured', r.reviewCount, 2442);
 }
 
-// Test D4: anchor needs 3 nulls — fewer should not match
+// Test D4: anchor needs a leading token + 2 nulls — fewer should not match
 {
     const fewerNulls = 'null,null,4.3,2442';
     const r = extractRatingAndReviewCount(fewerNulls);
     check('2 nulls: no match (strict anchor)', r.rating, undefined);
+}
+
+// Test D4b (BUG-2 #2.3): a price-range place serializes `"€€€",null,null,<r>,<n>`
+// (price token + 2 nulls). The widened anchor must extract it — the old 3-null
+// anchor silently dropped rating+reviewCount for every place with a price band.
+{
+    const priced = '["€€€"],null,"€€€",null,null,4.8,3910,["stuff"]';
+    const r = extractRatingAndReviewCount(priced);
+    check('price-range leading slot: rating extracted', r.rating, 4.8);
+    check('price-range leading slot: reviewCount extracted', r.reviewCount, 3910);
+    // The plain-null form still works (no price band).
+    const nulled = 'null,null,null,4.2,88';
+    const r2 = extractRatingAndReviewCount(nulled);
+    check('plain-null leading slot still matches', r2.rating, 4.2);
 }
 
 // Test D5: rating 1.0 to 5.9 boundary

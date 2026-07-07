@@ -16,7 +16,8 @@ None — pure functions, no side effects.
 
 ## Public API
 
-### `buildBusinessUpdates({ emailList, socialLinks, italianTaxCodes, scrapedFrom, lastError = null, existingSocial } = {})` — line 42
+### `buildBusinessUpdates({ emailList, socialLinks, italianTaxCodes, scrapedFrom, lastError = null, existingSocial, existingPartitaIva } = {})` — line 42
+> **BUG-4 #4.3 / BUG-3 #3.1 / BUG-8 (2026-07-07):** the three `background/email-scraper-v2.js` save sites now call this via the FUNCTION form `updateBusinessMerge(key, (current) => buildBusinessUpdates({ … existingSocial: current?.social, existingPartitaIva: current?.partitaIva }), business)` — `existingSocial`/`existingPartitaIva` are read from the CURRENT record INSIDE the merge tx, not the stale job-start snapshot, so a concurrently-written social platform is never dropped. `italianTaxCodes` also carries `partitaIvaRaw` (BUG-8 #8.1): the rejected checksum-invalid candidate is written to `partitaIvaRaw` when no valid P.IVA is found this run — but SUPPRESSED when `existingPartitaIva` is already valid (BUG-8 P2, avoids polluting export col 54).
 - **Params:**
   - `emailList: string[]` — normalized emails found this run (non-array coerced to `[]`).
   - `socialLinks?: object` — `{ platform: url|url[] }` map; may be `{}` OR the parser's 6-key null-filled shape (see BUG-3 note).

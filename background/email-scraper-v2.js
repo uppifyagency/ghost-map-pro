@@ -1479,7 +1479,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
     const allEmails = new Set();
     let socialLinks = {};
-    let italianTaxCodes = { partitaIva: null, codiceFiscale: null };  // ITALIAN B2B FEATURE
+    let italianTaxCodes = { partitaIva: null, partitaIvaRaw: null, codiceFiscale: null };  // ITALIAN B2B FEATURE
     let successfulPage = null;
     let lastError = null;
     let blockingErrorOccurred = false; // Track if we hit any CAPTCHA/Cloudflare even if 404s follow
@@ -1532,6 +1532,11 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     italianTaxCodes.partitaIva = homepageResult.italianTaxCodes.partitaIva;
                     logger.info(`[ITALIAN B2B] ✓ Found P.IVA on homepage: ${italianTaxCodes.partitaIva}`);
                 }
+                // BUG-8 #8.1: carry the rejected raw candidate (checksum false
+                // negative) until a valid P.IVA is found on some page.
+                if (homepageResult.italianTaxCodes.partitaIvaRaw && !italianTaxCodes.partitaIva && !italianTaxCodes.partitaIvaRaw) {
+                    italianTaxCodes.partitaIvaRaw = homepageResult.italianTaxCodes.partitaIvaRaw;
+                }
                 if (homepageResult.italianTaxCodes.codiceFiscale) {
                     italianTaxCodes.codiceFiscale = homepageResult.italianTaxCodes.codiceFiscale;
                     logger.info(`[ITALIAN B2B] ✓ Found C.F. on homepage: ${italianTaxCodes.codiceFiscale}`);
@@ -1576,14 +1581,18 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     // empty so this early-exit save never clobbers prior enrichment.
                     // BUG-3: existingSocial lets it merge found socials per-key
                     // with the snapshot's, since the full put replaces the object.
-                    const updates = buildBusinessUpdates({
+                    // BUG-4 (#4.3) / BUG-3 (#3.1): compute the patch INSIDE the
+                    // merge tx against the CURRENT record (current?.social /
+                    // current?.partitaIva), not the stale job-start snapshot, so a
+                    // social platform (or valid P.IVA) written concurrently after
+                    // the snapshot is never dropped. The snapshot `business` is only
+                    // the fallback if the row was deleted mid-job.
+                    await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
                         emailList, socialLinks, italianTaxCodes,
                         scrapedFrom: successfulPage || homepageUrl,
-                        existingSocial: business.social,
-                    });
-                    // BUG-4: atomic merge (see terminal save) — the early-exit
-                    // save must not regress concurrently-enriched fields either.
-                    await updateBusinessMerge(business.googleMapsUrl, updates, business);
+                        existingSocial: current?.social,
+                        existingPartitaIva: current?.partitaIva,
+                    }), business);
                     logger.info(`✓✓✓ [SAVE] Saved ${allEmails.size} email(s) to database (speculative early-exit)`);
                     logger.info(`[NEXT] Ready for next business...\n`);
 
@@ -1617,6 +1626,17 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // If homepage already found emails AND stopOnFirstSuccess, we're done
         if (homepageEmailsFound && CONFIG.emailScraping.stopOnFirstSuccess) {
             logger.info(`[SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages`);
+            // BUG-8 #8.1 (P3): this early-exit previously returned WITHOUT saving —
+            // unlike the high-confidence early-exit and the terminal save — so with
+            // stopOnFirstSuccess:true a homepage-only scrape dropped the email AND
+            // partitaIvaRaw. Persist here via the same atomic merge before returning.
+            // BUG-4 #4.3 / BUG-3 #3.1: build against the CURRENT record inside the tx.
+            await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
+                emailList: Array.from(allEmails), socialLinks, italianTaxCodes,
+                scrapedFrom: successfulPage || homepageUrl,
+                existingSocial: current?.social,
+                existingPartitaIva: current?.partitaIva,
+            }), business);
             await recordCircuitSuccess(domain);
             _getStats().recordBusinessProcessed(true);
             return {
@@ -1736,6 +1756,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     if (result.italianTaxCodes.partitaIva && !italianTaxCodes.partitaIva) {
                         italianTaxCodes.partitaIva = result.italianTaxCodes.partitaIva;
                         logger.info(`[ITALIAN B2B] ✓ Found P.IVA: ${italianTaxCodes.partitaIva}`);
+                    }
+                    // BUG-8 #8.1: carry the rejected raw candidate too.
+                    if (result.italianTaxCodes.partitaIvaRaw && !italianTaxCodes.partitaIva && !italianTaxCodes.partitaIvaRaw) {
+                        italianTaxCodes.partitaIvaRaw = result.italianTaxCodes.partitaIvaRaw;
                     }
                     if (result.italianTaxCodes.codiceFiscale && !italianTaxCodes.codiceFiscale) {
                         italianTaxCodes.codiceFiscale = result.italianTaxCodes.codiceFiscale;
@@ -1969,6 +1993,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                         italianTaxCodes.partitaIva = tabResult.italianTaxCodes.partitaIva;
                         logger.info(`[TAB FALLBACK] ✓ Found P.IVA: ${italianTaxCodes.partitaIva}`);
                     }
+                    // BUG-8 #8.1: carry the rejected raw candidate too.
+                    if (tabResult.italianTaxCodes.partitaIvaRaw && !italianTaxCodes.partitaIva && !italianTaxCodes.partitaIvaRaw) {
+                        italianTaxCodes.partitaIvaRaw = tabResult.italianTaxCodes.partitaIvaRaw;
+                    }
                     if (tabResult.italianTaxCodes.codiceFiscale && !italianTaxCodes.codiceFiscale) {
                         italianTaxCodes.codiceFiscale = tabResult.italianTaxCodes.codiceFiscale;
                         logger.info(`[TAB FALLBACK] ✓ Found C.F.: ${italianTaxCodes.codiceFiscale}`);
@@ -2014,16 +2042,19 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     // email was found this run.
     // BUG-3: existingSocial lets it merge found socials per-key with the
     // snapshot's, since updates.social replaces the whole object on the put.
-    const updates = buildBusinessUpdates({
-        emailList, socialLinks, italianTaxCodes,
-        scrapedFrom: successfulPage, lastError,
-        existingSocial: business.social,
-    });
-
     // BUG-4: atomic merge onto the CURRENT DB record (not the job-start
     // snapshot), so enrichment landed during this job is never regressed. The
     // snapshot is the fallback only if the row was deleted mid-job.
-    await updateBusinessMerge(business.googleMapsUrl, updates, business);
+    // BUG-4 #4.3 / BUG-3 #3.1 / BUG-8 P2: build the patch INSIDE the tx from the
+    // CURRENT record — existingSocial/existingPartitaIva read `current`, so a
+    // concurrently-written social platform is not dropped and a run finding only
+    // an invalid raw P.IVA does not pollute col 54 when a valid one already exists.
+    await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
+        emailList, socialLinks, italianTaxCodes,
+        scrapedFrom: successfulPage, lastError,
+        existingSocial: current?.social,
+        existingPartitaIva: current?.partitaIva,
+    }), business);
 
     // Record business processing with email status (moved from start to end)
     const foundEmail = allEmails.size > 0;

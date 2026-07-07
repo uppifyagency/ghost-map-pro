@@ -43,7 +43,7 @@ import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
 // in-process retry in db.saveBusiness. See docs/feature/fix-area-search-save-error-swallow/rca.md.
 import { enqueueDeadLetter, drainDeadLetter, getDeadLetterCount } from '../lib/saveDeadLetter.js';
-import { extractPartitaIva } from '../lib/partitaIva.js';
+import { extractPartitaIvaWithRaw } from '../lib/partitaIva.js';
 import { syncToOpportuni } from '../lib/opportuni-auth.js';
 import {
     logger,
@@ -1497,9 +1497,27 @@ async function handleBusinessFound(business) {
             return { status: 'duplicate', id: normalizedUrl };
         }
 
-        // Save to database
-        await saveBusiness(business);
-        logger.info('[BUSINESS] Saved:', business.title);
+        // Save to database.
+        // BUG-4 #4.2 (2026-07-07): the `existing` lookup above is OUTSIDE any tx,
+        // so a concurrent writer (another observer save of the same card) could
+        // insert this row between the read and the write. A full-put here would
+        // clobber that concurrent insert. Persist through the SAME atomic
+        // read-modify-write the duplicate branch uses: inside the readwrite tx it
+        // re-reads the row and, if it now EXISTS (raced), fill-holes merges (never
+        // clobbers a populated field); if still absent, the `{}` fallback base
+        // makes fillHolesPatch emit every field → a clean insert. DLQ-on-failure
+        // is unchanged (the caller enqueues on throw, background/index.js).
+        const wroteKey = await updateBusinessMerge(
+            dbKey,
+            (current) => fillHolesPatch(current, business, ['googleMapsUrl']),
+            {}
+        );
+        // BUG-4 #4.2 (stats honesty): if a concurrent writer inserted this row
+        // between the outer read and the inner tx, fillHolesPatch found nothing to
+        // fill → no write (wroteKey === null). Report that as a duplicate so
+        // handleBusinessBatch's saved/duplicate counters stay truthful.
+        const inserted = wroteKey != null;
+        logger.info(inserted ? '[BUSINESS] Saved:' : '[BUSINESS] Raced to existing (no-op):', business.title);
         logger.info('[STEP 3] Email saved. Moving to next job...');
 
         // v9.10: post-save retry-queue drain. If a business_enrichment for
@@ -1525,7 +1543,7 @@ async function handleBusinessFound(business) {
         }
         */
 
-        return { status: 'saved', id: normalizedUrl };
+        return { status: inserted ? 'saved' : 'duplicate', id: normalizedUrl };
 
     } catch (error) {
         logger.error('[BUSINESS] Failed to save:', error);
@@ -2211,12 +2229,19 @@ function parseHTMLDirect(html, url) {
     // ITALIAN B2B FEATURE: Extract Partita IVA and Codice Fiscale
     // CRITICAL FIX: This was completely missing, causing 88% P.IVA loss!
     // ═══════════════════════════════════════════════════════════════════════════
-    const italianTaxCodes = { partitaIva: null, codiceFiscale: null };
+    const italianTaxCodes = { partitaIva: null, partitaIvaRaw: null, codiceFiscale: null };
 
     // Partita IVA — shared SSOT (lib/partitaIva.js): checksum-validated, handles
     // composite labels like "P.IVA/C.F. NNN" / "Cod.Fisc./Part.IVA/... NNN".
-    italianTaxCodes.partitaIva = extractPartitaIva(textContent);
+    // BUG-8 #8.1: also keep the rejected raw candidate (checksum false negative)
+    // so it reaches the CSV "Raw/Unvalidated" column instead of vanishing.
+    {
+        const piva = extractPartitaIvaWithRaw(textContent);
+        italianTaxCodes.partitaIva = piva.partitaIva;
+        italianTaxCodes.partitaIvaRaw = piva.partitaIvaRaw;
+    }
     if (italianTaxCodes.partitaIva) logger.info(`[FALLBACK] ✓ Found P.IVA: ${italianTaxCodes.partitaIva}`);
+    else if (italianTaxCodes.partitaIvaRaw) logger.info(`[FALLBACK] ⚠ P.IVA candidate failed checksum, kept as raw: ${italianTaxCodes.partitaIvaRaw}`);
 
     // Codice Fiscale pattern (16 alphanumeric chars with Italian structure)
     const cfPattern = /(?:C\.?\s*F\.?|Codice\s*Fiscale|Fiscal\s*Code)[:\s]*([A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])\b/gi;

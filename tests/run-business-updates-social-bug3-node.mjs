@@ -192,10 +192,56 @@ console.log('\n=== BUG-3.7: email-scraper-v2.js call sites use the safe merge (s
     // The safe accumulator is actually used at the capture sites.
     const mergeCalls = (src.match(/socialLinks\s*=\s*mergeSocialLinks\s*\(/g) || []).length;
     ok(`mergeSocialLinks used at >= 3 capture sites (found ${mergeCalls})`, mergeCalls >= 3);
-    // Both buildBusinessUpdates save sites pass the snapshot's social.
-    const existingSocialArgs = (src.match(/existingSocial\s*:\s*business\.social/g) || []).length;
-    ok(`both save sites pass existingSocial: business.social (found ${existingSocialArgs})`,
-        existingSocialArgs >= 2);
+
+    // BUG-3 #3.1 / BUG-4 #4.3 (2026-07-07): the save sites must resolve the social
+    // (and P.IVA raw) merge against the CURRENT db record read INSIDE the merge
+    // transaction — NOT the stale job-start snapshot. So they use the FUNCTION form
+    // updateBusinessMerge(key, (current) => buildBusinessUpdates({… existingSocial:
+    // current?.social …}), business). A save built from `business.social` (snapshot)
+    // would drop a platform a concurrent worker wrote after the snapshot.
+    ok('no save site builds from the STALE snapshot existingSocial: business.social',
+        !/existingSocial\s*:\s*business\.social/.test(src),
+        'must read current?.social inside the tx, not the job-start snapshot');
+    const currentSocialArgs = (src.match(/existingSocial\s*:\s*current\?\.social/g) || []).length;
+    ok(`>=3 save sites read existingSocial: current?.social (found ${currentSocialArgs})`,
+        currentSocialArgs >= 3);
+    const currentPivaArgs = (src.match(/existingPartitaIva\s*:\s*current\?\.partitaIva/g) || []).length;
+    ok(`>=3 save sites pass existingPartitaIva: current?.partitaIva (found ${currentPivaArgs})`,
+        currentPivaArgs >= 3);
+}
+
+console.log('\n=== BUG-4 #4.3 / social seam: buildBusinessUpdates merges over CURRENT social ===');
+{
+    // Concurrent writer added `instagram` to the DB AFTER the job snapshot; this
+    // run only re-found facebook. Passing the CURRENT social (as the function-form
+    // save now does) must preserve instagram.
+    const u = buildBusinessUpdates({
+        emailList: ['info@x.it'],
+        socialLinks: { facebook: 'https://facebook.com/x2' },
+        existingSocial: { facebook: 'https://facebook.com/x', instagram: 'https://instagram.com/x' },
+    });
+    eq('found facebook refreshed', u.social.facebook, 'https://facebook.com/x2');
+    eq('concurrently-added instagram preserved (read from current)', u.social.instagram, 'https://instagram.com/x');
+}
+
+console.log('\n=== BUG-8 P2: a run finding only a raw P.IVA must NOT pollute col 54 when a valid P.IVA already exists ===');
+{
+    // This run parsed only an invalid candidate; the CURRENT record already holds a
+    // checksum-valid P.IVA. Writing the raw would show a valid col 6 + noise col 54.
+    const polluting = buildBusinessUpdates({
+        emailList: [],
+        italianTaxCodes: { partitaIva: null, partitaIvaRaw: '12345678901' },
+        existingPartitaIva: '12345678903',   // valid P.IVA already stored
+    });
+    ok('no partitaIvaRaw written when a valid P.IVA already exists', !('partitaIvaRaw' in polluting));
+
+    // Contrast: no existing valid P.IVA → the raw IS surfaced (BUG-8 #8.1 intent).
+    const surfacing = buildBusinessUpdates({
+        emailList: [],
+        italianTaxCodes: { partitaIva: null, partitaIvaRaw: '12345678901' },
+        existingPartitaIva: null,
+    });
+    eq('raw surfaced when no valid P.IVA exists', surfacing.partitaIvaRaw, '12345678901');
 }
 
 console.log(`\n=== SUMMARY: ${pass} passed, ${fail} failed ===`);
