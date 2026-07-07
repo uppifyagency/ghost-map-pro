@@ -116,12 +116,23 @@ None as exports (IIFE, no module system). Surface is:
      escapes (L199). Pre-fix, basically every business website with
      a query string was silently dropped (Bar Pizzeria Anna fixture
      scanned 25 URLs, accepted 0).
-  4. **rating** + **reviewCount** (L217–L221): anchor on the structural
+  4. **rating** + **reviewCount** (L217–L239): anchor on the structural
      `null,null,null,<rating>,<reviewCount>` pb pattern. **2026-05-08
      fix:** prior `\b([1-5][.,]\d)\b` matched `1,4` inside
      `[null,1,4.9]` (array commas as decimal!) and returned 1.4 for a
      place actually rated 4.3. Anchored regex eliminates the 6+ false
-     positives that appear before the real rating block.
+     positives that appear before the real rating block. **BUG-2 /
+     DF-PARSE-1 fix (2026-07-07):** the anchor used `text.match()`
+     (FIRST match on the whole body), so a neighbour-place aggregate tuple
+     of the same shape serialized earlier (related-places carousel) made
+     the subject inherit the NEIGHBOUR's reviewCount (and the rating that
+     rides the same tuple). Now collects ALL tuples via `matchAll` and
+     prefers the one whose reviewCount is corroborated by a displayed
+     "<N> recensioni"/"<N> reviews" string (separators stripped so
+     "2.442 recensioni" corroborates raw `2442`); falls back to the first
+     tuple when nothing corroborates — single-place bodies keep prior
+     behaviour. Test mirror: `tests/run-reviews-count-bug2-node.mjs` (§c)
+     and `tests/run-detail-fields-parser-node.mjs` (§D, LAST-SYNCED).
   5. **hoursRaw** + **hoursDaysFound** (L241–L280): cluster-detection
      algorithm. Finds the 600-char window containing the maximum
      number of distinct day-name keys (mon/tue/.../sun). Required
@@ -133,14 +144,14 @@ None as exports (IIFE, no module system). Surface is:
      telemetry. `\b` after `ì` would fail (non-ASCII) — uses
      `(?![a-zA-Z])` lookahead instead (L250).
 
-> **⚠️ Downstream drop (2026-05-28 deep-research):** of the five extracted
-> fields, `reviewCount` (L220), `hoursRaw` (L275) and `hoursDaysFound`
-> (L276) **never reach the SW/DB**. The result travels back over
-> `gmp:detail:response`, but `observer.js:493-497` rebuilds a fresh
-> `fields` object carrying only `phone`/`website`/`address`/`rating`
-> before posting `business_enrichment`. So the `index.js:1551-1560` merge
-> for those 3 fields is dead code. Only `phone`/`website`/`address`/
-> `rating` are actually consumed. See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
+> **Downstream forwarding (updated 2026-07-07):** the 2026-05-28 note that
+> `reviewCount`/`hoursRaw`/`hoursDaysFound` "never reach the SW/DB" is now
+> STALE — the DEBT-CSV-1 fix (2026-06-11) added the whitelist forwards in
+> `observer.js:550-552` (`reviewCount`, `hoursRaw`, `hoursDaysFound` guarded
+> `!= null`), so all three now reach `business_enrichment` and the
+> `_doEnrichmentMerge` hole-filling in `background/index.js`. This is why the
+> BUG-2 / DF-PARSE-1 reviewCount correctness fix above matters end-to-end.
+> See `FINDINGS.md Appendix D (DEBT-CSV-1)`.
 
 ### HTTP layer (L289–L336)
 - `jitter()` (L289–L293) — promisified `setTimeout` for
@@ -250,6 +261,12 @@ None as exports (IIFE, no module system). Surface is:
     `=` / `&`. Pre-fix all URLs with query strings dropped.
   - **Rating anchor** (L204–L216): `null,null,null,X.Y,N` instead of
     bare `[1-5][.,]\d` (which matched array commas as decimals).
+- **BUG-2 / DF-PARSE-1** (2026-07-07, reviewCount anchor): replaced the
+  whole-body `text.match()` first-match with `matchAll` + display-count
+  corroboration, so a neighbour-place tuple serialized earlier can no longer
+  make the subject inherit its reviewCount/rating. Test:
+  `tests/run-reviews-count-bug2-node.mjs`. The SelectorEngine half of BUG-2
+  (list-card reviews strategies) is documented in `lib/SelectorEngine.md`.
 - **B2-4** (2026-05-10, L72–L75, L378–L389, L510–L520): broadcast
   kill-switch trips to ISOLATED → SW → sidepanel UI.
 - **OBS-1** (2026-05-17, L298–L304): set explicit `'AbortError'` reason

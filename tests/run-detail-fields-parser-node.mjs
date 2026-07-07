@@ -87,13 +87,24 @@ function extractHours(text) {
     return fields;
 }
 
-// LAST-SYNCED: 2026-05-08 with content/gmb/detail-fetcher.js
+// LAST-SYNCED: 2026-07-07 with content/gmb/detail-fetcher.js (BUG-2 / DF-PARSE-1).
+// Post-fix: gather ALL structural rating tuples and prefer the one whose
+// reviewCount is corroborated by a displayed "<N> recensioni"/"<N> reviews"
+// string (defends against a neighbour-place tuple serialized earlier in the
+// body winning a bare first-match); fall back to the first tuple otherwise.
 function extractRatingAndReviewCount(text) {
     const fields = {};
-    const m = text.match(/null,null,null,([1-5]\.\d),(\d{1,7})\b/);
-    if (m) {
-        fields.rating = parseFloat(m[1]);
-        fields.reviewCount = parseInt(m[2], 10);
+    const ratingTuples = [...text.matchAll(/null,null,null,([1-5]\.\d),(\d{1,7})\b/g)];
+    if (ratingTuples.length > 0) {
+        const displayedCounts = new Set();
+        for (const cm of text.matchAll(/(\d[\d.,]*)\s*(?:recension[ei]|reviews?)\b/gi)) {
+            const n = parseInt(cm[1].replace(/[.,]/g, ''), 10);
+            if (Number.isFinite(n)) displayedCounts.add(n);
+        }
+        const chosen = ratingTuples.find(t => displayedCounts.has(parseInt(t[2], 10)))
+            || ratingTuples[0];
+        fields.rating = parseFloat(chosen[1]);
+        fields.reviewCount = parseInt(chosen[2], 10);
     }
     return fields;
 }
