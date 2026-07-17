@@ -172,7 +172,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - Outer loop runs while `queue.length > 0 || activeJobs.size > 0`. Per iteration:
   1. **Circuit breaker check** (495): if open, either close-on-cooldown (496-500) **or** `await this.stop()` and schedule restart timer (BG-8 — must `await` stop() before tracking new timer or `_clearPendingTimers` would eat it).
   2. **Dynamic concurrency**: pull from `autoScaler.getConcurrency()` (540); sleep 100 ms if at cap.
-  3. **Burst limiter** (549): if `requestsInBurst >= burstLimit`, sleep until window resets.
+  3. **Burst limiter** (549): if `requestsInBurst >= burstLimit`, sleep until window resets. **F4 (ATP 2026-07-17):** an `if (this.isPaused) break;` sits right after the cooldown `sleep` — a `stop()`/`pause()` during the (up to 15 s) cooldown must not be overrun by the following `shift()`+dispatch (the top-of-loop guard only re-checks next iteration, one job too late).
   4. **Shift next job** (562); on empty + no actives → fire `onQueueEmpty` and break after 100 ms debounce.
   5. **Domain retry budget** (588): push to `failedJobs` with `reason: 'domain_rate_limited'` if exceeded.
   6. **Domain token** (604): if no token, push job back, re-sort by priority (M4-FLAW1), sleep 50 ms.

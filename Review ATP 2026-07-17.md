@@ -43,7 +43,7 @@
 | X2 | ☑ | 🟠/🟡 | Fallback non-corroborato detail-fetcher porta il rating di un VICINO nella cella CSV del soggetto | detail-fetcher.js:246-249 + enrichmentMerge.js:87 + data-exporter.js:392 | Position connascence + Primitive Obsession | KNOWN-OPEN (sotto-scopato) | CONFIRMED (meccanismo) |
 | W1 | ☑ | 🟡 | Merge social REPLACE-non-UNION → perde un URL già acquisito (no concorrenza) | businessUpdates.js:89,148 | Connascence of Algorithm (2 writer) | NEW | CONFIRMED |
 | W2 | ☑ | 🟡 | Enrichment resuscita riga cancellata via fallback `existing` | index.js:1646 (+1606) | Timing connascence | NEW | PLAUSIBLE |
-| F4 | ☐ | 🟡 | Un job dispatchato dopo lo Stop durante burst-cooldown | jobQueue.js:559-569→572,636 | Execution-order + Least Astonishment | NEW | CONFIRMED |
+| F4 | ☑ | 🟡 | Un job dispatchato dopo lo Stop durante burst-cooldown | jobQueue.js:559-569→572,636 | Execution-order + Least Astonishment | NEW | CONFIRMED |
 | F5 | ☑ | 🟡 | Persistenza active-job testata solo da mirror (non il codice reale, sequenziale) | run-jobqueue-active-job-persistence-node.mjs:20,56,153 | Tests-as-poka-yoke | NEW | CONFIRMED (test-gap) |
 | X3 | ☐ | 🟡 | reviewCount raggiunge il JSON export (non "DB-only") | ExportAPI.js:792-806 + detail-fetcher.js:237 | Balanced Abstraction (leaky export) | KNOWN-OPEN (scope) | CONFIRMED |
 | X4 | ☐ | 🟡 | Strategy rating accetta un numero "nudo" count-shaped ("1.234"→1.2) | SelectorEngine.js:147,376-382 | Meaning connascence | NEW | PLAUSIBLE |
@@ -54,8 +54,8 @@
 | E6 | ☐ | 🟡 | failed-modal `categorizeFailure`/label su email RAW → sotto-conta i falliti | failed-modal.js:144,494 | Connascence of Algorithm @ distance | KNOWN (5.4) | CONFIRMED |
 | AS-3 | ☐ | 🟡 | `cleanupTabs` untracka il ledger anche su close-failure reale + `openTabs` mai pruned | area-search.js:1234-1246 (+1140) | Connascence tra 2 tracker + SRP | NEW | PLAUSIBLE |
 | LC-4 | ☑ | 🟡 | `getStatistics()` eager → `{logIntervalSecs:120}` scartato → cadenza 60s | TabScraperFallback.js:114 vs index.js:376 | Ghost-config (= LC-1) | NEW | CONFIRMED |
-| LC-5 | ☐ | 🟡 | `AutoScaler.reset()` non resetta `_paused` → stop→reset da pausa freeza lo scaling | AutoScaler.js:397-412 | Reset-incompleteness / state leak | NEW | PLAUSIBLE (dormiente) |
-| LC-6 | ☐ | 🟡 | `SessionPool.retiredSessionIds` cresce non-limitato per SW-lifetime | SessionPool.js:304,554 | Resource leak / SRP | NEW | CONFIRMED (basso impatto) |
+| LC-5 | ☑ | 🟡 | `AutoScaler.reset()` non resetta `_paused` → stop→reset da pausa freeza lo scaling | AutoScaler.js:397-412 | Reset-incompleteness / state leak | NEW | PLAUSIBLE (dormiente) |
+| LC-6 | ☑ | 🟡 | `SessionPool.retiredSessionIds` cresce non-limitato per SW-lifetime | SessionPool.js:304,554 | Resource leak / SRP | NEW | CONFIRMED (basso impatto) |
 | E2 | ☐ | ℹ️ | Residuo §5.1 in realtà già chiuso (`bd1b2a1`); body rimanenze.md §5.1 contraddice la sua tabella | rimanenze.md §5.1 | Doc drift | RICONCILIAZIONE | — |
 
 ---

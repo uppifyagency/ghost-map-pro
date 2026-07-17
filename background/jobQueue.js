@@ -585,6 +585,12 @@ export class JobQueue {
                             const waitTime = this.burstCooldownMs - timeSinceBurst;
                             logger.info(`[QUEUE] Burst limit reached, cooling down for ${Math.round(waitTime / 1000)}s`);
                             await sleep(waitTime);
+                            // F4 (ATP 2026-07-17): a stop()/pause() during the (up to
+                            // 15s) burst cooldown must not be overrun. Without this
+                            // the loop falls straight through to shift()+dispatch and
+                            // runs one extra job after Stop — the top-of-loop guard
+                            // only re-checks at the NEXT iteration, too late.
+                            if (this.isPaused) break;
                         }
                         // Reset burst counter
                         this.requestsInBurst = 0;

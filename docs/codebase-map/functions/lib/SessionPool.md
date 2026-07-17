@@ -32,7 +32,7 @@ None. All side effects flow through `initialize()` / `startAutoPersist()`.
 #### Instance state (constructor, line 81)
 - Config: `maxPoolSize` (default 20), `maxUsageCount` (30), `maxErrorScore` (3), `maxAgeSecs` (3600), `maxMemoryBytes` (50 * 1024 * 1024). All use `??` (BUG-SP-Falsy-Defaults, lines 83–98).
 - `sessions: Map<string, Session>` (line 101) — id → session.
-- `retiredSessionIds: Set<string>` (line 102) — every id that has ever left the pool.
+- `retiredSessionIds: Set<string>` (line 102) — tombstones for ids that have left the pool. **LC-6 (ATP 2026-07-17):** FIFO-bounded to `MAX_RETIRED_SESSION_IDS = 1000` via `_recordRetiredId(id)` (the only writer; the 3 add-sites — `retire` ×2, LRU eviction — route through it). Was unbounded for the SW lifetime (~40 B/retired session). Safe to evict the oldest: `markGood`/`markBad` also backstop on `!this.sessions.get(id)`, and ids are unique so an evicted tombstone never recurs; the cap dwarfs any in-flight op count (maxConcurrency ≈ 5).
 - `fingerprintGenerator: FingerprintGenerator` (line 109) — preconfigured to Chrome/Firefox/Edge × Windows/macOS × `it-IT`/`en-US` desktop.
 - `stats: {sessionsCreated, sessionsRetired, totalRequests, blockedDetections, goodMarks, badMarks, statusCodeHits: Map<number, number>}` (lines 117–126).
 

@@ -59,7 +59,7 @@ None.
 - Toggle `this._paused`. **LIB-6** wires this flag into `evaluate`.
 
 #### `stop()` — after `pause()` (LC-3, ATP 2026-07-17)
-- **Intentionally a no-op** (debug log only). Exists to honour the `shutdownInfrastructure` contract so `_recordMiswire('autoScaler')` no longer fires on every `onSuspend` (poisoned poka-yoke telemetry). It must NOT delegate to `pause()`: `onSuspend` can be cancelled with the SW/module singleton kept alive, production has no `resume()` call-site, and `reset()` does not clear `_paused` (LC-5) — pausing here would freeze adaptive scaling for the SW lifetime.
+- **Intentionally a no-op** (debug log only). Exists to honour the `shutdownInfrastructure` contract so `_recordMiswire('autoScaler')` no longer fires on every `onSuspend` (poisoned poka-yoke telemetry). It must NOT delegate to `pause()`: `onSuspend` can be cancelled with the SW/module singleton kept alive, and production has no `resume()` call-site — pausing here would freeze adaptive scaling until the next `reset()` (the only production `_paused`-clearer since LC-5, and a cancelled onSuspend does not trigger one).
 
 #### `hasCapacity(currentActive)` — line 310
 - Returns `currentActive < this.desiredConcurrency`.
@@ -71,7 +71,7 @@ None.
 - Returns `{currentConcurrency, desiredConcurrency, minConcurrency, maxConcurrency, successRate, weightedSuccessRate, windowSize, ...stats, timeSinceLastScaleUp, timeSinceLastScaleDown, timeSinceLastError}`.
 
 #### `reset()` — line 346
-- Restores constructor-time state: concurrencies, empty `successWindow`, zeroed timestamps, and zeroed `stats` (with `peakConcurrency`/`lowestConcurrency` reset to `desiredConcurrency`).
+- Restores constructor-time state: concurrencies, empty `successWindow`, zeroed timestamps, and zeroed `stats` (with `peakConcurrency`/`lowestConcurrency` reset to `desiredConcurrency`). **LC-5 (ATP 2026-07-17):** also clears `_paused` — a partial reset that left `_paused=true` would leave `evaluate()` frozen for the SW lifetime (it early-returns while paused). `resetAutoScaler()` is called from `factoryReset()`, which independently wants everything un-paused.
 
 #### `toString()` — line 367
 - Compact log-friendly summary: `Concurrency: X/MAX | Success: NN% | ↑U ↓D`.
