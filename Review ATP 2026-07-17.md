@@ -41,13 +41,13 @@
 | AS-2 | ☑ | 🟠 | Popup orfana su race `WINDOW_CREATE_TIMEOUT` (create risolve dopo il reject) | area-search.js:1120-1145 | Timing connascence (side-effect vs tracking) | NEW | CONFIRMED (latente) |
 | F3 | ☑ | 🟠 | `swState.patch()` get-then-set non atomico → patch concorrenti perdono un campo | swState.js:111-122 + website-extractor.js:97,114,129,307 | Timing connascence + CQS | NEW | PLAUSIBLE |
 | X2 | ☑ | 🟠/🟡 | Fallback non-corroborato detail-fetcher porta il rating di un VICINO nella cella CSV del soggetto | detail-fetcher.js:246-249 + enrichmentMerge.js:87 + data-exporter.js:392 | Position connascence + Primitive Obsession | KNOWN-OPEN (sotto-scopato) | CONFIRMED (meccanismo) |
-| W1 | ☐ | 🟡 | Merge social REPLACE-non-UNION → perde un URL già acquisito (no concorrenza) | businessUpdates.js:89,148 | Connascence of Algorithm (2 writer) | NEW | CONFIRMED |
-| W2 | ☐ | 🟡 | Enrichment resuscita riga cancellata via fallback `existing` | index.js:1646 (+1606) | Timing connascence | NEW | PLAUSIBLE |
+| W1 | ☑ | 🟡 | Merge social REPLACE-non-UNION → perde un URL già acquisito (no concorrenza) | businessUpdates.js:89,148 | Connascence of Algorithm (2 writer) | NEW | CONFIRMED |
+| W2 | ☑ | 🟡 | Enrichment resuscita riga cancellata via fallback `existing` | index.js:1646 (+1606) | Timing connascence | NEW | PLAUSIBLE |
 | F4 | ☐ | 🟡 | Un job dispatchato dopo lo Stop durante burst-cooldown | jobQueue.js:559-569→572,636 | Execution-order + Least Astonishment | NEW | CONFIRMED |
 | F5 | ☑ | 🟡 | Persistenza active-job testata solo da mirror (non il codice reale, sequenziale) | run-jobqueue-active-job-persistence-node.mjs:20,56,153 | Tests-as-poka-yoke | NEW | CONFIRMED (test-gap) |
 | X3 | ☐ | 🟡 | reviewCount raggiunge il JSON export (non "DB-only") | ExportAPI.js:792-806 + detail-fetcher.js:237 | Balanced Abstraction (leaky export) | KNOWN-OPEN (scope) | CONFIRMED |
 | X4 | ☐ | 🟡 | Strategy rating accetta un numero "nudo" count-shaped ("1.234"→1.2) | SelectorEngine.js:147,376-382 | Meaning connascence | NEW | PLAUSIBLE |
-| BR-4 | ☐ | 🟡 | `takeIfReady` droppa-poi-merge → un throw perde l'enrichment | index.js:1527-1534 + enrichmentRetryQueue.js:137-145 | CQS (query muta) + Execution-order | NEW | PLAUSIBLE |
+| BR-4 | ☑ | 🟡 | `takeIfReady` droppa-poi-merge → un throw perde l'enrichment | index.js:1527-1534 + enrichmentRetryQueue.js:137-145 | CQS (query muta) + Execution-order | NEW | PLAUSIBLE |
 | E3 | ☑ | 🟡 | Wrapper Excel `="…"` su Phone/P.IVA/CF assente in ExportAPI (stesso record → cella diversa) | ExportAPI.js:606,610,611 vs data-exporter.js:362,366,367 | Connascence of Algorithm + Least Astonishment | NEW | CONFIRMED |
 | E4 | ☐ | 🟡 | `exportAsJSON` tiene `emailScraped:true` con email vuota, senza status derivato | ExportAPI.js:792-795 | CQS / coerenza status | NEW | PLAUSIBLE |
 | E5 | ☑ | 🟡 | `exportAsMarkdown` escapa `\|` solo su title/category, non website/phone → MD column-shift | ExportAPI.js:730-735 | Escaping divergente | NEW | CONFIRMED |
