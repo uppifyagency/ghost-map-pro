@@ -13,7 +13,8 @@ selector strategy decay (R10), error categorisation, and memory peak.
   a no-op and `persist()` wrote unread data. Telemetry is ephemeral by design;
   re-instating persistence would reintroduce the anti-pattern.
 - **Exports**: `setSessionPoolForStats`, `CrawlerStatistics` (class),
-  `getStatistics`, `resetStatistics`, default `CrawlerStatistics`.
+  `getStatistics`, `configureStatistics` (LC-4, ATP 2026-07-17: authoritative reconfigure),
+  `resetStatistics`, `resetStatisticsForTest`, default `CrawlerStatistics`.
 
 ## Module-level
 
@@ -23,7 +24,9 @@ selector strategy decay (R10), error categorisation, and memory peak.
 | `setSessionPoolForStats(sessionPool)` | 30-33 | Register SessionPool for `getStats()` to pull session counters from it |
 | `_instance` (singleton) | 1088 | Backing var for `getStatistics()` |
 | `getStatistics(options)` | 1095-1100 | Lazy singleton accessor |
-| `resetStatistics()` | 1110-1115 | SL-002 — calls `reset()` then `stop()` |
+| `configureStatistics(options)` | 1119-1135 | LC-4 (ATP 2026-07-17): authoritative reconfigure — creates or reconfigures live instance, guaranteeing config wins |
+| `resetStatistics()` | 1140-1146 | SL-002 — calls `reset()` then `stop()` |
+| `resetStatisticsForTest()` | 1149-1155 | Test-only reset — stop + nullify |
 
 ## `CrawlerStatistics` — Public API
 
@@ -32,7 +35,8 @@ selector strategy decay (R10), error categorisation, and memory peak.
 | Method | Lines | Notes |
 |---|---|---|
 | `constructor(options)` | 72-80 | `logIntervalSecs ?? 60`, calls `reset()` |
-| `reset()` | 85-180 | Re-initialises every counter (see Metrics table) |
+| `reconfigure(options)` | 83-100 | LC-4 (ATP 2026-07-17): re-apply config to live instance (mirror of AutoScaler.reconfigure). Overwrites only keys present in `options` via generic `Object.keys()` loop. Does NOT re-arm timer (called before `start()` in real init sequence). |
+| `reset()` | 105-180 | Re-initialises every counter (see Metrics table) |
 | `start()` | 186-213 | Guarded by `_isStarted` to prevent leak from duplicate calls. Starts `setInterval(logProgress + every 5th call logCrawleeStats, logIntervalSecs * 1000)` |
 | `stop()` | 218-227 | Clears interval, resets `_isStarted` so restart is allowed |
 

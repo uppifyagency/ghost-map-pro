@@ -23,9 +23,9 @@
 - `AreaSearch` default from `./area-search.js` — Tile-search controller (singleton class).
 - `extractMissingWebsites, pauseWebsiteExtraction, resumeWebsiteExtraction, stopWebsiteExtraction, getWebsiteExtractionStatus` from `./website-extractor.js`.
 - `ExportAPI, cleanupInvalidWebhooks, API_MESSAGE_TYPES` from `../lib/ExportAPI.js` — REST-style external API surface. **BUG-1 NEW-2 (commit `bbc5eab+`, 2026-05-27):** added `cleanupInvalidWebhooks` import for retroactive webhook re-validation at SW init (closes the gap where webhooks registered under the pre-fix `isPrivateOrSpecialAddr` remain armed in `chrome.storage.local` across SW evictions).
-- `resetStatistics, getStatistics, setSessionPoolForStats` from `../lib/Statistics.js` — telemetry singleton.
+- `resetStatistics, getStatistics, setSessionPoolForStats, configureStatistics` from `../lib/Statistics.js` — telemetry singleton (LC-4, ATP 2026-07-17: `configureStatistics` is authoritative init).
 - `resetSessionPool, initializeSessionPool, shutdownSessionPool` from `../lib/SessionPool.js`.
-- `initializeSystemMonitor, stopSystemMonitor, getSystemMonitor` from `../lib/SystemMonitor.js`.
+- `initializeSystemMonitor, stopSystemMonitor, getSystemMonitor, configureSystemMonitor` from `../lib/SystemMonitor.js` (LC-1, ATP 2026-07-17: `initializeSystemMonitor` routes through authoritative `configureSystemMonitor`).
 - `getAutoScaler` from `../lib/AutoScaler.js`.
 - `container` from `../lib/ServiceContainer.js` — DI registry.
 - `robotsCompliance` from `../lib/RobotsCompliance.js`.

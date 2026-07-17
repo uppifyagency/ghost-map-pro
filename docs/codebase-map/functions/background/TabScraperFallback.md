@@ -8,7 +8,7 @@
 - `CONFIG` from `../lib/config.js` — supplies `CONFIG.tabFallback.pagePriorities` (page-priority list) and `CONFIG.extraction.email.{pattern,blacklist}`.
 - `logger, sleep` from `../lib/utils.js` — structured logging + Promise-based sleep.
 - `getSessionPool` from `../lib/SessionPool.js` — imported but currently held only as `const sessionPool = getSessionPool()` (line 88); **never read** in the rest of the file (dead reference candidate).
-- `getStatistics` from `../lib/Statistics.js` — used once at line 743 (`statistics.recordEmail(true)`).
+- `getStatistics` from `../lib/Statistics.js` — used via lazy getter `_getStats()` (LC-4, ATP 2026-07-17; was eager, now lazy to avoid first-config-wins race).
 - ~~`emailScraper` default-import~~ REMOVED (§3.D.3 cycle break, 2026-06-11): the HIGH-003 circuit functions now arrive via the injectable `_circuit` hooks (fail-open defaults) — `setCircuitHooks({isCircuitOpen, recordCircuitFailure})` is called by `email-scraper-v2` (this module's only importer) at module-eval time. This was the only import cycle in the codebase; eslint `import/no-cycle` is now ERROR.
 - `createSessionState` from `../lib/swState.js` (line 107) — builds the eviction-safe ledger.
 

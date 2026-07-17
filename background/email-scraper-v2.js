@@ -71,7 +71,16 @@ setCircuitHooks({ isCircuitOpen, recordCircuitFailure });
 
 // Eager init for singletons WITHOUT storage-restore semantics:
 const navigationHooks = getNavigationHooks();
-const systemMonitor = getSystemMonitor();
+
+// LC-1 (ATP 2026-07-17): SystemMonitor is NO LONGER fetched eagerly here.
+// The old eager `const systemMonitor = getSystemMonitor()` ran during the
+// import phase — BEFORE index.js initialize() calls initializeSystemMonitor()
+// with the authoritative {onCritical,...} — and won the first-config-wins race,
+// so the anti-OOM callbacks were silently dropped (mirror of the Forensic #9
+// AutoScaler fix documented just below). Resolve lazily.
+function _getSystemMonitor() {
+    return getSystemMonitor();
+}
 
 // Forensic #9 (2026-06-11): AutoScaler is NO LONGER fetched eagerly here.
 // The old `const autoScaler = getAutoScaler()` at module load ran during the

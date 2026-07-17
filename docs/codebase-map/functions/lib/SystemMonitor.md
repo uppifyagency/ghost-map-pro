@@ -15,7 +15,9 @@ concurrency.
   `setInterval` driving snapshots dies with the SW and must be re-armed
   via `initialize()` on next wake.
 - **Exports**: class `SystemMonitor`, `getSystemMonitor`,
-  `initializeSystemMonitor`, `stopSystemMonitor`, default `SystemMonitor`.
+  `configureSystemMonitor` (LC-1, ATP 2026-07-17: authoritative reconfigure),
+  `initializeSystemMonitor`, `stopSystemMonitor`, `resetSystemMonitorForTest`,
+  default `SystemMonitor`.
 
 ## Module-level
 
@@ -23,8 +25,10 @@ concurrency.
 |---|---|---|
 | `_instance` | 485 | Singleton backing var |
 | `getSystemMonitor(options)` | 492-497 | Lazy singleton |
-| `initializeSystemMonitor(options)` | 504-510 | Returns started monitor |
-| `stopSystemMonitor()` | 515-519 | Stop singleton if present |
+| `configureSystemMonitor(options)` | 529-546 | LC-1 (ATP 2026-07-17): authoritative reconfigure — creates or reconfigures live instance, guaranteeing config wins |
+| `initializeSystemMonitor(options)` | 553-560 | Routes through `configureSystemMonitor()`, returns started monitor |
+| `stopSystemMonitor()` | 564-568 | Stop singleton if present |
+| `resetSystemMonitorForTest()` | 571-577 | Test-only reset — stop + nullify |
 
 ## `SystemMonitor` — Public API
 
@@ -33,8 +37,9 @@ concurrency.
 | Method | Lines | Purpose |
 |---|---|---|
 | `constructor(options)` | 38-68 | Sets thresholds + callbacks; initialises `snapshots[]`, `lastState='normal'`, `stateChangedAt=now` |
-| `start()` (async) | 77-87 | Idempotent (`isRunning` guard); arms `setInterval(_takeSnapshot, snapshotIntervalMs)` + immediate snapshot |
-| `stop()` | 92-99 | Clears interval, `isRunning = false` |
+| `reconfigure(options)` | 71-100 | LC-1 (ATP 2026-07-17): re-apply config to live instance (mirror of AutoScaler.reconfigure). Overwrites only keys present in `options`; does NOT re-arm timer. Called by `configureSystemMonitor()` |
+| `start()` (async) | 110-120 | Idempotent (`isRunning` guard); arms `setInterval(_takeSnapshot, snapshotIntervalMs)` + immediate snapshot |
+| `stop()` | 125-132 | Clears interval, `isRunning = false` |
 | `forceSnapshot()` (async) | 457-459 | Manual `_takeSnapshot()` |
 | `clearHistory()` | 464-468 | Resets `snapshots[]`, `lastState='normal'`, `stateChangedAt=now` |
 

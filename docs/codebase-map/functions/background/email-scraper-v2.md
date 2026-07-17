@@ -13,7 +13,8 @@
 - `buildBusinessUpdates`, `mergeSocialLinks` (`../lib/businessUpdates.js`) — PIVA-01 + BUG-3; `buildBusinessUpdates` builds the DB `updates` object, omitting `partitaIva`/`codiceFiscale`/`social` when nothing was FOUND this run (BUG-3: the parser's null-filled 6-key social shape no longer counts as "found") and merging found socials per-key with the snapshot's via the `existingSocial` arg, so a failed re-scrape can't clobber prior enrichment (`updateBusiness` is a full put). Used at both save sites in `scrapeEmailForBusiness`. `mergeSocialLinks` is the null-safe intra-job social accumulator used at the three capture sites (homepage line 1539, page loop line 1744, tab fallback line 1957) — found values accumulate, null/empty keys never overwrite.
 - `setupOffscreenDocument` (`./offscreen-manager.js`) — HIGH FIX #5 ensures offscreen doc exists before message dispatch.
 - `getStatistics` (`../lib/Statistics.js`) — only as a fallback inside `_getStats`; primary access goes through DI container.
-- `getNavigationHooks`, `getAutoScaler`, `getSystemMonitor` — eager singletons (no storage-restore semantics).
+- `getNavigationHooks`, `getAutoScaler` — eager singletons (no storage-restore semantics).
+- `getSystemMonitor` (LC-1, ATP 2026-07-17) — NOW LAZY via `_getSystemMonitor()` (was eager, won the first-config-wins race).
 - `scrapeWithTab`, `shouldRetryWithTab` (`./TabScraperFallback.js`) — Tab-based JS-rendering fallback.
 - `container` (`../lib/ServiceContainer.js`) — DI surface; SessionPool/Statistics resolved through it.
 - `robotsCompliance` (`../lib/RobotsCompliance.js`) — robots.txt gate.
@@ -49,7 +50,8 @@
 ### Module-level state
 - `_circuitBreakerState` (line 142) — `createSessionState('email_circuit_breaker.v1', {})`; the entire breaker table. Shape per domain: `{ failures, openedAt, halfOpen, halfOpenAttempts, lastError, updatedAt }`.
 - `_circuitMutex` (line 157) — single `Mutex` serializing every breaker mutation (BG-2, BG-14).
-- `navigationHooks`, `autoScaler`, `systemMonitor` (lines 59-61) — eager DI singletons.
+- `navigationHooks`, `autoScaler` (lines 59-60) — eager DI singletons.
+- `_getSystemMonitor()` (lines 71-73) — lazy getter; SystemMonitor moved from eager to lazy (LC-1, ATP 2026-07-17).
 - `currentUserAgentIndex` (line 596) — rotating index for the legacy sync header helper.
 
 ### Singletons / classes

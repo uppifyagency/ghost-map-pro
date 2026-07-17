@@ -85,7 +85,7 @@ import {
 // BUG-016 FIX: Import reset functions for factory reset
 // CRAWLEE FEATURE 1.1: Import getStatistics for retry histogram
 // CRAWLEE PHASE 2.2: Import initializeSessionPool for persistence
-import { resetStatistics, getStatistics, setSessionPoolForStats } from '../lib/Statistics.js';
+import { resetStatistics, getStatistics, setSessionPoolForStats, configureStatistics } from '../lib/Statistics.js';
 import { resetSessionPool, initializeSessionPool, shutdownSessionPool } from '../lib/SessionPool.js';
 
 // v9.12 Wave 1: detail-fetch enrichment telemetry. Counts hit/miss for
@@ -373,7 +373,7 @@ async function initialize() {
         // B4-1 fix: Statistics also wired here so email-scraper-v2.js _getStats()
         // can resolve via container instead of eager-init at module load.
         // setSessionPoolForStats wires Statistics → SessionPool integration.
-        const statistics = getStatistics({ logIntervalSecs: 120 });
+        const statistics = configureStatistics({ logIntervalSecs: 120 });
         setSessionPoolForStats(sessionPool);
         container.register('statistics', statistics);
         logger.info('Statistics initialized + SessionPool wired + DI registered');
