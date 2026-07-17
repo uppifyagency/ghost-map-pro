@@ -1167,10 +1167,15 @@ async function handleMessage(message, sender) {
 
             // ========== AREA SEARCH (TURBO MODE) ==========
 
-            case 'start_area_search':
-                // P1 FIX: Start keep-alive to prevent SW termination during long sessions
-                startKeepAlive('area-search');
-                return await AreaSearch.start(payload);
+            case 'start_area_search': {
+                // AS-1 (ATP 2026-07-17): arm the keepalive only on a CONFIRMED start —
+                // the three startTurboV3 early-returns (already_running, validation_failed,
+                // location-not-found) never reach finishTurbo→stopKeepAlive, so arming
+                // first leaked a sticky 30s alarm on every failed start.
+                const res = await AreaSearch.start(payload);
+                if (res?.status === 'started') startKeepAlive('area-search');
+                return res;
+            }
 
             case 'pause_area_search':
                 return AreaSearch.pause();

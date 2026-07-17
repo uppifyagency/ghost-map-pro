@@ -115,7 +115,11 @@ checkTrue('hours telemetry still keyed on f.hoursRaw (stays in index.js _doEnric
 // lands UNESCAPED in the CSV Reviews cell — the merge must type-validate the
 // numerics (EXP-01 standard, same trust boundary as lat/lng above it).
 checkTrue('merge type-guards f.reviewCount (number, finite, >= 0 — formula-injection hardening)',
-    /typeof f\.reviewCount === 'number' && Number\.isFinite\(f\.reviewCount\) && f\.reviewCount >= 0/.test(emSrc));
+    // BR-3 (ATP 2026-07-17): the inline numeric guard moved to the shared
+    // predicate isPlausibleReviewCount (lib/rangeGuards.js) — same semantics,
+    // pinned behaviourally by tests/run-atp-medium-as1-as2-br2-br3-node.mjs.
+    /isPlausibleReviewCount\(f\.reviewCount\)/.test(emSrc)
+    || /typeof f\.reviewCount === 'number' && Number\.isFinite\(f\.reviewCount\) && f\.reviewCount >= 0/.test(emSrc));
 checkTrue('merge type-guards f.hoursDaysFound (number, finite)',
     /typeof f\.hoursDaysFound === 'number' && Number\.isFinite\(f\.hoursDaysFound\)/.test(emSrc));
 

@@ -8,7 +8,7 @@
 **Legenda:** 🔴 HIGH · 🟠 MEDIUM · 🟡 LOW · ℹ️ info/riconciliazione · Stato: ☐ APERTO · ☑ CHIUSO
 
 **Chiusure 2026-07-17 (loop v2 contract-driven):** cluster C1 `6c66446` (F1+F2+F3+F5) · cluster C3 `ffb4ab5` (LC-1+LC-4) · cluster C2 `7d3b4ae` (BR-1+E1+E3+E5) · test RED `241e89c`. Gate finali: suite 129/129, probe 28/28.
-**Chiusure 2026-07-17 (lotto MEDIUM):** cluster M-C1 `280923a` (X1+X2, test RED `62967e7`) · cluster M-C2 (LC-2 backoff esponenziale `cooldownMultiplier` ×2 cap ×16 + LC-3 `AutoScaler.stop()` no-op deliberato — la delega a `pause()` è stata refutata in review: suspend annullata + nessun `resume()` in produzione = scaling congelato; test RED `3480a58`). Gate: suite 131/131, probe 28/28.
+**Chiusure 2026-07-17 (lotto MEDIUM):** cluster M-C1 `280923a` (X1+X2, test RED `62967e7`) · cluster M-C2 `714f919` (LC-2 backoff esponenziale `cooldownMultiplier` ×2 cap ×16 + LC-3 `AutoScaler.stop()` no-op deliberato — la delega a `pause()` è stata refutata in review: suspend annullata + nessun `resume()` in produzione = scaling congelato; test RED `3480a58`) · cluster M-C3 (AS-1 keepalive armato solo su `status==='started'` + AS-2 `_bindOrphanWindowCleanup` sul create late-resolved + BR-2 canary drift JSPB con `payload.drift` + BR-3 `lib/rangeGuards.js` SSOT su entrambi i seam bridge; test RED `d6639ab`). Gate finali lotto MEDIUM: suite 132/132, probe 28/28. **Tutti i 10 MEDIUM chiusi.**
 
 ---
 
@@ -35,10 +35,10 @@
 | E1 | ☑ | 🟠 | `ExportAPI.exportAsCSV` Rating/Reviews non escapati → riapre F8 sul path API-key | ExportAPI.js:612,616 | Connascence of Algorithm @ distance | NEW | CONFIRMED (byte-level) |
 | LC-2 | ☑ | 🟠 | Breaker email senza backoff esponenziale → re-probe cadenza fissa infinita | email-scraper-v2.js:388-396 vs CircuitBreaker.js:340,436 | Connascence of Algorithm @ distance | NEW (divergent dup) | CONFIRMED |
 | LC-3 | ☑ | 🟠 | `shutdownInfrastructure` chiama `autoScaler.stop()` inesistente → telemetria mis-wire avvelenata | infrastructure.js:156-162 vs AutoScaler.js (no stop) | Least Astonishment + Name connascence | NEW | CONFIRMED |
-| BR-2 | ☐ | 🟠 | Indici JSPB: telemetria solo per drift totale; drift parziale mappa valori errati in 27 colonne, muto | maps-state-watcher.js:368-431 vs 565-569 | Position connascence Google↔ext | NEW | CONFIRMED |
-| BR-3 | ☐ | 🟠 | Bridge state-map senza clamp range coord/rating → riga droppata in silenzio | observer.js:1132-1133,1165-1166 | Asimmetria / Least Astonishment | NEW | PLAUSIBLE |
-| AS-1 | ☐ | 🟠 | Keepalive alarm leaka a ogni `start_area_search` fallito | index.js:1170-1173 + area-search.js:947-952,965-966 | Timing connascence cross-module + CQS | NEW | CONFIRMED |
-| AS-2 | ☐ | 🟠 | Popup orfana su race `WINDOW_CREATE_TIMEOUT` (create risolve dopo il reject) | area-search.js:1120-1145 | Timing connascence (side-effect vs tracking) | NEW | CONFIRMED (latente) |
+| BR-2 | ☑ | 🟠 | Indici JSPB: telemetria solo per drift totale; drift parziale mappa valori errati in 27 colonne, muto | maps-state-watcher.js:368-431 vs 565-569 | Position connascence Google↔ext | NEW | CONFIRMED |
+| BR-3 | ☑ | 🟠 | Bridge state-map senza clamp range coord/rating → riga droppata in silenzio | observer.js:1132-1133,1165-1166 | Asimmetria / Least Astonishment | NEW | PLAUSIBLE |
+| AS-1 | ☑ | 🟠 | Keepalive alarm leaka a ogni `start_area_search` fallito | index.js:1170-1173 + area-search.js:947-952,965-966 | Timing connascence cross-module + CQS | NEW | CONFIRMED |
+| AS-2 | ☑ | 🟠 | Popup orfana su race `WINDOW_CREATE_TIMEOUT` (create risolve dopo il reject) | area-search.js:1120-1145 | Timing connascence (side-effect vs tracking) | NEW | CONFIRMED (latente) |
 | F3 | ☑ | 🟠 | `swState.patch()` get-then-set non atomico → patch concorrenti perdono un campo | swState.js:111-122 + website-extractor.js:97,114,129,307 | Timing connascence + CQS | NEW | PLAUSIBLE |
 | X2 | ☑ | 🟠/🟡 | Fallback non-corroborato detail-fetcher porta il rating di un VICINO nella cella CSV del soggetto | detail-fetcher.js:246-249 + enrichmentMerge.js:87 + data-exporter.js:392 | Position connascence + Primitive Obsession | KNOWN-OPEN (sotto-scopato) | CONFIRMED (meccanismo) |
 | W1 | ☐ | 🟡 | Merge social REPLACE-non-UNION → perde un URL già acquisito (no concorrenza) | businessUpdates.js:89,148 | Connascence of Algorithm (2 writer) | NEW | CONFIRMED |

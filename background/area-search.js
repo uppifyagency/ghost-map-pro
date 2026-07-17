@@ -1019,6 +1019,26 @@ async function startTurboV3(config) {
 // =====================================================
 
 /**
+ * AS-2 (ATP 2026-07-17): when the WINDOW_CREATE_TIMEOUT race is lost, the
+ * underlying chrome.windows.create may still resolve later, opening a popup
+ * that was never tracked (openTabs/ledger fill only on the race-win branch)
+ * and therefore survives _closeOrphanWindows. Bind the late window to its
+ * own removal. All failures are swallowed — this is best-effort cleanup.
+ * Exported for tests/run-atp-medium-as1-as2-br2-br3-node.mjs.
+ */
+function _bindOrphanWindowCleanup(windowPromise) {
+    Promise.resolve(windowPromise)
+        .then((w) => {
+            if (w?.id) {
+                console.warn(`[TAB] Closing late-created orphan window ${w.id} (create resolved after timeout)`);
+                return chrome.windows.remove(w.id);
+            }
+            return undefined;
+        })
+        .catch(() => { /* late reject or remove-failure: nothing to clean */ });
+}
+
+/**
  * Create tabs with timeout, error recovery, and failure tracking
  * SECURITY: Prevents resource exhaustion from stuck tab creations
  * @param {Array} batch - Array of search objects
@@ -1081,6 +1101,8 @@ async function createTabsWithRecovery(batch) {
         // Reset circuit wait counter on successful proceed
         circuitWaitAttempts = 0;
 
+        let windowPromise = null;
+
         try {
             // HUMANIZATION: Add delay between tab opens (except first)
             if (i > 0) {
@@ -1110,7 +1132,7 @@ async function createTabsWithRecovery(batch) {
             // "active" tab of its window. Chrome does NOT throttle active tabs,
             // so all tabs scroll at full speed in parallel!
             // ═══════════════════════════════════════════════════════════════════
-            const windowPromise = chrome.windows.create({
+            windowPromise = chrome.windows.create({
                 url: jitteredUrl,
                 type: 'popup',           // Popup window - each is the active tab, no throttling!
                 width: 600,              // Compact size (was causing full-screen windows)
@@ -1150,6 +1172,13 @@ async function createTabsWithRecovery(batch) {
             const errorMsg = error.message || 'unknown';
             console.warn(`[TAB] Failed to create tab for "${search.keyword}": ${errorMsg}`);
             failedSearches.push({ search, error: errorMsg });
+
+            // AS-2 (ATP 2026-07-17): the raced chrome.windows.create can STILL
+            // resolve after the timeout rejection — bind the late window to its
+            // own cleanup so it can't survive as an untracked orphan popup.
+            if (errorMsg === 'WINDOW_CREATE_TIMEOUT' && windowPromise) {
+                _bindOrphanWindowCleanup(windowPromise);
+            }
 
             // Report failure to CAPTCHA detector
             CaptchaDetector.reportFailure();
@@ -3609,6 +3638,9 @@ export { _wakeObserversInTabs, _waitForDetailFetcherIdle, _collectDetailFetcherS
 // AS-01 (2026-06-10): exported for tests/run-area-search-orphan-cleanup-as01-node.mjs.
 // Internal lifecycle-boundary sweep — NOT public API.
 export { _closeOrphanWindows };
+// AS-2 (ATP 2026-07-17): exported for tests/run-atp-medium-as1-as2-br2-br3-node.mjs.
+// Binds late-created windows to their own cleanup on timeout race loss.
+export { _bindOrphanWindowCleanup };
 // fix-area-search-wrong-center (01-01): pure, rank-preserving Nominatim
 // settlement selection. Exported for tests/run-area-search-geocode-node.mjs.
 export { selectGeocodeResult };

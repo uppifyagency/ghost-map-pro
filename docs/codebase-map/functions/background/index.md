@@ -238,7 +238,7 @@ Dispatch contract:
 
 #### `start_area_search`
 - **Handler:** `AreaSearch.start(payload)` (line 1074).
-- **Side effects:** `startKeepAlive()` first.
+- **Side effects:** `startKeepAlive('area-search')` armed ONLY after the start resolves with `status === 'started'` (AS-1, ATP 2026-07-17) — the three `startTurboV3` early-returns (already_running / validation_failed / location-not-found) never reach `finishTurbo→stopKeepAlive`, so arming first leaked a sticky 30 s alarm on every failed start.
 
 #### `pause_area_search`
 - **Handler:** `AreaSearch.pause()` (line 1079).
