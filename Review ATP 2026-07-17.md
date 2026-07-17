@@ -30,7 +30,7 @@
 | F2 | ☑ | 🔴 | RMW non atomico persistenza active-jobs → job perso / ri-eseguito | jobQueue.js:1189-1242 (call 633,682,792) | Timing connascence + Common coupling + CQS | NEW | CONFIRMED (verificato) |
 | BR-1 | ☑ | 🔴 | `phone` da bridge forgeable → wrapper CSV `="…"` non raddoppia quote → injection/column-shift | phone-normalizer.js:111 · enrichmentMerge.js:67 · observer.js:540 · data-exporter.js:362 | Asimmetria classe-F8 + Position connascence | NEW | CONFIRMED (verificato) |
 | LC-1 | ☑ | 🔴 | `getSystemMonitor()` eager → callback `onCritical` (freno anti-OOM) scartato in silenzio | email-scraper-v2.js:74 vs SystemMonitor.js:492-497 + index.js:382 | Ghost-config / Execution-order connascence | NEW | CONFIRMED (verificato) |
-| X1 | ☐ | 🟠 | Breaker R16 svuota rating/reviews di card che li HANNO (fino a 100 card) | SelectorEngine.js:303-306,436 + observer.js:72,1144 | Meaning connascence + SRP + Least Astonishment | NEW | CONFIRMED (meccanismo) |
+| X1 | ☑ | 🟠 | Breaker R16 svuota rating/reviews di card che li HANNO (fino a 100 card) | SelectorEngine.js:303-306,436 + observer.js:72,1144 | Meaning connascence + SRP + Least Astonishment | NEW | CONFIRMED (meccanismo) |
 | E1 | ☑ | 🟠 | `ExportAPI.exportAsCSV` Rating/Reviews non escapati → riapre F8 sul path API-key | ExportAPI.js:612,616 | Connascence of Algorithm @ distance | NEW | CONFIRMED (byte-level) |
 | LC-2 | ☐ | 🟠 | Breaker email senza backoff esponenziale → re-probe cadenza fissa infinita | email-scraper-v2.js:388-396 vs CircuitBreaker.js:340,436 | Connascence of Algorithm @ distance | NEW (divergent dup) | CONFIRMED |
 | LC-3 | ☐ | 🟠 | `shutdownInfrastructure` chiama `autoScaler.stop()` inesistente → telemetria mis-wire avvelenata | infrastructure.js:156-162 vs AutoScaler.js (no stop) | Least Astonishment + Name connascence | NEW | CONFIRMED |
@@ -39,7 +39,7 @@
 | AS-1 | ☐ | 🟠 | Keepalive alarm leaka a ogni `start_area_search` fallito | index.js:1170-1173 + area-search.js:947-952,965-966 | Timing connascence cross-module + CQS | NEW | CONFIRMED |
 | AS-2 | ☐ | 🟠 | Popup orfana su race `WINDOW_CREATE_TIMEOUT` (create risolve dopo il reject) | area-search.js:1120-1145 | Timing connascence (side-effect vs tracking) | NEW | CONFIRMED (latente) |
 | F3 | ☑ | 🟠 | `swState.patch()` get-then-set non atomico → patch concorrenti perdono un campo | swState.js:111-122 + website-extractor.js:97,114,129,307 | Timing connascence + CQS | NEW | PLAUSIBLE |
-| X2 | ☐ | 🟠/🟡 | Fallback non-corroborato detail-fetcher porta il rating di un VICINO nella cella CSV del soggetto | detail-fetcher.js:246-249 + enrichmentMerge.js:87 + data-exporter.js:392 | Position connascence + Primitive Obsession | KNOWN-OPEN (sotto-scopato) | CONFIRMED (meccanismo) |
+| X2 | ☑ | 🟠/🟡 | Fallback non-corroborato detail-fetcher porta il rating di un VICINO nella cella CSV del soggetto | detail-fetcher.js:246-249 + enrichmentMerge.js:87 + data-exporter.js:392 | Position connascence + Primitive Obsession | KNOWN-OPEN (sotto-scopato) | CONFIRMED (meccanismo) |
 | W1 | ☐ | 🟡 | Merge social REPLACE-non-UNION → perde un URL già acquisito (no concorrenza) | businessUpdates.js:89,148 | Connascence of Algorithm (2 writer) | NEW | CONFIRMED |
 | W2 | ☐ | 🟡 | Enrichment resuscita riga cancellata via fallback `existing` | index.js:1646 (+1606) | Timing connascence | NEW | PLAUSIBLE |
 | F4 | ☐ | 🟡 | Un job dispatchato dopo lo Stop durante burst-cooldown | jobQueue.js:559-569→572,636 | Execution-order + Least Astonishment | NEW | CONFIRMED |

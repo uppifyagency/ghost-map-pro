@@ -179,6 +179,25 @@ const subjectTuple = '"€€",null,null,4.3,2442'; // subject, price-banded
     check('x2d corroborated: subject reviewCount 2442', resp.fields?.reviewCount, 2442);
 }
 {
+    // AMBIGUOUS CORROBORATION (review finding, 2026-07-17): BOTH the
+    // neighbour's and the subject's counts are displayed as text (typical
+    // related-places carousel: each card renders its own "N recensioni").
+    // A first-corroborated-wins pick would return the NEIGHBOUR with false
+    // confidence. Contract: ≥2 DISTINCT corroborated tuples → emit nothing.
+    const body = 'HDR' + neighbourTuple + ']MID' + subjectTuple + '] — 50 recensioni … 2.442 recensioni';
+    const resp = await runRealDetailFetcher(asPreviewBody(body));
+    check('x2g both corroborated (distinct): rating NOT emitted', resp.fields?.rating ?? null, null);
+    check('x2h both corroborated (distinct): reviewCount NOT emitted', resp.fields?.reviewCount ?? null, null);
+}
+{
+    // GUARD: the SAME tuple serialized twice (duplicate, not ambiguous) is
+    // ONE distinct corroborated aggregate → still emitted.
+    const body = 'HDR' + subjectTuple + ']MID' + subjectTuple + '] — 2.442 recensioni';
+    const resp = await runRealDetailFetcher(asPreviewBody(body));
+    check('x2i duplicate identical corroborated tuple: rating 4.3 kept', resp.fields?.rating, 4.3);
+    check('x2j duplicate identical corroborated tuple: reviewCount 2442 kept', resp.fields?.reviewCount, 2442);
+}
+{
     // GUARD: single-tuple body keeps prior fallback (c7/c8 parity).
     const body = 'HDR' + 'Z'.repeat(2000) + subjectTuple;
     const resp = await runRealDetailFetcher(asPreviewBody(body));

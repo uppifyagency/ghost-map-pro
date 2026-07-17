@@ -25,9 +25,22 @@ uses, with three tunables:
 new SelectorEngine({
     breakerThreshold: 30,   // consecutive misses → open
     breakerSkipCount:  100, // calls to skip while open
-    breakerEnabled:    true // master switch
+    breakerEnabled:    true, // master switch
+    breakerExemptFields: ['rating', 'reviews', 'phone'] // X1: see below
 });
 ```
+
+**X1 amendment (ATP 2026-07-17)**: fields whose absence is a legitimate
+business state (`rating`, `reviews`, `phone` — many places simply have
+none) are **exempt** from the breaker. The engine instance persists
+across cards (one per `DOMObserver`), so 30 consecutive rating-less
+cards used to open ALL rating strategies and blank the next 100 cards
+that DID show a rating — the breaker (a performance concern) was
+changing data (an SRP violation). Exempt fields keep full R10 telemetry
+(hits/attempts) but never open a circuit. Trade-off explicitly accepted:
+`phone` has ~13 `text_pattern` regexes that now always run on cards
+without a phone — the CPU ceiling R16 provided no longer applies to the
+exempt fields. Configurable via `breakerExemptFields`.
 
 Behavior contract:
 

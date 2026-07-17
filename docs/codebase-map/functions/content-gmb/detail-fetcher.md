@@ -129,10 +129,18 @@ None as exports (IIFE, no module system). Surface is:
      rides the same tuple). Now collects ALL tuples via `matchAll` and
      prefers the one whose reviewCount is corroborated by a displayed
      "<N> recensioni"/"<N> reviews" string (separators stripped so
-     "2.442 recensioni" corroborates raw `2442`); falls back to the first
-     tuple when nothing corroborates — single-place bodies keep prior
-     behaviour. Test mirror: `tests/run-reviews-count-bug2-node.mjs` (§c)
-     and `tests/run-detail-fields-parser-node.mjs` (§D, LAST-SYNCED).
+     "2.442 recensioni" corroborates raw `2442`). **X2 / ATP-MEDIUM fix
+     (2026-07-17):** emission now requires an UNAMBIGUOUS pick — exactly
+     ONE distinct corroborated aggregate (identical duplicates count as
+     one) → use it; ≥2 DISTINCT corroborated tuples (carousel cards each
+     rendering their own count) → emit NOTHING (first-corroborated-wins
+     would return a neighbour with false confidence); no corroboration →
+     single-tuple bodies keep the prior fallback, multi-tuple bodies emit
+     nothing (tuple[0] is often a neighbour — a wrong rating in the CSV
+     is worse than a missing one). Test mirror:
+     `tests/run-reviews-count-bug2-node.mjs` (§c),
+     `tests/run-atp-medium-x1-x2-node.mjs` (§x2) and
+     `tests/run-detail-fields-parser-node.mjs` (§D, LAST-SYNCED).
   5. **hoursRaw** + **hoursDaysFound** (L241–L280): cluster-detection
      algorithm. Finds the 600-char window containing the maximum
      number of distinct day-name keys (mon/tue/.../sun). Required
