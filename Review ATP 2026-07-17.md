@@ -8,6 +8,7 @@
 **Legenda:** 🔴 HIGH · 🟠 MEDIUM · 🟡 LOW · ℹ️ info/riconciliazione · Stato: ☐ APERTO · ☑ CHIUSO
 
 **Chiusure 2026-07-17 (loop v2 contract-driven):** cluster C1 `6c66446` (F1+F2+F3+F5) · cluster C3 `ffb4ab5` (LC-1+LC-4) · cluster C2 `7d3b4ae` (BR-1+E1+E3+E5) · test RED `241e89c`. Gate finali: suite 129/129, probe 28/28.
+**Chiusure 2026-07-17 (lotto MEDIUM):** cluster M-C1 `280923a` (X1+X2, test RED `62967e7`) · cluster M-C2 (LC-2 backoff esponenziale `cooldownMultiplier` ×2 cap ×16 + LC-3 `AutoScaler.stop()` no-op deliberato — la delega a `pause()` è stata refutata in review: suspend annullata + nessun `resume()` in produzione = scaling congelato; test RED `3480a58`). Gate: suite 131/131, probe 28/28.
 
 ---
 
@@ -32,8 +33,8 @@
 | LC-1 | ☑ | 🔴 | `getSystemMonitor()` eager → callback `onCritical` (freno anti-OOM) scartato in silenzio | email-scraper-v2.js:74 vs SystemMonitor.js:492-497 + index.js:382 | Ghost-config / Execution-order connascence | NEW | CONFIRMED (verificato) |
 | X1 | ☑ | 🟠 | Breaker R16 svuota rating/reviews di card che li HANNO (fino a 100 card) | SelectorEngine.js:303-306,436 + observer.js:72,1144 | Meaning connascence + SRP + Least Astonishment | NEW | CONFIRMED (meccanismo) |
 | E1 | ☑ | 🟠 | `ExportAPI.exportAsCSV` Rating/Reviews non escapati → riapre F8 sul path API-key | ExportAPI.js:612,616 | Connascence of Algorithm @ distance | NEW | CONFIRMED (byte-level) |
-| LC-2 | ☐ | 🟠 | Breaker email senza backoff esponenziale → re-probe cadenza fissa infinita | email-scraper-v2.js:388-396 vs CircuitBreaker.js:340,436 | Connascence of Algorithm @ distance | NEW (divergent dup) | CONFIRMED |
-| LC-3 | ☐ | 🟠 | `shutdownInfrastructure` chiama `autoScaler.stop()` inesistente → telemetria mis-wire avvelenata | infrastructure.js:156-162 vs AutoScaler.js (no stop) | Least Astonishment + Name connascence | NEW | CONFIRMED |
+| LC-2 | ☑ | 🟠 | Breaker email senza backoff esponenziale → re-probe cadenza fissa infinita | email-scraper-v2.js:388-396 vs CircuitBreaker.js:340,436 | Connascence of Algorithm @ distance | NEW (divergent dup) | CONFIRMED |
+| LC-3 | ☑ | 🟠 | `shutdownInfrastructure` chiama `autoScaler.stop()` inesistente → telemetria mis-wire avvelenata | infrastructure.js:156-162 vs AutoScaler.js (no stop) | Least Astonishment + Name connascence | NEW | CONFIRMED |
 | BR-2 | ☐ | 🟠 | Indici JSPB: telemetria solo per drift totale; drift parziale mappa valori errati in 27 colonne, muto | maps-state-watcher.js:368-431 vs 565-569 | Position connascence Google↔ext | NEW | CONFIRMED |
 | BR-3 | ☐ | 🟠 | Bridge state-map senza clamp range coord/rating → riga droppata in silenzio | observer.js:1132-1133,1165-1166 | Asimmetria / Least Astonishment | NEW | PLAUSIBLE |
 | AS-1 | ☐ | 🟠 | Keepalive alarm leaka a ogni `start_area_search` fallito | index.js:1170-1173 + area-search.js:947-952,965-966 | Timing connascence cross-module + CQS | NEW | CONFIRMED |

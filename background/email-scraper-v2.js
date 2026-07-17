@@ -297,7 +297,7 @@ export async function isCircuitOpen(domain) {
 
         const now = Date.now();
         const elapsed = now - (state.openedAt || 0);
-        const cooldownMs = getCooldownForError(state.lastError);
+        const cooldownMs = getCooldownForError(state.lastError) * (state.cooldownMultiplier || 1); // LC-2 (ATP 2026-07-17): honour the escalated cooldown (mirrors lib/CircuitBreaker.js)
 
         // Cooldown expired - transition to half-open state
         if (elapsed >= cooldownMs) {
@@ -337,7 +337,7 @@ export async function isCircuitOpen(domain) {
  * State persisted via chrome.storage.session.
  * @param {string} domain - Domain that succeeded
  */
-async function recordCircuitSuccess(domain) {
+export async function recordCircuitSuccess(domain) {
     // BG-2 FIX: serialize entire read-modify-write under _circuitMutex.
     return _circuitMutex.runExclusive(async () => {
         const all = await _circuitBreakerState.get();
@@ -372,7 +372,7 @@ async function recordCircuitSuccess(domain) {
  * @param {string} domain - Domain that failed
  * @param {string} [errorType] - Type of error for adaptive cooldown
  */
-async function recordCircuitFailure(domain, errorType = 'DEFAULT') {
+export async function recordCircuitFailure(domain, errorType = 'DEFAULT') {
     // BG-2 FIX: serialize entire read-modify-write under _circuitMutex.
     return _circuitMutex.runExclusive(async () => {
         let all = await _circuitBreakerState.get();
@@ -398,7 +398,8 @@ async function recordCircuitFailure(domain, errorType = 'DEFAULT') {
             state.halfOpen = false;
             state.failures = CIRCUIT_OPEN_THRESHOLD;
             state.openedAt = Date.now();
-            logger.warn(`[CIRCUIT] 🔴 Domain ${domain} failed half-open test - circuit re-opened`);
+            state.cooldownMultiplier = Math.min((state.cooldownMultiplier || 1) * 2, 16); // LC-2: exponential backoff, mirrors lib/CircuitBreaker.js:436
+            logger.warn(`[CIRCUIT] 🔴 Domain ${domain} failed half-open test - circuit re-opened with ${state.cooldownMultiplier}x cooldown`);
             all[domain] = state;
             await _circuitBreakerState.set(all);
             return;

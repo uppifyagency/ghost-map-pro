@@ -58,6 +58,9 @@ None.
 #### `pause()` — line 292 / `resume()` — line 300
 - Toggle `this._paused`. **LIB-6** wires this flag into `evaluate`.
 
+#### `stop()` — after `pause()` (LC-3, ATP 2026-07-17)
+- **Intentionally a no-op** (debug log only). Exists to honour the `shutdownInfrastructure` contract so `_recordMiswire('autoScaler')` no longer fires on every `onSuspend` (poisoned poka-yoke telemetry). It must NOT delegate to `pause()`: `onSuspend` can be cancelled with the SW/module singleton kept alive, production has no `resume()` call-site, and `reset()` does not clear `_paused` (LC-5) — pausing here would freeze adaptive scaling for the SW lifetime.
+
 #### `hasCapacity(currentActive)` — line 310
 - Returns `currentActive < this.desiredConcurrency`.
 

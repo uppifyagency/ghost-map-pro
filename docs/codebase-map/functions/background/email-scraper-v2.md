@@ -48,7 +48,7 @@
 - **JSPB / rate-limit response patterns:** the file does **not** parse JSPB escapes itself; rate-limit signals come from HTTP status codes (429/403/503) and from `SessionPool.handleStatusCode` (which encapsulates JSPB-style retiring policy). The classification surface lives in `getCooldownForError` (lines 203-224) — uppercase substring matching on the error-type tag.
 
 ### Module-level state
-- `_circuitBreakerState` (line 142) — `createSessionState('email_circuit_breaker.v1', {})`; the entire breaker table. Shape per domain: `{ failures, openedAt, halfOpen, halfOpenAttempts, lastError, updatedAt }`.
+- `_circuitBreakerState` (line 142) — `createSessionState('email_circuit_breaker.v1', {})`; the entire breaker table. Shape per domain: `{ failures, openedAt, halfOpen, halfOpenAttempts, lastError, updatedAt, cooldownMultiplier? }` (LC-2: multiplier absent on legacy entries — every reader defaults it with `|| 1`).
 - `_circuitMutex` (line 157) — single `Mutex` serializing every breaker mutation (BG-2, BG-14).
 - `navigationHooks`, `autoScaler` (lines 59-60) — eager DI singletons.
 - `_getSystemMonitor()` (lines 71-73) — lazy getter; SystemMonitor moved from eager to lazy (LC-1, ATP 2026-07-17).
@@ -287,8 +287,8 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 Three primary operations on the `_circuitBreakerState` table (keyed by hostname):
 
 1. **`isCircuitOpen(domain)`** — read-side gate. Inside the mutex it reads state; if absent, returns `false`. If `elapsed >= cooldownMs` it flips the entry to half-open (lazily — on first probe past the cooldown). Allows up to `CIRCUIT_HALF_OPEN_ATTEMPTS` probes, then blocks. If cooldown has not elapsed, returns `(failures >= CIRCUIT_OPEN_THRESHOLD)`.
-2. **`recordCircuitFailure(domain, errorType)`** — write-side, increments failures. On the threshold-crossing failure, stamps `openedAt = now` and logs the adaptive cooldown. A failure while `halfOpen=true` re-opens immediately at the threshold.
-3. **`recordCircuitSuccess(domain)`** — write-side, decrements failures (clamped); deletes entry once it reaches 0 (or immediately if closing from half-open).
+2. **`recordCircuitFailure(domain, errorType)`** — write-side, increments failures. On the threshold-crossing failure, stamps `openedAt = now` and logs the adaptive cooldown. A failure while `halfOpen=true` re-opens immediately at the threshold **and escalates `cooldownMultiplier = min(m*2, 16)`** (LC-2, ATP 2026-07-17 — mirrors `lib/CircuitBreaker.js:436`); `isCircuitOpen` multiplies the adaptive base cooldown by it, so a persistently blocked site is re-probed at 2×/4×/…/16× cadence instead of a fixed one.
+3. **`recordCircuitSuccess(domain)`** — write-side, decrements failures (clamped); deletes entry once it reaches 0 (or immediately if closing from half-open) — deleting the entry also resets `cooldownMultiplier` (LC-2 recovery). Both record functions are now `export async function` declarations (test seam for `tests/run-atp-medium-lc2-lc3-node.mjs`; hoisting unchanged, top-level `setCircuitHooks` wiring safe).
 
 ### Half-open transitions (Mutex BG-14)
 - All three functions wrap their `get → mutate → set` in `_circuitMutex.runExclusive` — a single module-scope mutex.

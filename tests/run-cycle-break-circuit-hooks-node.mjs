@@ -78,7 +78,9 @@ checkTrue('wires BOTH hooks at module-eval time',
 checkTrue('isCircuitOpen still a hoisted function declaration (top-level wiring safe)',
     /export async function isCircuitOpen\(domain\)/.test(esv2Src));
 checkTrue('recordCircuitFailure still a hoisted function declaration',
-    /\nasync function recordCircuitFailure\(domain, errorType = 'DEFAULT'\)/.test(esv2Src));
+    // LC-2 (ATP 2026-07-17): exported as a test seam — `export async function`
+    // hoists identically, so top-level setCircuitHooks wiring stays safe.
+    /\n(?:export )?async function recordCircuitFailure\(domain, errorType = 'DEFAULT'\)/.test(esv2Src));
 
 console.log('\n━━━ Pure logic: injection contract replica ━━━');
 {
