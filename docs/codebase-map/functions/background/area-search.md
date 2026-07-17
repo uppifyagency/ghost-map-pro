@@ -182,7 +182,10 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 
 ### `_untrackWindow(windowId)` — line 605
 - **Async.** Removes window from ledger after successful close.
-- **Called by:** `cleanupTabs` (lines 1114, 1118) post-remove.
+- **Called by:** `_forgetWindow` (AS-3).
+
+### `_forgetWindow(windowId, tabId)` — after `_untrackWindow` (AS-3, ATP 2026-07-17)
+- **Async.** Forgets a window from BOTH trackers — deletes `tabId` from the in-memory `TURBO_STATE.openTabs` Set (+ `_schedulePersist()`) AND `_untrackWindow(windowId)` (the marker ledger). `cleanupTabs` calls it ONLY on a CONFIRMED close (the `.then` branch). Pre-fix `cleanupTabs` untracked the ledger even on a real close-FAILURE (`.catch` → `_untrackWindow`), so a still-open window vanished from the ledger and `_closeOrphanWindows` could no longer sweep it (permanent orphan); it also never pruned `openTabs`, so the two trackers drifted. Now on failure NEITHER tracker is touched — the next lifecycle-boundary sweep retries the close and wipes the ledger unconditionally. Test: `tests/run-atp-low-lc4-as3-node.mjs`.
 
 ### `_getTrackedWindowIds()` — line 629
 - **Async.** Returns array of windowIds whose stored marker matches current session marker. Defensive against stale-session entries.

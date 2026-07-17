@@ -52,7 +52,7 @@
 | E4 | ☑ | 🟡 | `exportAsJSON` tiene `emailScraped:true` con email vuota, senza status derivato | ExportAPI.js:792-795 | CQS / coerenza status | NEW | PLAUSIBLE |
 | E5 | ☑ | 🟡 | `exportAsMarkdown` escapa `\|` solo su title/category, non website/phone → MD column-shift | ExportAPI.js:730-735 | Escaping divergente | NEW | CONFIRMED |
 | E6 | ☑ | 🟡 | failed-modal `categorizeFailure`/label su email RAW → sotto-conta i falliti | failed-modal.js:144,494 | Connascence of Algorithm @ distance | KNOWN (5.4) | CONFIRMED |
-| AS-3 | ☐ | 🟡 | `cleanupTabs` untracka il ledger anche su close-failure reale + `openTabs` mai pruned | area-search.js:1234-1246 (+1140) | Connascence tra 2 tracker + SRP | NEW | PLAUSIBLE |
+| AS-3 | ☑ | 🟡 | `cleanupTabs` untracka il ledger anche su close-failure reale + `openTabs` mai pruned | area-search.js:1234-1246 (+1140) | Connascence tra 2 tracker + SRP | NEW | PLAUSIBLE |
 | LC-4 | ☑ | 🟡 | `getStatistics()` eager → `{logIntervalSecs:120}` scartato → cadenza 60s | TabScraperFallback.js:114 vs index.js:376 | Ghost-config (= LC-1) | NEW | CONFIRMED |
 | LC-5 | ☑ | 🟡 | `AutoScaler.reset()` non resetta `_paused` → stop→reset da pausa freeza lo scaling | AutoScaler.js:397-412 | Reset-incompleteness / state leak | NEW | PLAUSIBLE (dormiente) |
 | LC-6 | ☑ | 🟡 | `SessionPool.retiredSessionIds` cresce non-limitato per SW-lifetime | SessionPool.js:304,554 | Resource leak / SRP | NEW | CONFIRMED (basso impatto) |
