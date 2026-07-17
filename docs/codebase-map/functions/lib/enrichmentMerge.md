@@ -6,7 +6,7 @@
 ## Module-level
 
 ### Imports
-None — fully self-contained, side-effect-free.
+- `{ isValidPhone } from './utils.js'` (line 7, C2-csv-cell BR-1 fix 2026-07-17) — used as a guardrail on the `phone` hole-fill, symmetric with the `rating`/`reviewCount` numeric guards, to prevent page-forgeable MAIN-world bridge data from reaching the CSV export mouth.
 
 ## Functions
 
@@ -14,8 +14,9 @@ None — fully self-contained, side-effect-free.
 - **Visibility:** exported (named + default).
 - **Returns:** a SPARSE object patch — only the fields this enrichment should change — meant to be spread over the current record: `{...current, ...computeEnrichmentPatch(current, fields)}`.
 - **Why atomic matters (BUG-4 inverse):** the pre-fix `_doEnrichmentMerge` read its snapshot with `getBusiness`, built a merged object, then full-put `saveBusiness(merged)`. If the email-scraper wrote `email`/`emailScraped`/`social`/`partitaIva` between that read and that write, the full put REGRESSED them. Returning a patch that `updateBusinessMerge` applies against the CURRENT record inside the tx closes it — every field NOT in the patch is preserved.
-- **Merge policy (unchanged from the inline pre-fix logic):**
-  - hole-fill scalars set only when current is empty: `placeId`, `description`, `phone`, `address`, `website`, `lastUpdatedByOwner`, `hoursRaw`.
+- **Merge policy (unchanged from the inline pre-fix logic, but `phone` now guarded — C2-csv-cell BR-1 fix 2026-07-17):**
+  - hole-fill scalars set only when current is empty: `placeId`, `description`, `address`, `website`, `lastUpdatedByOwner`, `hoursRaw`.
+  - **`phone`: hole-fill WITH the `isValidPhone` guard** (NEW, BR-1 2026-07-17). The detail-fetch `fields.phone` arrives over the page-forgeable MAIN-world bridge (`observer.js:540` relays it raw) and lands in the CSV Phone cell. A forged value like `+39\",=cmd|…` would pass the old hole-fill gate (`!cur.phone && f.phone`) and reach `formatPhoneForCsv`, where the quote closes the CSV field early → column-shift + formula-injection. Now rejected: `isValidPhone` uses the same 9–15 digit digitCount gate `observer.js` applies at `:761/:1204/:1326`, so only valid IT/international phones hole-fill (symmetric with `rating`/`reviewCount` numeric guards).
   - `claimStatus`: set only when current is empty/`'unknown'` and incoming is a real (non-`'unknown'`) status.
   - `reviewThemes`: replace only when incoming length ≥ current length (richer wins, never shrink).
   - `reviewDistribution`: replace only when incoming totals ≥ current totals.

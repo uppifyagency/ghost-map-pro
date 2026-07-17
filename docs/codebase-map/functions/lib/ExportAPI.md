@@ -4,11 +4,13 @@
 > **Hotspot:** largest external attack surface in the codebase (an attacker holding the API key reaches DB read + outbound HTTPS POST). Defended by: LIB-3 constant-time API-key compare, LIB-2 SSRF defense, LIB-4 webhook-mutation mutex, M6-SEC1 CSV-injection escaping (delegated to `utils.escapeCsv`).
 
 ## Module-level
-### Imports (lines 17–20)
+### Imports (lines 17–24)
 - `getBusinesses, getStats, getBusiness as getBusinessFromDB` from `./db.js` — DB facade.
 - `logger, escapeCsv` from `./utils.js` — CSV escaping is delegated upstream (M6-SEC1).
 - `CONFIG` from `./config.js` — used only for `CONFIG.version` and `CONFIG.db.version` in `getVersionInfo`.
 - `Mutex` from `./mutex.js` — guards webhook read-modify-write (LIB-4).
+- `cleanEmailsForCsv, deriveScrapeStatus, escapeMarkdownCell` from `./exportSanitize.js` (BUG-5 #5.1 / C2-csv-cell E5) — SSOT email filter, honest status derivation, and Markdown cell escaping.
+- `formatPhoneForCsv, formatPartitaIvaForCsv` from `./phone-normalizer.js` (C2-csv-cell E3 2026-07-17) — Excel-safe CSV formatters with quote-doubling (SSOT for phone/P.IVA/C.F. cells).
 
 ### Constants
 - **`API_VERSION = '1.0.0'`** (line 30, exported).

@@ -1,6 +1,6 @@
-# lib/phone-normalizer.js (135 LOC)
+# lib/phone-normalizer.js (159 LOC)
 
-> **Role:** Pure-function E.164-style phone normalizer for European phone formats, with explicit handling of the Italian 06/07 vs French mobile collision (M6-FLAW2 fix). Outputs phone strings either prefixed with the international country code (`+39…`, `+33…`, `+49…`, `+34…`, `+44…`) OR — for Italian landlines without context — preserved as-is to keep the leading 0. Additionally provides Excel-safe CSV formatters that wrap values in `="…"` formulas to defeat Excel's auto-numeric coercion (which would strip leading zeros / `+` signs).
+> **Role:** Pure-function E.164-style phone normalizer for European phone formats, with explicit handling of the Italian 06/07 vs French mobile collision (M6-FLAW2 fix). Outputs phone strings either prefixed with the international country code (`+39…`, `+33…`, `+49…`, `+34…`, `+44…`) OR — for Italian landlines without context — preserved as-is to keep the leading 0. Additionally provides Excel-safe CSV formatters that wrap values in `="…"` formulas to defeat Excel's auto-numeric coercion (which would strip leading zeros / `+` signs). Includes a single quote-safe SSOT wrapper `formatExcelTextCsv` (C2-csv-cell, BR-1 fix) that doubles internal quotes to prevent CSV cell splitting on hostile page-forgeable bridge data.
 > **Consumed by:** `content/extractor.js`, `background/services/enrichment.js`, `lib/ExportAPI.js` (CSV export uses `formatPhoneForCsv` and `formatPartitaIvaForCsv`), `offscreen/parser.js`.
 
 ## Module-level
@@ -46,13 +46,23 @@ None.
   3. CSV-escape: double-quote internal quotes, surround in quotes. Final on-disk form: `"=""+393939896577"""`.
   4. Excel parses this as text formula `="+393939896577"` and displays the literal string, preserving `+` and leading zeros.
 
-### `formatPartitaIvaForCsv(partitaIva)` — line 118
+### `formatPartitaIvaForCsv(partitaIva)` — line 142
 - **Params:** `partitaIva: string`.
 - **Returns:** `string` — Excel formula `"=""<piva>"""`. Empty string for falsy/non-string/empty-after-trim input.
-- **Algorithm:** Trim only — no validation, no formatting. Wraps in same Excel formula as `formatPhoneForCsv` to preserve leading zeros (11-digit Italian P.IVAs frequently start with `0`).
+- **Algorithm:** Trim only — no validation, no formatting. Routes through `formatExcelTextCsv` (SSOT) to preserve leading zeros (11-digit Italian P.IVAs frequently start with `0`) AND safely double internal quotes.
 - **Notes:** This function does NOT call `validatePartitaIva` from `lib/sanitize.js` — it's purely a presentation-layer helper. Validation happens upstream in `sanitizeBusinessData`.
 
-### `export default { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv }` — line 131
+### `formatExcelTextCsv(value)` — line 110
+- **Params:** `value: any` — the value to escape (phone, P.IVA, C.F., or any string needing CSV/Excel safety).
+- **Returns:** `string` — Excel formula `"=""<value with internal \" doubled>"""`. Empty string for null/undefined/empty input.
+- **Algorithm:**
+  1. Cast to string; falsy → `''`.
+  2. Replace every `"` with `""` (CSV quote-doubling).
+  3. Wrap in `="…"` Excel formula and CSV quotes.
+  4. Final form: `"=""01234567890"""` (page-forged hostile input like `+39\",=cmd|…` becomes `"=""+"" 39\\\",=cmd|…"""`, a single CSV cell with embedded quotes, not a column-shifted formula injection).
+- **Usage (C2-csv-cell, BR-1 fix):** SSOT for every phone/P.IVA/C.F. cell on BOTH export paths (background/data-exporter.js and lib/ExportAPI.js). Prevents CSV column-shift + formula-injection when the value itself contains a `"` (page-forgeable MAIN-world bridge fields like `observer.js:540` phone relay).
+
+### `export default { normalizePhone, formatPhoneForCsv, formatPartitaIvaForCsv, formatExcelTextCsv }` — line 157
 
 ## Internal helpers
 None.

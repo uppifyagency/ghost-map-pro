@@ -1,6 +1,6 @@
-# lib/exportSanitize.js (~110 LOC) (NEW — BUG-5 #5.1 2026-07-07)
+# lib/exportSanitize.js (~124 LOC) (NEW — BUG-5 #5.1 2026-07-07; E5 Markdown SSOT added C2-csv-cell 2026-07-17)
 
-> **Role:** Single source of truth (lib layer) for export-time email cleaning and honest Scrape-Status derivation. Extracted from `background/data-exporter.js` so BOTH export surfaces — the UI path (`data-exporter.js`) and the API-gated path (`lib/ExportAPI.js`) — apply IDENTICAL logic. Before this, `ExportAPI.js` hand-rolled a divergent, weaker copy (a hardcoded block list WITHOUT the CONFIG blacklist, a substring match that dropped legitimate look-alikes — the EXP-02 regression) and derived status from the RAW email, so a fully-blacklisted record exported an empty Email cell with a `success` status (the status lied). Placed in `lib/` (not `background/`) to avoid a `lib → background` layering inversion.
+> **Role:** Single source of truth (lib layer) for export-time email cleaning, honest Scrape-Status derivation, AND Markdown table cell escaping. Extracted from `background/data-exporter.js` so BOTH export surfaces — the UI path (`data-exporter.js`) and the API-gated path (`lib/ExportAPI.js`) — apply IDENTICAL logic. Before this, `ExportAPI.js` hand-rolled a divergent, weaker copy (a hardcoded block list WITHOUT the CONFIG blacklist, a substring match that dropped legitimate look-alikes — the EXP-02 regression) and derived status from the RAW email, so a fully-blacklisted record exported an empty Email cell with a `success` status (the status lied). Also added `escapeMarkdownCell` (C2-csv-cell E5 fix) as a SSOT for Markdown table cell safety — the old code escaped `|` (pipe) on title/category but not website/phone, so a `|` in a URL shifted table columns. Placed in `lib/` (not `background/`) to avoid a `lib → background` layering inversion.
 > **Consumed by:** `background/data-exporter.js` (imports + RE-EXPORTS `cleanEmailsForCsv`/`deriveScrapeStatus` for existing importers: `generateCSV`, and tests importing them from `data-exporter.js`) and `lib/ExportAPI.js` (`exportAsCSV`/`exportAsMarkdown`/`exportAsJSON`).
 
 ## Module-level
@@ -26,7 +26,12 @@ Both imports are pure leaves → the dependency graph stays acyclic.
 - **Returns:** `'pending' | 'success' | 'skipped_invalid_url' | 'scrape_failed' | 'no_email'`.
 - **Algorithm (honest, coherent with the Email cell):** not scraped → `pending`; a usable post-filter email present → `success` (so `success ⇔ non-empty Email cell`); `scrapedFrom === SKIPPED_INVALID_URL` → `skipped_invalid_url` (BUG-7: never fetched, distinct from `no_email`); `scrapeError` set → `scrape_failed`; else → `no_email`.
 
-### `default` — `{ getEmailBlacklist, cleanEmailsForCsv, deriveScrapeStatus }`.
+### `escapeMarkdownCell(value)` — line ~112 (C2-csv-cell E5 fix 2026-07-17)
+- **Params:** `value: any` — a cell value (website, phone, email, title, category).
+- **Returns:** `string` — the value with all `|` (pipe) chars replaced with `/` and all newlines (CR/LF) collapsed to a single space.
+- **Purpose (Markdown table safety):** A raw `|` in a cell opens a new table column → shifts the row alignment. A raw newline breaks the row syntax. The old code applied `|` → `/` only to title/category but left website/phone raw, so a user adding a URL like `https://example.com|evil` or a phone with a line-feed would corrupt the Markdown table. `escapeMarkdownCell` is now the SSOT: every cell (email, title, category, website, phone) routes through it in `ExportAPI.js:exportAsMarkdown` (E5), ensuring consistent escaping.
+
+### `default` — `{ getEmailBlacklist, cleanEmailsForCsv, deriveScrapeStatus, escapeMarkdownCell }`.
 
 ## Invariants
 - `deriveScrapeStatus` returns `success` ONLY when `cleanedEmail` is truthy → the status can never claim success with an empty Email cell (BUG-5).
