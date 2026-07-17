@@ -92,4 +92,6 @@ try {
 console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
 console.log(`Results: ${passed} passed, ${failed} failed`);
 console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-if (failed > 0) process.exit(1);
+// Exit esplicito: il restart post-fix (start() → _processQueue) lascia timer
+// vivi che terrebbero il process appeso — l'esito è già deciso qui.
+process.exit(failed > 0 ? 1 : 0);

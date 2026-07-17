@@ -74,4 +74,7 @@ None. The accessor methods returned by `createSessionState` are anonymous closur
 - No debounce; each `set`/`patch`/`clear` round-trips immediately to `chrome.storage.session`.
 
 ## Recent fixes referenced
-No `FIX-`/`B*`/`LIB-`/`SEC-`/`M*-` ID found. The file is a hardening primitive introduced by HANDOFF_MV3_SW_STATE_AUDIT §4 (referenced at lines 44–47); used by 28 findings in HANDOFF_ULTRAREVIEW_BLOCKS Block 1–12.
+- **F3** (2026-07-17, lines 67, 111-141) — **Atomic `patch()` read-modify-write**: `patch()` was not atomic; concurrent patches read same snapshot, later `set()` dropped prior field → lost update in run-loop state machines (pause/stop race). Solution: per-instance Mutex wrapping the `get-compute-set` sequence; `get()` is read-only (always unlocked, stale reads are harmless); `set()/patch()/clear()` serialize via `runExclusive`. Reentrancy avoided by using raw `_rawGet` + direct `chrome.storage.session.set` inside the lock section. **Test:** `run-swstate-patch-atomic-node.mjs` (3 checks on concurrent `patch({ isPaused:true }) + patch({ shouldStop:true })`).
+
+---
+The file is a hardening primitive introduced by HANDOFF_MV3_SW_STATE_AUDIT §4 (referenced at lines 44–47); used by 28 findings in HANDOFF_ULTRAREVIEW_BLOCKS Block 1–12.

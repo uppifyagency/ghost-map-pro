@@ -68,4 +68,6 @@ check('all 5 concurrent persists survived', stored, ids.slice().sort());
 console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
 console.log(`Results: ${passed} passed, ${failed} failed`);
 console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-if (failed > 0) process.exit(1);
+// Exit esplicito: l'istanza reale di JobQueue lascia handle vivi (AutoScaler)
+// che terrebbero il process appeso a esito verde — l'esito è già deciso qui.
+process.exit(failed > 0 ? 1 : 0);

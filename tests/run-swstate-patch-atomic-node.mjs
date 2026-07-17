@@ -38,4 +38,5 @@ checkTrue('untouched field preserved', cur.phase === 'idle');
 console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
 console.log(`Results: ${passed} passed, ${failed} failed`);
 console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-if (failed > 0) process.exit(1);
+// Exit esplicito per simmetria con gli altri runner del cluster C1.
+process.exit(failed > 0 ? 1 : 0);
