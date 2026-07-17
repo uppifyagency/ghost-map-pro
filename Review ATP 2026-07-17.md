@@ -45,13 +45,13 @@
 | W2 | ☑ | 🟡 | Enrichment resuscita riga cancellata via fallback `existing` | index.js:1646 (+1606) | Timing connascence | NEW | PLAUSIBLE |
 | F4 | ☑ | 🟡 | Un job dispatchato dopo lo Stop durante burst-cooldown | jobQueue.js:559-569→572,636 | Execution-order + Least Astonishment | NEW | CONFIRMED |
 | F5 | ☑ | 🟡 | Persistenza active-job testata solo da mirror (non il codice reale, sequenziale) | run-jobqueue-active-job-persistence-node.mjs:20,56,153 | Tests-as-poka-yoke | NEW | CONFIRMED (test-gap) |
-| X3 | ☐ | 🟡 | reviewCount raggiunge il JSON export (non "DB-only") | ExportAPI.js:792-806 + detail-fetcher.js:237 | Balanced Abstraction (leaky export) | KNOWN-OPEN (scope) | CONFIRMED |
-| X4 | ☐ | 🟡 | Strategy rating accetta un numero "nudo" count-shaped ("1.234"→1.2) | SelectorEngine.js:147,376-382 | Meaning connascence | NEW | PLAUSIBLE |
+| X3 | ☑ | 🟡 | reviewCount raggiunge il JSON export (non "DB-only") | ExportAPI.js:792-806 + detail-fetcher.js:237 | Balanced Abstraction (leaky export) | KNOWN-OPEN (scope) | CONFIRMED |
+| X4 | ☑ | 🟡 | Strategy rating accetta un numero "nudo" count-shaped ("1.234"→1.2) | SelectorEngine.js:147,376-382 | Meaning connascence | NEW | PLAUSIBLE |
 | BR-4 | ☑ | 🟡 | `takeIfReady` droppa-poi-merge → un throw perde l'enrichment | index.js:1527-1534 + enrichmentRetryQueue.js:137-145 | CQS (query muta) + Execution-order | NEW | PLAUSIBLE |
 | E3 | ☑ | 🟡 | Wrapper Excel `="…"` su Phone/P.IVA/CF assente in ExportAPI (stesso record → cella diversa) | ExportAPI.js:606,610,611 vs data-exporter.js:362,366,367 | Connascence of Algorithm + Least Astonishment | NEW | CONFIRMED |
-| E4 | ☐ | 🟡 | `exportAsJSON` tiene `emailScraped:true` con email vuota, senza status derivato | ExportAPI.js:792-795 | CQS / coerenza status | NEW | PLAUSIBLE |
+| E4 | ☑ | 🟡 | `exportAsJSON` tiene `emailScraped:true` con email vuota, senza status derivato | ExportAPI.js:792-795 | CQS / coerenza status | NEW | PLAUSIBLE |
 | E5 | ☑ | 🟡 | `exportAsMarkdown` escapa `\|` solo su title/category, non website/phone → MD column-shift | ExportAPI.js:730-735 | Escaping divergente | NEW | CONFIRMED |
-| E6 | ☐ | 🟡 | failed-modal `categorizeFailure`/label su email RAW → sotto-conta i falliti | failed-modal.js:144,494 | Connascence of Algorithm @ distance | KNOWN (5.4) | CONFIRMED |
+| E6 | ☑ | 🟡 | failed-modal `categorizeFailure`/label su email RAW → sotto-conta i falliti | failed-modal.js:144,494 | Connascence of Algorithm @ distance | KNOWN (5.4) | CONFIRMED |
 | AS-3 | ☐ | 🟡 | `cleanupTabs` untracka il ledger anche su close-failure reale + `openTabs` mai pruned | area-search.js:1234-1246 (+1140) | Connascence tra 2 tracker + SRP | NEW | PLAUSIBLE |
 | LC-4 | ☑ | 🟡 | `getStatistics()` eager → `{logIntervalSecs:120}` scartato → cadenza 60s | TabScraperFallback.js:114 vs index.js:376 | Ghost-config (= LC-1) | NEW | CONFIRMED |
 | LC-5 | ☑ | 🟡 | `AutoScaler.reset()` non resetta `_paused` → stop→reset da pausa freeza lo scaling | AutoScaler.js:397-412 | Reset-incompleteness / state leak | NEW | PLAUSIBLE (dormiente) |

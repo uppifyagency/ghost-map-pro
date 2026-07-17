@@ -9,7 +9,7 @@
 ## Module-level
 
 ### Imports
-None (classic script).
+`cleanEmailsForCsv` from `../lib/exportSanitize.js` (**E6**, ATP 2026-07-17). The file is now an **ES module** — `ui/sidepanel.html:730` loads it with `type="module"`. It was a classic script; converted so `categorizeFailure` can key off the SSOT-cleaned email instead of the raw value (see below). The `window.*` exports at the tail (openFailedModal/…) still expose the handlers globally; listeners self-attach via `DOMContentLoaded` (fires after the deferred module executes). Transitive import chain (exportSanitize → config → businessUpdates) is pure — no chrome/DOM at module-eval.
 
 ### Constants
 - `failedModalHTML` — template literal lines 14–67. Static markup, no interpolation.
@@ -61,6 +61,7 @@ Lines 564–567:
 ### `categorizeFailure(business)` — line 141
 - **Pure function.** Returns `'noEmail' | 'cloudflare' | 'error' | 'noWebsite' | null`.
 - **Priority order:** has-email → null; has-cloudflare-error → 'cloudflare'; scraped+error → 'error'; scraped+no-email → 'noEmail'; no-website → 'noWebsite'; otherwise null (pending, not a failure).
+- **E6 (ATP 2026-07-17):** `hasEmail` is derived from `cleanEmailsForCsv(business.email)`, NOT raw `business.email` truthiness. A business whose only emails are blacklisted/garbage has `business.email` truthy but the cleaned value empty — the raw check under-counted failures vs the authoritative CSV (which uses the same SSOT). Test: `tests/run-atp-low-lc3-x3-x4-e4-e6-node.mjs` (static/text; the modal DOM rendering is not exercised headless — a manual click-test in the extension is recommended).
 - **Cloudflare match:** case-insensitive substring + literal `'cloudflare_protected'` (lines 154–158).
 - **Used by:** `loadFailedBusinesses` (line 222) and `exportFailedBusinesses` (line 462).
 

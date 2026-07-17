@@ -129,6 +129,8 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 
 #### `exportAsJSON(params)` — line 786
 - Exported, async. Wraps `queryBusinesses({limit: 10000})`, runs `cleanEmails` on each row, returns `JSON.stringify({exportedAt, count, businesses}, null, 2)`. Filename `ghost_map_export_${ts}.json`.
+- **E4 (ATP 2026-07-17):** each record now carries `scrapeStatus: deriveScrapeStatus(b, cleanedEmail)` (same SSOT as the CSV) — `emailScraped:true` + empty email was ambiguous; the derived status makes each JSON record self-describing.
+- **X3 (ATP 2026-07-17):** the `{...b}` spread is FULL-FIDELITY by design (keeps DB-side lead attributes like `reviewCount`/`hoursRaw` the curated CSV omits) — reconciled per the tracker note ("outside the CSV UI; present in JSON"), documented as intentional rather than a leak. Test: `tests/run-atp-low-lc3-x3-x4-e4-e6-node.mjs`.
 
 ### Webhook infrastructure
 

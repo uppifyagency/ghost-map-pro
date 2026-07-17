@@ -80,7 +80,7 @@
 
 ### `_validateFieldValue(value, validator)` — line 339 (R17)
 - Validators:
-  - `'rating'` — accepts `^\d+(?:[.,]\d+)?$`, parses float, requires `0 ≤ n ≤ 5`, returns `n.toFixed(1)`.
+  - `'rating'` — accepts `^\d+(?:[.,]\d+)?$`, parses float, requires `0 ≤ n ≤ 5`, returns `n.toFixed(1)`. **X4 (ATP 2026-07-17):** also rejects a multi-digit fraction (`m[2].length > 1`) — a Maps rating is always single-decimal, so "1.234" (a thousands-separated review COUNT = 1,234) or "3.25" would otherwise mis-parse as rating 1.2 / 3.3. Rejecting only ever empties a dubious rating, never invents a wrong one.
   - `'integer'` — strips `[()\s.,]`, requires `^\d+$`, returns string.
   - `'category'` — rejects rating-shape (`^\d+[.,]\d+$`), currency (`[€$£]`), price ranges (`^[·•]?\s*\d+[-–]\d+`), CTAs (`aggiungi|add|claim|reclama|suggerisci|edit|modifica|condividi|share|salva|save|indicazioni|directions`), strings > 80 chars.
 - Array-valued (`multi:true`) inputs are validated element-wise; null array → null.
