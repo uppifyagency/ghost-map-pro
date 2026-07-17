@@ -114,12 +114,9 @@ Nessun residuo materiale. (Nota storica: il test usa un mirror dell'espressione 
 ## BUG-5 — Scrape Status che mente + blacklist → 1 residuo aperto (+3 ℹ️)
 Il path UI (`background/data-exporter.js`) è chiuso correttamente e testato end-to-end su codice reale (`tests/run-scrape-status-bug5-node.mjs`, 18/18): `deriveScrapeStatus` (`data-exporter.js:147-158`) usa la stessa email post-filtro della cella → biconditional cella-vuota ⇔ status≠success garantito.
 
-### 5.1 🟡 classe "status che mente" VIVA in `lib/ExportAPI.js` — media (path API-gated, non UI)
-- **Dove:** `lib/ExportAPI.js:638-639` (`exportAsCSV`): `escapeCsvValue(cleanEmails(b.email))` (Email post-filtro) + `b.emailScraped ? (b.email ? 'success' : 'no_email') : 'pending'` (Status su email RAW) — il bug byte-per-byte che BUG-5 doveva uccidere, in un path parallelo vivo. Raggiungibile via `API_EXPORT_CSV` → `background/index.js:1299` → `ExportAPI.handleApiMessage` (gated da API key).
-- **Aggravante:** `ExportAPI.cleanEmails` (`lib/ExportAPI.js:553`) è un filtro DIVERGENTE e più debole: (a) usa una lista hardcoded che NON include la blacklist CONFIG (quindi `office@yourcompany.com`, `info@leggimenu.it` passano nell'export API), (b) usa match a **substring** (`domain.includes(p)`) — la regressione EXP-02 già fixata nel path principale (`info@ecotest.com` scartato perché contiene `test.com`).
-- **Scenario:** `{emailScraped:true, email:'office@example.com'}` → cella Email `""`, Status `"success"`. Lo status mente.
-- **Nota:** il report stesso classificava `lib/ExportAPI.js` come "trappola latente solo per consumer programmatici con API key" — non collegata a bottoni UI. Ma la classe di bug è viva per i consumer API.
-- **Fix:** in `exportAsCSV`/`exportAsMarkdown`/`exportAsJSON` riusare `cleanEmailsForCsv` + `deriveScrapeStatus` da `data-exporter.js` invece del `cleanEmails` locale.
+### 5.1 ✅ CHIUSO — classe "status che mente" in `lib/ExportAPI.js` (path API-gated, non UI)
+**Riconciliazione E2 (ATP 2026-07-17):** questo body era stale rispetto alla tabella riga 22 (già ✅ CHIUSO) e al sommario §"prossimi" — riallineato dopo verifica sul codice reale. Il bug è morto in tutti e tre i formati export: `lib/ExportAPI.js` importa la SSOT `cleanEmailsForCsv` + `deriveScrapeStatus` da `lib/exportSanitize.js` (`:23`); `exportAsCSV` ora emette `escapeCsvValue(cleanEmailsForCsv(b.email))` + `deriveScrapeStatus(b, cleanedEmail)` (`:609-610`), `exportAsMarkdown` usa `cleanEmailsForCsv` (`:730`), `exportAsJSON` usa `cleanEmailsForCsv` + `deriveScrapeStatus` (`:803-807`, aggiunto scrapeStatus in ATP LOW E4). Il `cleanEmails` locale divergente è stato RIMOSSO (nessuna definizione residua nel file). Lo status non deriva più dall'email RAW ma dalla cella post-filtro → non può più mentire ('success' con Email vuota è impossibile). Commit di chiusura: `bd1b2a1` (SSOT) + `7d3b4ae`/`d0c20fe` (E1/E3/E5/E4).
+- **Storico (com'era):** `exportAsCSV` faceva `escapeCsvValue(cleanEmails(b.email))` (Email post-filtro) + status su email RAW → `{emailScraped:true, email:'office@example.com'}` con `office@` in blacklist dava cella Email `""` ma Status `"success"`; e il `cleanEmails` locale era un filtro divergente (lista hardcoded senza la blacklist CONFIG, match a substring). Entrambi risolti dalla SSOT condivisa col path UI.
 
 ### 5.2 ℹ️ claim "scraping pipeline untouched" inaccurato — informativo
 - La blacklist CONFIG è letta anche a scrape-time (`background/index.js:2196`, `offscreen/parser.js:427`), quindi i 5 domini aggiunti filtrano anche in ingest. Consistente (suffix) e benigno, ma il claim del commit è falso.
@@ -127,8 +124,8 @@ Il path UI (`background/data-exporter.js`) è chiuso correttamente e testato end
 ### 5.3 ℹ️ `lib/EmailExtractor.js:663` substring over-block — dormiente
 - Match substring sulla stessa lista; con le nuove entry over-bloccherebbe i look-alike a scrape-time. Ma `EmailExtractor` NON è cablato nel pipeline vivo (solo test lo importano) → dormiente.
 
-### 5.4 ℹ️ `ui/failed-modal.js:494` label su `b.email` raw — informativo
-- Cugino della classe (email raw non post-filtro) nel modal falliti; non è la colonna CSV Status, basso impatto.
+### 5.4 ✅ CHIUSO — `ui/failed-modal.js` label/conteggio su `b.email` raw (ATP E6, 2026-07-17)
+- Era il cugino della classe (email raw non post-filtro) nel modal falliti. Chiuso convertendo `failed-modal.js` a modulo ES che importa la SSOT `cleanEmailsForCsv`: `categorizeFailure` (`:144`) e il label `errorReason` (`:500`) ora derivano da `cleanEmailsForCsv(b.email)`, non dalla truthiness raw → niente più sotto-conta dei falliti né label errata per attività con sole email in blacklist. Commit `d0c20fe`. Nota: il rendering DOM del modal non è stato esercitato headless (raccomandato uno smoke-test manuale nell'estensione).
 
 ## BUG-6 — count out-of-radius → 2 residui aperti (+note)
 (#6.2 CHIUSO — vedi tabella.)

@@ -56,7 +56,7 @@
 | LC-4 | ☑ | 🟡 | `getStatistics()` eager → `{logIntervalSecs:120}` scartato → cadenza 60s | TabScraperFallback.js:114 vs index.js:376 | Ghost-config (= LC-1) | NEW | CONFIRMED |
 | LC-5 | ☑ | 🟡 | `AutoScaler.reset()` non resetta `_paused` → stop→reset da pausa freeza lo scaling | AutoScaler.js:397-412 | Reset-incompleteness / state leak | NEW | PLAUSIBLE (dormiente) |
 | LC-6 | ☑ | 🟡 | `SessionPool.retiredSessionIds` cresce non-limitato per SW-lifetime | SessionPool.js:304,554 | Resource leak / SRP | NEW | CONFIRMED (basso impatto) |
-| E2 | ☐ | ℹ️ | Residuo §5.1 in realtà già chiuso (`bd1b2a1`); body rimanenze.md §5.1 contraddice la sua tabella | rimanenze.md §5.1 | Doc drift | RICONCILIAZIONE | — |
+| E2 | ☑ | ℹ️ | Residuo §5.1 in realtà già chiuso (`bd1b2a1`); body rimanenze.md §5.1 contraddice la sua tabella | rimanenze.md §5.1 | Doc drift | RICONCILIAZIONE | — |
 
 ---
 

@@ -495,9 +495,12 @@ async function exportFailedBusinesses() {
                 'noWebsite': 'No Website'
             }[category] || 'Unknown';
 
+            // E6 (ATP 2026-07-17): key the "no email found" label off the SSOT
+            // cleaned email too (not raw b.email) — a business whose only emails
+            // are blacklisted is now correctly listed AND labelled.
             const errorReason = b.scrapeError ||
                 (!b.website ? 'No website listed' :
-                    (b.emailScraped && !b.email ? 'Scraped but no email found' : 'Unknown'));
+                    (b.emailScraped && !cleanEmailsForCsv(b.email) ? 'Scraped but no email found' : 'Unknown'));
 
             csv += `"${escapeCsvField(b.title || '')}",`;
             csv += `"${escapeCsvField(b.website || '')}",`;
