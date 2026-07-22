@@ -539,7 +539,7 @@
             const code = cat[0];
             const name = cat[1];
             const isPayments = code === 'payments'
-                || (typeof name === 'string' && /pagam|payment/i.test(name));
+                || (code == null && typeof name === 'string' && /pagam|payment/i.test(name));
             if (!isPayments) continue;
             const opts = cat[2];
             if (!Array.isArray(opts)) continue;
