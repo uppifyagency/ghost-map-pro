@@ -154,7 +154,17 @@
     // shipped). postcode is IT-gated so foreign postcodes are never dropped.
     const CANARY_POSTCODE_IT_RE = /^\d{5}$/;
     const CANARY_COUNTRY_RE = /^[A-Z]{2}$/;
-    const _driftStats = { canaryFailures: {}, recordsChecked: 0 };
+    // Drift LEDGER (W1, gosom-hardening 2026-07-22): two buckets sharing one
+    // rate-limited warn channel.
+    //   canaryFailures    — an implausible value was DROPPED (last-line defense).
+    //   fallbackRecoveries — a primary index path missed but a KNOWN ALTERNATE
+    //                        recovered the value. A recovery is the earliest
+    //                        signal of a live Google index migration: it means
+    //                        the primary path already moved but the record is
+    //                        still correct because an alternate caught it. Watch
+    //                        this counter climb and you can promote the alternate
+    //                        to primary BEFORE exports corrupt.
+    const _driftStats = { canaryFailures: {}, fallbackRecoveries: {}, recordsChecked: 0 };
     let _lastCanaryWarnAt = 0;
     function _recordCanaryFailure(field) {
         _driftStats.canaryFailures[field] = (_driftStats.canaryFailures[field] || 0) + 1;
@@ -166,6 +176,28 @@
                     `[GhostMap state-watcher] JSPB drift canary FAILED on "${field}" — ` +
                     `partial index shift suspected (CID gate still passes). Implausible ` +
                     `value dropped. Counters: ${JSON.stringify(_driftStats.canaryFailures)}`
+                );
+            } catch { /* ignore */ }
+        }
+    }
+    /**
+     * Record that `fieldName` was recovered from candidate #`candidateIndex`
+     * (0 = primary; >0 = a fallback path). Routes through the SAME ≤30s warn
+     * throttle as `_recordCanaryFailure` — a fallback recovery IS an early
+     * drift signal and deserves the same operator-visible channel.
+     */
+    function _recordFallbackRecovery(fieldName, candidateIndex) {
+        const key = `${fieldName}:fellback[${candidateIndex}]`;
+        _driftStats.fallbackRecoveries[key] = (_driftStats.fallbackRecoveries[key] || 0) + 1;
+        const now = Date.now();
+        if (now - _lastCanaryWarnAt > 30000) {
+            _lastCanaryWarnAt = now;
+            try {
+                console.warn(
+                    `[GhostMap state-watcher] JSPB drift FALLBACK on "${fieldName}" — ` +
+                    `primary index path missed; recovered via alternate candidate #${candidateIndex}. ` +
+                    `Google may be migrating this index; promote the alternate before exports break. ` +
+                    `Counters: ${JSON.stringify(_driftStats.fallbackRecoveries)}`
                 );
             } catch { /* ignore */ }
         }
@@ -264,6 +296,96 @@
         }
         return v == null ? null : v;
     }
+
+    /**
+     * W1 (gosom-hardening 2026-07-22) — fallback-chain resolver.
+     * Return the first candidate path whose value exists AND passes `validate`.
+     * `paths` is an array of index-path arrays in preference order (current
+     * primary first, known-legacy/alternate next). Records a fallback recovery
+     * in the drift ledger IFF a non-primary candidate (i>0) is the one that
+     * succeeds — the early-warning signal of a live index migration. Returns
+     * null when no candidate is present-and-valid (null-parity with the old
+     * per-field guards).
+     *
+     * NOTE (semantics vs. applyDriftCanaries): for fields whose FIELD_PATHS
+     * validator IS the authoritative plausibility predicate (rating, country),
+     * an implausible PRIMARY now nulls HERE rather than being nulled+counted
+     * later by the canary. To preserve the drift telemetry the canary used to
+     * produce, such fields pass `canaryOnMiss=true`: when every candidate is
+     * absent-or-implausible AND a value was actually PRESENT (so it is drift,
+     * not a legitimately-missing field), getFirstValid records the same
+     * `canaryFailures[fieldName]` the old code did — and since the value is
+     * already nulled, applyDriftCanaries (unchanged, last line of defense) sees
+     * null and does not double-count. The IT-gated postcode deliberately does
+     * NOT set canaryOnMiss: its validator here is type-only and its real
+     * (\d{5}, IT-only) check stays in applyDriftCanaries so foreign postcodes
+     * are never judged. The shipped VALUE is unchanged (null either way).
+     */
+    function getFirstValid(root, paths, validate = (v) => v != null, fieldName, canaryOnMiss = false) {
+        let sawPresentInvalid = false;
+        for (let i = 0; i < paths.length; i++) {
+            const v = get(root, paths[i]);
+            if (v == null) continue;
+            if (validate(v)) {
+                if (i > 0 && fieldName) _recordFallbackRecovery(fieldName, i);
+                return v;
+            }
+            sawPresentInvalid = true;
+        }
+        if (sawPresentInvalid && canaryOnMiss && fieldName) _recordCanaryFailure(fieldName);
+        return null;
+    }
+
+    /**
+     * Declarative candidate table for the drift-prone fields wired through
+     * getFirstValid. Each entry: { paths: [ [idx...], ... ], validate }.
+     *
+     * Every field is SINGLE-CANDIDATE today. Empirically probed the real
+     * list-state fixture (maps-jspb-pizzerie-milano-2026-05-29, n=18,
+     * 2026-07-22): gosom's legacy hours/status alternates do NOT exist here —
+     * `[34]` is 0/18 populated and `[88][0]` carries a description string, not
+     * status/hours. So no alternate is invented (a validator-less or
+     * wrong-shaped fallback would be worse than today). The scaffold + ledger
+     * is the deliverable; candidates grow later, verified via the ledger loop.
+     */
+    const FIELD_PATHS = {
+        // finite number in [0,5] — same predicate the canary enforces, so
+        // canaryOnMiss preserves the old drift count when the primary drifts.
+        ratingDecimal: {
+            paths: [[4, 7]],
+            validate: (v) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= 5,
+            canaryOnMiss: true
+        },
+        // ISO-3166 alpha-2 — same predicate the canary enforces.
+        countryCode: {
+            paths: [[243]],
+            validate: (v) => typeof v === 'string' && CANARY_COUNTRY_RE.test(v),
+            canaryOnMiss: true
+        },
+        // Type-only + NO canaryOnMiss: the \d{5} check is IT-GATED and stays in
+        // applyDriftCanaries (foreign postcodes must never be judged/dropped).
+        postcode: {
+            paths: [[183, 1, 4]],
+            validate: (v) => typeof v === 'string',
+            canaryOnMiss: false
+        },
+        openStatusShort: {
+            paths: [[203, 1, 8, 0]],
+            validate: (v) => typeof v === 'string',
+            canaryOnMiss: false
+        },
+        openStatusFull: {
+            paths: [[203, 1, 4, 0]],
+            validate: (v) => typeof v === 'string',
+            canaryOnMiss: false
+        },
+        // Root array of the weekly-hours subtree; extractWeeklyHours parses it.
+        hoursWeeklyRoot: {
+            paths: [[203, 0]],
+            validate: (v) => Array.isArray(v),
+            canaryOnMiss: false
+        }
+    };
 
     /**
      * Parse `"3.898 recensioni"` / `"3,898 reviews"` → 3898. Italian uses
@@ -375,7 +497,7 @@
      *   ["martedì", dayIdx, [Y,M,D], [["12:30–15",[[12,30],[15]]]], 0, 1]
      */
     function extractWeeklyHours(inner) {
-        const days = get(inner, [203, 0]);
+        const days = getFirstValid(inner, FIELD_PATHS.hoursWeeklyRoot.paths, FIELD_PATHS.hoursWeeklyRoot.validate, 'hoursWeeklyRoot');
         if (!Array.isArray(days)) return null;
         const out = [];
         for (const d of days) {
@@ -418,7 +540,8 @@
         const phone = extractPhone(inner);
         const reviewsText = get(inner, [4, 3, 1]);
         const reviewsCount = typeof inner[4]?.[8] === 'number' ? inner[4][8] : parseReviewsCount(reviewsText);
-        const ratingDecimal = typeof inner[4]?.[7] === 'number' ? inner[4][7] : null;
+        // W1: read drift-prone fields through the fallback-chain resolver.
+        const ratingDecimal = getFirstValid(inner, FIELD_PATHS.ratingDecimal.paths, FIELD_PATHS.ratingDecimal.validate, 'ratingDecimal', FIELD_PATHS.ratingDecimal.canaryOnMiss);
 
         return applyDriftCanaries({
             // identity
@@ -435,9 +558,9 @@
             addressLine2: typeof get(inner, [2, 1]) === 'string' ? inner[2][1] : null,
             street: typeof get(inner, [82, 1]) === 'string' ? inner[82][1] : null,
             city: typeof inner[166] === 'string' ? inner[166] : null,
-            postcode: typeof get(inner, [183, 1, 4]) === 'string' ? inner[183][1][4] : null,
+            postcode: getFirstValid(inner, FIELD_PATHS.postcode.paths, FIELD_PATHS.postcode.validate, 'postcode', FIELD_PATHS.postcode.canaryOnMiss),
             province: typeof get(inner, [183, 1, 5]) === 'string' ? inner[183][1][5] : null,
-            countryCode: typeof inner[243] === 'string' ? inner[243] : null,
+            countryCode: getFirstValid(inner, FIELD_PATHS.countryCode.paths, FIELD_PATHS.countryCode.validate, 'countryCode', FIELD_PATHS.countryCode.canaryOnMiss),
             languageCode: typeof inner[110] === 'string' ? inner[110] : null,
             timezone: typeof inner[30] === 'string' ? inner[30] : null,
             adminRegions: extractAdminRegions(inner),
@@ -462,8 +585,8 @@
             // Path: i[142][1][0] = [null, [[snippet_text, offsets], null, photo_url], null, total_reviews, ...]
             reviewSnippet: typeof get(inner, [142, 1, 0, 1, 0, 0]) === 'string' ? inner[142][1][0][1][0][0] : null,
             // status / hours
-            openStatusShort: typeof get(inner, [203, 1, 8, 0]) === 'string' ? inner[203][1][8][0] : null,
-            openStatusFull: typeof get(inner, [203, 1, 4, 0]) === 'string' ? inner[203][1][4][0] : null,
+            openStatusShort: getFirstValid(inner, FIELD_PATHS.openStatusShort.paths, FIELD_PATHS.openStatusShort.validate, 'openStatusShort', FIELD_PATHS.openStatusShort.canaryOnMiss),
+            openStatusFull: getFirstValid(inner, FIELD_PATHS.openStatusFull.paths, FIELD_PATHS.openStatusFull.validate, 'openStatusFull', FIELD_PATHS.openStatusFull.canaryOnMiss),
             hoursWeekly: extractWeeklyHours(inner),
             // media / owner
             primaryPhotoUrl: typeof get(inner, [37, 0, 0, 6, 0]) === 'string' ? inner[37][0][0][6][0] : null,
@@ -909,6 +1032,22 @@
      * lat, lng) tuple extracted from each card's href. See
      * `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md`.
      */
+    // Test-only internals hook (W1). Attached ONLY when the volatile flag
+    // `window.__gmpStateWatcherExposeInternals` is set — production never sets
+    // it, so this is a no-op in the extension. The Node test harness sets it
+    // before running the source to reach the IIFE internals (extractBusiness,
+    // getFirstValid, FIELD_PATHS, and the live drift ledger) without any
+    // production-visible surface change. Mirrors the existing DEBUG-flag style.
+    if (window.__gmpStateWatcherExposeInternals) {
+        window.__gmpStateWatcherTestHooks = {
+            extractBusiness,
+            getFirstValid,
+            get,
+            FIELD_PATHS,
+            driftStats: _driftStats
+        };
+    }
+
     installUrlChangeWatcher();
     maybeAutoReloadForState();
 

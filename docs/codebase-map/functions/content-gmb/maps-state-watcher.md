@@ -20,6 +20,13 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 - `NODE_BUDGET = 200_000` (line 165, CO-9 fix) — hard cap on number of nodes visited by the JSPB-payload search inside `findJspbPayload`. Bound prevents attacker-shaped state (1000-key × 1000-key × … under depth 20) from hanging the script (worst case pre-fix: N^19 calls at depth 19).
 - `ACCUMULATOR_CAP = 5000` (line 148) — per-session safety bound on `accumulatedBusinesses`.
 - `RELOAD_MAX_PER_SESSION = 2` (line 671) — global per-tab hard cap on auto-reloads, belt-and-suspenders for `_normalizedReloadKey` failures.
+- `CANARY_POSTCODE_IT_RE = /^\d{5}$/`, `CANARY_COUNTRY_RE = /^[A-Z]{2}$/` — drift-canary plausibility predicates (BR-2).
+- `FIELD_PATHS` (W1, gosom-hardening 2026-07-22) — declarative candidate table for the drift-prone fields wired through `getFirstValid`. Each entry: `{ paths: [[idx…], …], validate, canaryOnMiss }`. Fields: `ratingDecimal` (finite 0–5, canaryOnMiss), `countryCode` (`^[A-Z]{2}$`, canaryOnMiss), `postcode` (type-only, NO canaryOnMiss — the `\d{5}` check is IT-gated downstream), `openStatusShort`/`openStatusFull`/`hoursWeeklyRoot` (type/array). **Every field is single-candidate today**: an empirical probe of the real list-state fixture (`maps-jspb-pizzerie-milano-2026-05-29`, n=18) showed gosom's legacy hours/status alternates do NOT exist here (`[34]` 0/18 populated; `[88][0]` holds a description string, not status/hours), so no unverified alternate is invented. Candidates grow later, verified via the ledger loop.
+
+### Drift LEDGER (`_driftStats`, W1)
+`_driftStats = { canaryFailures: {}, fallbackRecoveries: {}, recordsChecked: 0 }` (module-level). Two buckets sharing one ≤30 s rate-limited `console.warn` channel (`_lastCanaryWarnAt`):
+- `canaryFailures[field]` — an implausible value was DROPPED (last-line defense; written by `_recordCanaryFailure`).
+- `fallbackRecoveries['<field>:fellback[<i>]']` — a primary index path missed but a KNOWN ALTERNATE candidate `#i` (i>0) recovered the value (written by `_recordFallbackRecovery`). This is the earliest signal of a live Google index migration — the primary already moved yet the record is still correct — so the operator can promote the alternate to primary BEFORE exports corrupt. Both buckets are attached (shallow copy) to `payload.drift` in `tick()`.
 
 ### Debug toggle (lines 125-128)
 - `lsFlag(key)` — safe `localStorage` read wrapped in try/catch.
@@ -159,6 +166,16 @@ Returns the longest XSSI-prefixed string (`)]}'…`, length > 1000) anywhere in 
 ### `get(root, path)` — line 214
 Safe nested getter. Walks `path` array of keys/indices. Returns `null` as soon as any link is `null`/`undefined`. Used as the universal JSPB-index extractor throughout.
 
+### `getFirstValid(root, paths, validate, fieldName, canaryOnMiss)` — W1 (gosom-hardening 2026-07-22)
+Fallback-chain resolver. Iterates `paths` (index-path arrays in preference order: current primary first, known alternates next) and returns the first candidate whose value is non-null AND passes `validate`. Behavior:
+- **Fallback telemetry:** if a non-primary candidate (`i > 0`) is the one that succeeds, records `_recordFallbackRecovery(fieldName, i)` — the drift early-warning signal.
+- **Canary parity (`canaryOnMiss`):** for fields whose `validate` IS the authoritative plausibility predicate (rating, country), when every candidate is absent-or-implausible AND a value was actually PRESENT (drift, not a legitimately-missing field), it records the same `canaryFailures[fieldName]` the old inline guards + `applyDriftCanaries` used to produce. Since the value is already nulled, `applyDriftCanaries` (unchanged) sees `null` and does not double-count. This preserves the exact drift-count semantics of the pre-W1 code for single-candidate fields.
+- **IT-gate preserved:** `postcode` sets `canaryOnMiss=false`; its `validate` here is type-only and its real `\d{5}`, IT-only check stays in `applyDriftCanaries` so foreign postcodes are never judged/dropped.
+- Returns `null` when no candidate is present-and-valid (null-parity with the old per-field guards). The shipped VALUE is unchanged versus pre-W1 in every case.
+
+### `_recordFallbackRecovery(fieldName, candidateIndex)` — W1
+Increments `_driftStats.fallbackRecoveries['<fieldName>:fellback[<candidateIndex>]']` and emits a rate-limited (≤30 s, shared `_lastCanaryWarnAt`) `console.warn` naming the field and candidate — mirroring `_recordCanaryFailure`. A fallback recovery is treated as a first-class drift signal (Google may be migrating the index).
+
 ### `parseReviewsCount(text)` — line 227
 Parses Italian (`"3.898 recensioni"`) and English (`"3,898 reviews"`) review counters. Matches first `[\d.,]+` token, strips both `.` and `,` (treating both as thousands separators), `parseInt` base 10. Fallback used when `inner[4][8]` isn't a number.
 
@@ -178,7 +195,7 @@ Decodes `inner[4][9][0]` buckets. Each bucket: `[[code, shortLabel, longLabel], 
 Maps `inner[76]` entries `[code, display, _]` into `{code, display}` objects.
 
 ### `extractWeeklyHours(inner)` — line 332
-Decodes `inner[203][0]` per-day rows into `{dayName, dayIdx, date:{y,m,d}, periods:[{display, structured}]}`.
+Decodes the weekly-hours root into per-day rows `{dayName, dayIdx, date:{y,m,d}, periods:[{display, structured}]}`. **W1:** the root is now resolved via `getFirstValid(inner, FIELD_PATHS.hoursWeeklyRoot.paths, …)` (currently single-candidate `[203][0]`) rather than a direct `get(inner, [203,0])`, so a future verified alternate participates in the fallback chain + ledger.
 
 ### `extractAdminRegions(inner)` — line 353
 Pulls region-name strings from `inner[245][0][*][2][0][0]`. Returns `null` on empty.
@@ -186,6 +203,7 @@ Pulls region-name strings from `inner[245][0][*][2][0][0]`. Returns `null` on em
 ### `extractBusiness(inner)` — line 368
 Master record builder. Refuses (returns `null`) when `inner` isn't an array of length ≥ 11 OR `inner[10]` isn't a `CID_RE`-matching string. CID is lowercased before storage. All field reads use `get(...)` + explicit `typeof` check to avoid leaking non-string values into the output. Composes all the per-field helpers above.
 **BR-2 (ATP 2026-07-17):** the returned record passes through `applyDriftCanaries(biz)` — plausibility canaries against PARTIAL JSPB index drift (a shift that keeps the CID slot intact would ship type-correct-but-wrong values into ~27 CSV columns, mute). Three anchors: `countryCode` `^[A-Z]{2}$`, `ratingDecimal` finite 0–5, `postcode` `^\d{5}$` **only when `countryCode === 'IT'`** (foreign postcodes are never dropped; the countryCode check runs first by design). An implausible anchor is counted in module-level `_driftStats.canaryFailures[field]` and NULLED (never shipped); a rate-limited (30 s) `console.warn` names the failing field. `tick()` attaches a shallow copy as `payload.drift` (additive — the `lastMapJson` change-detection compare is untouched). Test: `tests/run-atp-medium-as1-as2-br2-br3-node.mjs` (vm harness on the REAL source).
+**W1 (gosom-hardening 2026-07-22):** the drift-prone fields `ratingDecimal`, `countryCode`, `postcode`, `openStatusShort`, `openStatusFull` (and the `hoursWeekly` root, via `extractWeeklyHours`) are now read through `getFirstValid(inner, FIELD_PATHS.<field>.paths, …)` — a fallback-chain resolver that tries known alternate index paths and nulls only if all fail, logging any recovery to the drift ledger (`_driftStats.fallbackRecoveries`). All candidate lists are length-1 today (probe-confirmed, see `FIELD_PATHS` above); the scaffold + ledger make a live Google index migration visible before it corrupts exports. `applyDriftCanaries` is unchanged and remains the last line of defense (and the sole authority for the IT-gated postcode check). Test: `tests/run-watcher-index-fallback-node.mjs`.
 
 ### `mergeFromParsedJspb(parsed)` — line 443
 Recursive walker over a parsed JSPB tree. At every array node, checks `node[1]` (the "inner" subtree); if it's a valid business and the CID isn't already in `accumulatedBusinesses`, inserts (subject to `ACCUMULATOR_CAP`). Returns count of newly-added businesses. Wrapped in try/catch so a malformed branch never aborts the walk.
