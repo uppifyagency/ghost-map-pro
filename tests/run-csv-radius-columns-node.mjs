@@ -36,14 +36,17 @@ const flagIdx = header.indexOf('Out Of Radius');
 
 // Structural: the two radius columns exist and are adjacent (distance then flag).
 // BUG-8 (2026-07-07): they are NO LONGER the last two columns — a dedicated
-// "Partita IVA (Raw/Unvalidated)" column was appended AFTER them (append-only, so
-// every prior index is preserved). Assert the radius pair sits at its known
-// indices (second-and-third-to-last) and that the raw-P.IVA column is now last.
+// "Partita IVA (Raw/Unvalidated)" column was appended AFTER them.
+// W2 (gosom-hardening 2026-07-22): three more columns (Order Online URL / Source /
+// Credit Cards) were appended AFTER the raw-P.IVA column. Append-only, so every
+// prior index is preserved: the radius pair still sits immediately before the
+// raw-P.IVA column, which now sits 3 columns before the end.
 const rawIdx = header.indexOf('Partita IVA (Raw/Unvalidated)');
 assert(distIdx !== -1 && flagIdx !== -1, 'both radius headers present');
 assert(flagIdx === distIdx + 1, 'radius columns adjacent (distance then flag)');
-assert(rawIdx === colCount - 1, 'raw-P.IVA column is the last column (appended after radius)');
-assert(flagIdx === colCount - 2 && distIdx === colCount - 3, 'radius columns are the last two BEFORE the raw-P.IVA column');
+assert(rawIdx === colCount - 4, 'raw-P.IVA column sits before the 3 W2 columns (append-only, no index shift)');
+assert(header[colCount - 1] === 'Credit Cards', 'Credit Cards is the last column (W2 tail)');
+assert(flagIdx === rawIdx - 1 && distIdx === rawIdx - 2, 'radius columns are the two immediately BEFORE the raw-P.IVA column');
 
 // Fixtures have no commas in any value, so split(',') is safe here.
 // Step 02-01 (Root Cause B): out-of-radius rows are now DISCARDED by default,

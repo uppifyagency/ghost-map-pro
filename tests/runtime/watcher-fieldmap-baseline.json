@@ -46,7 +46,10 @@
     "ownerName": 1,
     "ownerId": 1,
     "ownerPhotoUrl": 1,
-    "serviceOptions": 1
+    "serviceOptions": 1,
+    "orderOnlineUrl": 0.889,
+    "orderOnlineSource": 0.889,
+    "creditCards": 1
   },
   "anchors": {
     "San Giorgio": {

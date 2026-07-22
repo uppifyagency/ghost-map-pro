@@ -72,7 +72,8 @@ function splitCsvLine(line) {
 console.log('\n=== BUG-8: raw (unvalidated) P.IVA in CSV export ===\n');
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Header shape: dedicated column present, at the END, count bumped 53 → 54
+// Header shape: dedicated column present at its stable index, count bumped
+// 53 → 54 (BUG-8) → 57 (W2 gosom-hardening appended 3 more columns after it).
 // ─────────────────────────────────────────────────────────────────────────────
 {
     console.log('Test 1: header presence + placement + count');
@@ -81,14 +82,17 @@ console.log('\n=== BUG-8: raw (unvalidated) P.IVA in CSV export ===\n');
 
     const RAW_HEADER = 'Partita IVA (Raw/Unvalidated)';
     checkTruthy('header contains "Partita IVA (Raw/Unvalidated)"', headers.includes(RAW_HEADER));
-    check('raw column is the LAST column (append-only, no index shift)', headers[headers.length - 1], RAW_HEADER);
+    // W2 (2026-07-22): raw-P.IVA is no longer LAST (3 columns appended after it)
+    // but keeps its stable index 53 — append-only preserves every prior index.
+    check('raw column keeps its stable index 53 (append-only, no index shift)', headers[53], RAW_HEADER);
+    check('last column = Credit Cards (W2 tail)', headers[headers.length - 1], 'Credit Cards');
     // Existing index-stable anchors are untouched by the append.
     check('col[6] still = Partita IVA (validated)', headers[6], 'Partita IVA');
     check('col[7] still = Codice Fiscale', headers[7], 'Codice Fiscale');
-    check('header column count = 54 (was 53 + raw)', headers.length, 54);
+    check('header column count = 57 (53 + BUG-8 raw + 3 W2 columns)', headers.length, 57);
 }
 
-const RAW_IDX = 53;   // last column (0-indexed) after the append
+const RAW_IDX = 53;   // stable index of the raw-P.IVA column (unchanged by the W2 append)
 const PIVA_IDX = 6;   // validated "Partita IVA" column
 
 // ─────────────────────────────────────────────────────────────────────────────

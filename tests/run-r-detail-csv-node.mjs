@@ -62,11 +62,16 @@ console.log('\n=== R-DETAIL: generateCSV with 6 new columns ===\n');
     check('col[23] = Review Themes', headers[23], 'Review Themes');
     // Count guard: CORE(18) + R-DETAIL(6) + R-STATE-FULL(25) + Comune(1) + Address(Formatted)(1)
     //            + area-search radius(2: Distance From Center, Out Of Radius) = 53,
-    //            + BUG-8 raw P.IVA column(1: Partita IVA (Raw/Unvalidated)) = 54.
+    //            + BUG-8 raw P.IVA column(1: Partita IVA (Raw/Unvalidated)) = 54,
+    //            + W2 order-online/creditCards(3: Order Online URL, Order Online Source, Credit Cards) = 57.
     // Was stale at 24 (never bumped when R-STATE-FULL landed); 51 → 53 (2026-05-28 radius columns);
-    // 53 → 54 (2026-07-07 BUG-8 raw-P.IVA column, appended at END — no index shift).
-    check('header column count = 54', headers.length, 54);
-    check('last column = Partita IVA (Raw/Unvalidated)', headers[headers.length - 1], 'Partita IVA (Raw/Unvalidated)');
+    // 53 → 54 (2026-07-07 BUG-8 raw-P.IVA column, appended at END — no index shift);
+    // 54 → 57 (2026-07-22 W2 gosom-hardening, appended at END — no index shift).
+    check('header column count = 57', headers.length, 57);
+    // Raw-P.IVA is no longer last (W2 appended 3 columns after it) but keeps its
+    // stable index; Credit Cards is now the tail.
+    check('raw-P.IVA column keeps its stable index (4th from end)', headers[headers.length - 4], 'Partita IVA (Raw/Unvalidated)');
+    check('last column = Credit Cards (W2 tail)', headers[headers.length - 1], 'Credit Cards');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

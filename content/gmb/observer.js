@@ -1190,6 +1190,10 @@ export class DOMObserver {
                 if (stateBiz.reviewSnippet) business.reviewSnippet = stateBiz.reviewSnippet;
                 if (Array.isArray(stateBiz.serviceOptions)) business.serviceOptions = stateBiz.serviceOptions;
                 if (stateBiz.searchResultType) business.searchResultType = stateBiz.searchResultType;
+                // W2 (gosom-hardening 2026-07-22): order-online link + accepted payments.
+                if (stateBiz.orderOnlineUrl) business.orderOnlineUrl = stateBiz.orderOnlineUrl;
+                if (stateBiz.orderOnlineSource) business.orderOnlineSource = stateBiz.orderOnlineSource;
+                if (Array.isArray(stateBiz.creditCards)) business.creditCards = stateBiz.creditCards;
             }
 
             // ========== PATCH: Website fallback for hotels ==========

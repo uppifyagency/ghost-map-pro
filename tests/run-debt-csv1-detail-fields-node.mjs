@@ -152,11 +152,13 @@ const reviewsIdx = header.indexOf('Reviews');
 const hoursIdx = header.indexOf('Opening Hours');
 checkTrue('Reviews and Opening Hours columns exist (no schema change)',
     reviewsIdx !== -1 && hoursIdx !== -1);
-// BUG-8 (2026-07-07): 53 → 54 after the "Partita IVA (Raw/Unvalidated)" column
-// was appended at the END. This test's concern is unchanged: DEBT-CSV-1 added NO
-// near-duplicate hours/reviews columns — the Reviews/Opening Hours schema is
-// intact (asserted above); only the unrelated BUG-8 append moved the total to 54.
-check('column count = 54 (BUG-8 raw-P.IVA appended; no DEBT-CSV-1 near-dupes)', header.length, 54);
+// BUG-8 (2026-07-07): 53 → 54 after the "Partita IVA (Raw/Unvalidated)" column.
+// W2 (gosom-hardening 2026-07-22): 54 → 57 after the three appended columns
+// (Order Online URL / Order Online Source / Credit Cards). This test's concern is
+// unchanged: DEBT-CSV-1 added NO near-duplicate hours/reviews columns — the
+// Reviews/Opening Hours schema is intact (asserted above); only the unrelated
+// append-only additions moved the total to 57.
+check('column count = 57 (BUG-8 raw-P.IVA + W2 order-online/creditCards appended; no DEBT-CSV-1 near-dupes)', header.length, 57);
 
 // Fixtures avoid commas except hoursRaw — locate rows by title; for the
 // hours cell (quoted, contains ;) assert on the raw line.

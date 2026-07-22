@@ -154,6 +154,10 @@
     // shipped). postcode is IT-gated so foreign postcodes are never dropped.
     const CANARY_POSTCODE_IT_RE = /^\d{5}$/;
     const CANARY_COUNTRY_RE = /^[A-Z]{2}$/;
+    // W2 (gosom-hardening 2026-07-22): validator for the orderOnline URL wired
+    // through getFirstValid + FIELD_PATHS. http(s) only — a validator-gated
+    // fallback path never ships a non-URL (worst case null).
+    const HTTP_URL_RE = /^https?:\/\//;
     // Drift LEDGER (W1, gosom-hardening 2026-07-22): two buckets sharing one
     // rate-limited warn channel.
     //   canaryFailures    — an implausible value was DROPPED (last-line defense).
@@ -384,6 +388,21 @@
             paths: [[203, 0]],
             validate: (v) => Array.isArray(v),
             canaryOnMiss: false
+        },
+        // W2 (gosom-hardening 2026-07-22): the order-online URL, RELATIVE to the
+        // selected inner[75][0] action entry (see extractOrderOnline for the
+        // type===4 discrimination that no fixed path can express). Probed on the
+        // frozen list-state fixture (n=18, 2026-07-22): the URL lives at
+        // E[5][1][2][0]. gosom's single-place paths E[1][2] / E[0][2] are BOTH
+        // null in list-state (verified) — NOT copied (probe, don't copy gosom;
+        // W1 discipline: never invent an unverified alternate). Single-candidate
+        // today; the ledger/fallback scaffold grows candidates only when a real
+        // alternate is observed. URL-validated so a drift can only null, never
+        // ship a non-URL.
+        orderOnlineUrl: {
+            paths: [[5, 1, 2, 0]],
+            validate: (v) => typeof v === 'string' && HTTP_URL_RE.test(v),
+            canaryOnMiss: false
         }
     };
 
@@ -451,6 +470,87 @@
                 const name = opt[1];
                 const present = get(opt, [2, 0]) === 1;
                 if (name) out.push({ category: catName, name, present });
+            }
+        }
+        return out.length > 0 ? out : null;
+    }
+
+    /**
+     * W2 (gosom-hardening 2026-07-22) — order-online link from `inner[75]`.
+     *
+     * List-state sub-shape (probed on the frozen fixture, n=18, 2026-07-22 — it
+     * DIFFERS from gosom's single-place `darray`, so gosom's `[75][0][1][2]` /
+     * `[75][0][0][2]` are BOTH null here and must NOT be copied):
+     *   inner[75][0] = array of ACTION entries. For each entry `E`:
+     *     E[0]          = numeric type code — 4 = "Ordina online" (order-online),
+     *                     1 = "Prenota un tavolo" (reservation; already captured
+     *                     at inner[46]). The NUMERIC code is the locale-independent
+     *                     discriminator (the display label is Italian here).
+     *     E[5][1][2][0] = the action URL (wired via FIELD_PATHS.orderOnlineUrl,
+     *                     URL-validated through getFirstValid).
+     *     E[5][0]       = display label ("Ordina online") — locale-dependent.
+     *     E[2][0][0][0] = provider host (reservation aggregators like TheFork /
+     *                     guestplan expose it; order-online routes through
+     *                     Google's searchviewer redirect and has NO provider tree).
+     *
+     * Returns { url, source } for the FIRST type===4 entry whose URL validates,
+     * else null. `source` is the provider host when present, otherwise the
+     * display label (locale-dependent — documented; order-online in list-state
+     * carries no distinct provider, so the label is the best available signal).
+     */
+    function extractOrderOnline(inner) {
+        const entries = get(inner, [75, 0]);
+        if (!Array.isArray(entries)) return null;
+        for (const E of entries) {
+            if (!Array.isArray(E)) continue;
+            if (get(E, [0]) !== 4) continue; // order-online only; skip reservations (type 1)
+            const url = getFirstValid(E, FIELD_PATHS.orderOnlineUrl.paths, FIELD_PATHS.orderOnlineUrl.validate, 'orderOnlineUrl');
+            if (url == null) continue;
+            const provider = get(E, [2, 0, 0, 0]);
+            const label = get(E, [5, 0]);
+            const source = (typeof provider === 'string' && provider) ? provider
+                : (typeof label === 'string' && label) ? label : null;
+            return { url, source };
+        }
+        return null;
+    }
+
+    /**
+     * W2 (gosom-hardening 2026-07-22) — accepted payments ("creditCards").
+     *
+     * RELABEL of the same `inner[100][1]` amenity tree that feeds
+     * extractServiceOptions. Category matched on its STABLE code
+     * `cat[0] === 'payments'` (locale-independent) — with a locale-fragile
+     * display-name fallback (`/pagam|payment/i` on `cat[1]`) ONLY when the code
+     * is absent, since a future schema without stable codes would otherwise lose
+     * the field entirely. Option `present` uses the SAME convention as
+     * extractServiceOptions: `opt[2][0] === 1` means accepted (Maps' ✓); other
+     * values (e.g. `3` = "types accepted" sub-node) are excluded. Collects the
+     * display NAMES (opt[1]) of accepted options, deduped. Returns a non-empty
+     * string[] or null.
+     */
+    function extractCreditCards(inner) {
+        const cats = get(inner, [100, 1]);
+        if (!Array.isArray(cats)) return null;
+        const out = [];
+        const seen = new Set();
+        for (const cat of cats) {
+            if (!Array.isArray(cat)) continue;
+            const code = cat[0];
+            const name = cat[1];
+            const isPayments = code === 'payments'
+                || (typeof name === 'string' && /pagam|payment/i.test(name));
+            if (!isPayments) continue;
+            const opts = cat[2];
+            if (!Array.isArray(opts)) continue;
+            for (const opt of opts) {
+                if (!Array.isArray(opt)) continue;
+                const optName = opt[1];
+                const present = get(opt, [2, 0]) === 1;
+                if (present && typeof optName === 'string' && optName && !seen.has(optName)) {
+                    seen.add(optName);
+                    out.push(optName);
+                }
             }
         }
         return out.length > 0 ? out : null;
@@ -538,6 +638,7 @@
         if (typeof cid !== 'string' || !CID_RE.test(cid)) return null;
 
         const phone = extractPhone(inner);
+        const orderOnline = extractOrderOnline(inner);
         const reviewsText = get(inner, [4, 3, 1]);
         const reviewsCount = typeof inner[4]?.[8] === 'number' ? inner[4][8] : parseReviewsCount(reviewsText);
         // W1: read drift-prone fields through the fallback-chain resolver.
@@ -594,7 +695,11 @@
             ownerId: typeof get(inner, [57, 2]) === 'string' ? inner[57][2] : null,
             ownerPhotoUrl: typeof inner[157] === 'string' ? inner[157] : null,
             // amenities
-            serviceOptions: extractServiceOptions(inner)
+            serviceOptions: extractServiceOptions(inner),
+            // W2 (gosom-hardening): order-online link + accepted payments.
+            orderOnlineUrl: orderOnline ? orderOnline.url : null,
+            orderOnlineSource: orderOnline ? orderOnline.source : null,
+            creditCards: extractCreditCards(inner)
         });
     }
 
