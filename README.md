@@ -3,7 +3,19 @@
 **Estrazione lead B2B da Google Maps + Google Business Profile**, con email discovery, deep state extraction e export CSV.
 Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, locale `it_IT`, validazione decimali con virgola).
 
-> **Status:** v9.7 · Manifest V3 · Chrome ≥ 116 · Tested 2026-05-06 contro Google Maps live · 49 colonne CSV · 211/211 test passing
+> **Status:** v9.12.13 · Manifest V3 · Chrome ≥ 116 · Aggiornato 2026-07-17 · 49 colonne CSV · 136/136 test suite verde
+
+> Storico completo delle versioni in **[CHANGELOG.md](CHANGELOG.md)**.
+
+### Cosa è nuovo in v9.12.13 — Reliability & hardening
+
+Tre passaggi di review avversariale (audit 2026-06, forensic 2026-06, ATP 2026-07) sotto questa versione. Highlight:
+
+- **Concorrenza & lifecycle MV3**: auto-recovery del circuit breaker della JobQueue + persistenza atomica; keepalive del service worker vincolato allo start confermato; reconfigure autoritativo dei singleton di ghost-config; cleanup dei tab che sfoltisce i tracker solo su chiusura confermata.
+- **Data integrity**: merge array-union dei social via SSOT (`lib/enrichmentMerge.js`), enrichment con fallback null (niente "resurrezione" di dati), drain post-save che ri-accoda in caso di fallimento.
+- **Bridge / JSPB**: canaries di drift (count + null + warn) e guardie di range condivise (`lib/rangeGuards.js`) su entrambe le seam del bridge.
+- **Export**: cell-safety CSV/MD via wrapper SSOT (anti formula-injection), `scrapeStatus` in JSON export, guardia rating a singolo decimale.
+- **Extraction**: rating emesso solo su corroborazione non ambigua; email breaker con backoff esponenziale (×2, cap ×16) allineato a `lib/CircuitBreaker`.
 
 ### Cosa è nuovo in v9.7
 
@@ -37,6 +49,7 @@ Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, loc
 - [Anti-detection / rate-limiting](#anti-detection--rate-limiting)
 - [Privacy & ToS](#privacy--tos)
 - [Sviluppo](#sviluppo)
+- [Changelog](CHANGELOG.md)
 - [Licenza](#licenza)
 
 ---
