@@ -3,11 +3,11 @@
 **Estrazione lead B2B da Google Maps + Google Business Profile**, con email discovery, deep state extraction e export CSV.
 Estensione Chrome (Manifest V3), ottimizzata per il mercato italiano (P.IVA, locale `it_IT`, validazione decimali con virgola).
 
-> **Status:** v9.12.13 · Manifest V3 · Chrome ≥ 116 · Aggiornato 2026-07-17 · 49 colonne CSV · 136/136 test suite verde
+> **Status:** v9.13.0 · Manifest V3 · Chrome ≥ 116 · Aggiornato 2026-07-22 · 49 colonne CSV · 136/136 test suite verde
 
 > Storico completo delle versioni in **[CHANGELOG.md](CHANGELOG.md)**.
 
-### Cosa è nuovo in v9.12.13 — Reliability & hardening
+### Cosa è nuovo in v9.13.0 — Reliability & hardening
 
 Tre passaggi di review avversariale (audit 2026-06, forensic 2026-06, ATP 2026-07) sotto questa versione. Highlight:
 

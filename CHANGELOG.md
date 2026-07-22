@@ -4,10 +4,10 @@ Tutte le modifiche rilevanti a Ghost Map Pro. Formato ispirato a
 [Keep a Changelog](https://keepachangelog.com/it/1.1.0/); versioning
 [SemVer](https://semver.org/lang/it/) (allineato a `manifest.json` / `package.json`).
 
-## [9.12.13] — Reliability & hardening (2026-06 → 2026-07)
+## [9.13.0] — Reliability & hardening (2026-06 → 2026-07)
 
-Tre passaggi di review avversariale sono atterrati sotto questa versione senza bump di
-`manifest.json`. Suite **136/136** verde, probe 28/28.
+Release che raccoglie tre passaggi di review avversariale atterrati dopo v9.12.13.
+Suite **136/136** verde, probe 28/28.
 
 ### ATP review (2026-07) — HIGH + MEDIUM + LOW, tutti chiusi
 - **Concorrenza / JobQueue** — auto-recovery del circuit breaker della coda e
