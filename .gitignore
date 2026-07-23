@@ -51,3 +51,12 @@ tests/runtime/.generated/
 # line once a fixture is genuinely scrubbed.
 tests/runtime/fixtures/
 tests/seam/fixtures/maps-state-pizzerie-milano-2026-05-29.json
+# nWave activation marker (keep .nwave/local-config.json trackable)
+.nwave/*
+!.nwave/local-config.json
+
+# graphify knowledge-graph build artifacts (private to author, regenerable via
+# `/graphify .` or `graphify update .`). Committing graph.json enables cross-session
+# / team graph queries — un-ignore it below if you want to share the graph.
+graphify-out/
+# !graphify-out/graph.json
