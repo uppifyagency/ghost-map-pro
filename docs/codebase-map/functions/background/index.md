@@ -120,12 +120,12 @@ Dispatch contract:
 - **Response:** `{status: 'enriched'|'queued'|'rejected'|'error', id?, error?}`.
 
 #### `selector_telemetry`
-- **Handler:** inline (line 779).
-- **Sender:** content script.
-- **Payload:** `{snapshot: Array<{strategy, hits, misses, ...}>}`.
+- **Handler:** inline (case at ~line 864).
+- **Sender:** content script (observer `_flushSelectorTelemetry`).
+- **Payload:** `{batchId?: string, snapshot: Array<{signature, hits, attempts, ...}>}` (batchId since M8 2026-08-18).
 - **Validation:** `Array.isArray(snapshot) && snapshot.length > 0`.
-- **Side effects:** `getStatistics().recordSelectorTelemetry(snapshot, {deltaMode:false})`.
-- **Response:** `{ok:true}` or `{ok:false, error}`.
+- **Side effects (M8 FIX 2026-08-18):** `getStatistics().ingestSelectorTelemetryBatch({batchId, snapshot})` — idempotent ingest: the sender retransmits the SAME batch verbatim until acked, so a lost ack must not double-count; Statistics dedups on `batchId` (in memory, same lifetime as the counters it protects — post-eviction re-ingest is recovery, not double count). Legacy fallback to `recordSelectorTelemetry(snapshot, {deltaMode:false})` if the ingest method is absent; payloads without `batchId` are recorded unconditionally (pre-M8 compat). Test: `tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs` (M8.*).
+- **Response:** `{ok:true}` or `{ok:false, error}` (ok:true also for a deduped replay, so the sender clears its pending batch).
 
 #### `save_business_batch`
 - **Handler:** `handleBusinessBatch(payload.businesses)` (line 801 → 1553).

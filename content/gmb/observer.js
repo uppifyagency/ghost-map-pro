@@ -58,6 +58,12 @@ export class DOMObserver {
     static MAX_PROCESSING_QUEUE_SIZE = 50000;
     // BLOCK-3 FIX (CRIT-006): Max time (ms) to wait for IntersectionObserver before cleanup
     static PENDING_ELEMENT_TIMEOUT = 60000; // 60 seconds
+    // M6 FIX (2026-08-18): bounded retry budget for the R-DETAIL-FETCH
+    // enrichment. A card whose detail-fetch fails TRANSIENTLY (timeout,
+    // kill-switch cooldown, 429/503 rate-limit, network error) stays
+    // eligible for a retry on a later trigger, but never fires more than
+    // this many network requests — an unrecoverable card must not loop.
+    static MAX_DETAIL_FETCH_ATTEMPTS = 3;
 
     constructor(config, onNewBusiness) {
         this.config = config;
@@ -529,9 +535,24 @@ export class DOMObserver {
                 logger.debug(`[R-DETAIL-FETCH] skip ${business.title?.slice(0,40)}: href ids unparseable`);
                 return;
             }
-            if (!this._detailFetchAttempted) this._detailFetchAttempted = new Set();
-            if (this._detailFetchAttempted.has(business.googleMapsUrl)) return;
-            this._detailFetchAttempted.add(business.googleMapsUrl);
+            // M6 FIX (2026-08-18): `_detailFetchAttempted` upgraded Set → Map
+            // (url → { attempts, done, inflight }). Pre-fix the URL was marked
+            // BEFORE/independently of the outcome, and only `error === 'timeout'`
+            // dropped the marker (Forensic #16) — every other transient failure
+            // (kill-switch cooldown M1, 429/503, network error) left the card
+            // PERMANENTLY unenrichable for the session. Now the marker becomes
+            // permanent only on a definitive outcome (success, real negative);
+            // transient failures keep the card eligible within a bounded budget
+            // of MAX_DETAIL_FETCH_ATTEMPTS fired requests.
+            if (!this._detailFetchAttempted) this._detailFetchAttempted = new Map();
+            const priorMarker = this._detailFetchAttempted.get(business.googleMapsUrl);
+            if (priorMarker && (priorMarker.done
+                || priorMarker.inflight
+                || priorMarker.attempts >= DOMObserver.MAX_DETAIL_FETCH_ATTEMPTS)) return;
+            const marker = priorMarker || { attempts: 0, done: false, inflight: false };
+            marker.attempts += 1;
+            marker.inflight = true;
+            this._detailFetchAttempted.set(business.googleMapsUrl, marker);
 
             logger.info(`[R-DETAIL-FETCH] FIRE for ${business.title?.slice(0,40)} (cid=${ids.cid.slice(0,20)}...)`);
 
@@ -539,20 +560,35 @@ export class DOMObserver {
             // and backoff inside detail-fetcher.js handle systemic failures;
             // single-card failures should not noise the console.
             this.fetchDetailViaNetwork(business.googleMapsUrl).then((result) => {
+                marker.inflight = false;
                 if (!result || !result.ok || !result.fields) {
                     logger.info(`[R-DETAIL-FETCH] no-result for ${business.title?.slice(0,40)}: ok=${result?.ok} status=${result?.status} err=${result?.error}`);
-                    // Forensic #16: a timeout means the fetcher never delivered
-                    // (MAIN scripts not installed, crashed, or queue too deep) —
-                    // NOT a confirmed negative. Drop the attempted-marker so a
-                    // later R-DETAIL trigger (revisit / re-scroll) can retry,
-                    // instead of abandoning the URL forever. A genuine negative
-                    // (ok:false WITH a real status) stays marked — retrying it
-                    // would only repeat the same miss.
-                    if (result?.error === 'timeout' && this._detailFetchAttempted) {
-                        this._detailFetchAttempted.delete(business.googleMapsUrl);
+                    // M6 FIX (2026-08-18, supersedes the Forensic #16 timeout-
+                    // only marker drop while preserving its intent): classify
+                    // the failure. Definitive negative (a real non-rate-limit
+                    // HTTP status, invalid_payload) ⇒ permanent marker —
+                    // retrying would only repeat the same miss. Anything
+                    // transient (timeout, kill-switch cooldown, 429/503, soft
+                    // rate-limit body, network error, no reply) keeps the card
+                    // eligible for a later trigger, bounded by
+                    // MAX_DETAIL_FETCH_ATTEMPTS.
+                    if (this._isPermanentDetailFailure(result)) {
+                        marker.done = true;
+                    } else if (result && (result.error === 'kill_switch_tripped'
+                        || result.error === 'feature_disabled')) {
+                        // M1 coherence: a refusal at the gate consumed ZERO
+                        // network — don't burn an attempt, so cards refused
+                        // during a kill-switch outage keep their full retry
+                        // budget after the half-open recovery. Loop-safety:
+                        // refusals are answered instantly without fetching,
+                        // and re-fires only happen on user-driven rediscovery
+                        // triggers, so an un-recovered switch costs nothing.
+                        marker.attempts = Math.max(0, marker.attempts - 1);
                     }
                     return;
                 }
+                // Definitive outcome: the fetcher answered with fields.
+                marker.done = true;
                 const fields = {};
                 if (result.fields.phone)   fields.phone   = result.fields.phone;
                 if (result.fields.website) fields.website = result.fields.website;
@@ -596,10 +632,43 @@ export class DOMObserver {
                 } catch (err) {
                     logger.debug('[R-DETAIL-FETCH] sendMessage failed:', err?.message);
                 }
-            }).catch(() => { /* best-effort */ });
+            }).catch(() => {
+                // fetchDetailViaNetwork never rejects by contract; defensive
+                // only. Release the in-flight slot so the card isn't wedged.
+                marker.inflight = false;
+            });
         } catch (err) {
             logger.debug('[R-DETAIL-FETCH] fire skipped:', err?.message);
         }
+    }
+
+    /**
+     * M6 FIX (2026-08-18): classify a detail-fetch result as a DEFINITIVE
+     * negative (permanent marker — never re-fired) vs a transient failure
+     * (card stays retryable within MAX_DETAIL_FETCH_ATTEMPTS).
+     *
+     * Vocabulary verified against detail-fetcher.js response emission:
+     *   - ok:true                      ⇒ definitive (handled by the caller)
+     *   - error 'invalid_payload'      ⇒ deterministic SEC-01 reject: same
+     *                                     payload ⇒ same refusal ⇒ permanent
+     *   - status 429 / 503             ⇒ rate-limit ⇒ transient
+     *   - status 200 with ok:false     ⇒ soft rate-limit / CAPTCHA body
+     *                                     ('non_json_body') ⇒ transient
+     *   - any other real HTTP status   ⇒ genuine negative (e.g. 400, the
+     *                                     fetcher's own non-retryable class)
+     *                                     ⇒ permanent (Forensic #16 rule)
+     *   - no status (timeout, kill_switch_tripped, feature_disabled,
+     *     network exception, missing reply) ⇒ transient
+     * @private
+     */
+    _isPermanentDetailFailure(result) {
+        if (!result) return false;                       // no reply ⇒ transient
+        if (result.ok) return true;                      // definitive outcome
+        if (result.error === 'invalid_payload') return true;
+        if (typeof result.status !== 'number' || !Number.isFinite(result.status)) return false;
+        if (result.status === 429 || result.status === 503) return false;
+        if (result.status === 200) return false;         // soft rate-limit body
+        return true;                                     // real negative (400, 5xx…)
     }
 
     // Forensic #16 (2026-06-11): default raised 12s → 40s to cover the
@@ -620,9 +689,28 @@ export class DOMObserver {
             if (!ids) { resolve({ ok: false, error: 'href_missing_ids' }); return; }
             const id = `gmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
             const handler = (event) => {
-                if (event.source !== window) return;
+                // M7 FIX (2026-08-18): align with the state-map listener (CT-4).
+                // Pre-fix this handler used `event.source !== window` — the very
+                // identity check the comment in _setupStateMapListener declares
+                // unreliable across the MV3 world boundary — and validated
+                // neither origin nor response shape. Strict same-origin filter
+                // + shape validation instead.
+                // THREAT-MODEL HONESTY: the response arrives from the MAIN
+                // world via postMessage, which any same-origin page script can
+                // forge. This filter cannot authenticate the fetcher — it only
+                // blocks cross-origin frames and keeps malformed/dirty payloads
+                // out of the enrichment pipeline.
+                if (event.origin !== location.origin) return;
                 const data = event.data;
                 if (!data || data.type !== 'gmp:detail:response' || data.id !== id) return;
+                // M7: malformed envelope ⇒ ignore WITHOUT disarming the
+                // listener — a later valid response (or the timeout) still
+                // decides this request; a forged garbage message must not be
+                // able to kill a pending legitimate fetch.
+                if (!this._isValidDetailResponse(data)) {
+                    logger.debug('[R-DETAIL-FETCH] malformed gmp:detail:response ignored');
+                    return;
+                }
                 window.removeEventListener('message', handler);
                 clearTimeout(timer);
                 resolve({ ok: !!data.ok, fields: data.fields || null, status: data.status, latencyMs: data.latencyMs, error: data.error || null });
@@ -638,6 +726,34 @@ export class DOMObserver {
                 payload: { ...ids, query },
             }, location.origin);
         });
+    }
+
+    /**
+     * M7 FIX (2026-08-18): shape validation for a `gmp:detail:response`
+     * envelope before it enters the enrichment pipeline. Mirrors exactly what
+     * detail-fetcher.js posts (RESPONSE_CHANNEL emitter), so no legitimate
+     * response is rejected:
+     *   { ok: boolean, status: number|null, fields: object|null,
+     *     latencyMs: number|null, bodyKB: number|null, error: string|null }
+     * Known enrichment fields must carry the primitive type the fetcher emits
+     * — a forged object/array value would otherwise flow into the SW merge.
+     * @private
+     */
+    _isValidDetailResponse(data) {
+        if (typeof data.ok !== 'boolean') return false;
+        if (data.error != null && typeof data.error !== 'string') return false;
+        if (data.status != null && !Number.isFinite(data.status)) return false;
+        if (data.latencyMs != null && !Number.isFinite(data.latencyMs)) return false;
+        const f = data.fields;
+        if (f == null) return true;
+        if (typeof f !== 'object' || Array.isArray(f)) return false;
+        for (const key of ['phone', 'website', 'address', 'hoursRaw']) {
+            if (f[key] != null && typeof f[key] !== 'string') return false;
+        }
+        for (const key of ['rating', 'reviewCount', 'hoursDaysFound']) {
+            if (f[key] != null && !Number.isFinite(f[key])) return false;
+        }
+        return true;
     }
 
     /**
@@ -860,28 +976,61 @@ export class DOMObserver {
 
     /**
      * R10: ship selector telemetry to the SW Statistics singleton via
-     * chrome.runtime. Resets the local engine counters only on success.
-     * Designed to never throw — telemetry must not break extraction.
+     * chrome.runtime. Designed to never throw — telemetry must not break
+     * extraction.
+     *
+     * M8 FIX (2026-08-18): reset-on-snapshot with a single pending immutable
+     * batch + SW-side batchId dedup. Pre-fix the engine counters were reset
+     * only on ack: when the SW recorded the snapshot but the ack was lost
+     * (port closed), the next flush re-sent the same deltas into the additive
+     * (deltaMode:false) sink ⇒ double count. Now:
+     *   - a batch is snapshotted and the engine reset ONCE, at batch creation;
+     *     deltas arriving while the batch is unacked keep accumulating in the
+     *     engine (bounded counters, not a queue) ⇒ nothing is lost;
+     *   - the batch is retransmitted VERBATIM (same batchId, same snapshot)
+     *     on every flush until acked;
+     *   - the SW dedups on batchId (lib/Statistics.ingestSelectorTelemetryBatch)
+     *     ⇒ "recorded but ack lost" counts exactly once.
+     * Cross-eviction honesty: the seen-ids live in SW memory with the SAME
+     * lifetime as the counters they protect — if the SW is evicted both are
+     * wiped, and re-ingesting the retransmitted batch into the fresh
+     * Statistics is RECOVERY of lost data, not double counting. Persisting
+     * the ids without the counters would turn that recovery into permanent
+     * loss, so storage is deliberately not used.
      * @private
      */
     _flushSelectorTelemetry() {
         try {
             if (!this.selectorEngine || typeof this.selectorEngine.getTelemetry !== 'function') return;
-            const snapshot = this.selectorEngine.getTelemetry();
-            if (!snapshot || snapshot.length === 0) return;
-
+            if (!this._pendingTelemetryBatch) {
+                const snapshot = this.selectorEngine.getTelemetry();
+                if (!snapshot || snapshot.length === 0) return;
+                if (!this._telemetrySenderId) {
+                    // Per-instance namespace so concurrent tabs can never
+                    // collide on a batchId in the SW's seen-set.
+                    this._telemetrySenderId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+                    this._telemetryBatchSeq = 0;
+                }
+                this._pendingTelemetryBatch = {
+                    batchId: `${this._telemetrySenderId}:${++this._telemetryBatchSeq}`,
+                    snapshot,
+                };
+                // Reset-on-snapshot: from here on, new hits belong to the NEXT batch.
+                this.selectorEngine.resetTelemetry?.();
+            }
+            const batch = this._pendingTelemetryBatch;
             chrome.runtime.sendMessage(
-                { action: 'selector_telemetry', payload: { snapshot } },
+                { action: 'selector_telemetry', payload: { batchId: batch.batchId, snapshot: batch.snapshot } },
                 (response) => {
-                    // Treat both an explicit ack AND a missing response (port closed
-                    // because no listener) as best-effort delivery. Never throw.
+                    // Ack lost (port closed / SW evicted): keep the batch
+                    // pending — it will be retransmitted verbatim next flush,
+                    // and the SW-side dedup makes the retry idempotent.
                     if (chrome.runtime.lastError) {
                         logger.debug(`[R10] telemetry send: ${chrome.runtime.lastError.message}`);
                         return;
                     }
-                    if (response && response.ok) {
-                        // Success: reset local counters so we don't double-send.
-                        this.selectorEngine.resetTelemetry?.();
+                    if (response && response.ok && this._pendingTelemetryBatch === batch) {
+                        this._pendingTelemetryBatch = null;
                     }
                 }
             );

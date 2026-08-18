@@ -107,8 +107,15 @@ checkTrue('observer detail-fetch default timeout raised to 40000ms',
     /fetchDetailViaNetwork\(href,\s*\{\s*timeoutMs\s*=\s*40000/.test(obsCode));
 checkTrue('observer no longer uses the old 12000ms detail-fetch default',
     !/fetchDetailViaNetwork\(href,\s*\{\s*timeoutMs\s*=\s*12000/.test(obsCode));
-checkTrue('on timeout, the attempted-marker is dropped so a retry can happen',
-    /error\s*===\s*'timeout'[\s\S]{0,120}_detailFetchAttempted\.delete/.test(obsCode));
+// M6 (2026-08-18) superseded the timeout-only marker drop with outcome
+// classification + bounded retry: transient failures (timeout included) keep
+// the card eligible; only a definitive outcome sets `marker.done`. The intent
+// of #16 — "timeout ⇒ retry can happen" — is behaviorally covered by
+// tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs (M6.3). Here we
+// pin the superseding mechanism statically.
+checkTrue('transient failures stay retryable via outcome classification (M6, supersedes the timeout-only drop)',
+    /_isPermanentDetailFailure\s*\(/.test(obsCode)
+    && /MAX_DETAIL_FETCH_ATTEMPTS/.test(obsCode));
 
 // ─── #17 STATIC: fallback injects BOTH MAIN scripts ──────────────────────────
 console.log('\n━━━ #17 R-STATE fallback injects watcher AND detail-fetcher ━━━');

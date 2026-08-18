@@ -870,10 +870,15 @@ async function handleMessage(message, sender) {
                     const snapshot = payload?.snapshot;
                     if (Array.isArray(snapshot) && snapshot.length > 0) {
                         const stats = getStatistics();
-                        if (stats && typeof stats.recordSelectorTelemetry === 'function') {
-                            // deltaMode=false: each content-script flush is the
-                            // delta since last flush (sender resets on ack), so
-                            // we want additive accumulation here.
+                        // M8 FIX (2026-08-18): idempotent ingest. Each flush is
+                        // a delta batch with a batchId; the sender retransmits
+                        // the SAME batch until acked, so a lost ack must not
+                        // double-count — Statistics dedups on batchId (in
+                        // memory, same lifetime as the counters it protects).
+                        if (stats && typeof stats.ingestSelectorTelemetryBatch === 'function') {
+                            stats.ingestSelectorTelemetryBatch({ batchId: payload?.batchId, snapshot });
+                        } else if (stats && typeof stats.recordSelectorTelemetry === 'function') {
+                            // Legacy fallback (pre-M8 Statistics build).
                             stats.recordSelectorTelemetry(snapshot, { deltaMode: false });
                         }
                     }

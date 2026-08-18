@@ -46,6 +46,7 @@ selector strategy decay (R10), error categorisation, and memory peak.
 |---|---|---|
 | `recordRequest(data)` | 240-308 | `requestsTotal`, success/fail, retry, rolling `requestDurations[100]`, min/max/avg, bytes, emails, errors (via `_categorizeError`), domain stats (via `_updateDomainStats`), memory check |
 | `recordSelectorTelemetry(snapshot, opts)` | 324-374 | R10 — see "R10 selector decay" below |
+| `ingestSelectorTelemetryBatch(payload)` | ~394-440 | **M8 FIX (2026-08-18)** — idempotent wrapper over `recordSelectorTelemetry(…, {deltaMode:false})` for the SW `selector_telemetry` handler. Dedups on `payload.batchId` via `_seenTelemetryBatchIds` (Set, FIFO-pruned at 500 — ~8h of 60s batches). IN MEMORY BY DESIGN: the seen-set shares the lifetime of the counters it protects (M8-BUG6 removed persistence), so a post-eviction re-ingest of a retransmitted batch is RECOVERY of wiped counters, not double counting; persisting ids without counters would turn that into permanent loss. Payloads without `batchId` record unconditionally (legacy compat). Returns `{ok, deduped}`. Test: `tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs` (M8.4/M8.5). |
 | `recordEmail(validated)` | 417-422 | Increments `emailsFound`, optionally `emailsValidated` |
 | `recordWebsiteExtracted()` | 427-429 | Increments `websitesExtracted` |
 | `recordBusinessProcessed(foundEmail)` | 435-440 | Increments `businessesProcessed`, optionally `businessesWithEmail` |

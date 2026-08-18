@@ -45,7 +45,8 @@
   - `_stateMessageListener` — bound `window.message` handler.
 - Lazily created (no initializer in `constructor`):
   - `_detailFetchFlagFromMain: boolean` (line 192) — MAIN-world feature-flag mirror.
-  - `_detailFetchAttempted: Set<string>` (lazy, line 471) — per-session dedup of R-DETAIL-FETCH calls.
+  - `_detailFetchAttempted: Map<url, {attempts, done, inflight}>` (lazy; **M6 FIX 2026-08-18**, was `Set<string>`) — per-session outcome marker for R-DETAIL-FETCH: permanent only on definitive outcome (success / real negative / invalid_payload); transient failures keep the card retryable within `MAX_DETAIL_FETCH_ATTEMPTS = 3` fired requests; kill-switch/feature-flag refusals don't burn attempts (M1 coherence).
+  - `_pendingTelemetryBatch: {batchId, snapshot}|null`, `_telemetrySenderId`, `_telemetryBatchSeq` (lazy; **M8 FIX 2026-08-18**) — single pending immutable telemetry batch, retransmitted verbatim until acked.
   - `_stateRearmTimer` (line 274), `_stateFallbackTimer` (line 295), `_detailTrigger` (line 568).
 
 ## DOM lifecycle
@@ -107,7 +108,8 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 
 #### `_maybeFireDetailFetch(business)` — line 456, `@private`
 - **Gating** (4 toggles, priority order — lines 458–471): `CONFIG.detailFetch.enabled`, `localStorage['gmp.detailFetchEnabled'] === '1'`, `this._detailFetchFlagFromMain`, `window.__gmpEnableDetailFetch`.
-- **Skip conditions:** business has phone already; href not parseable to 5 ids; URL in `_detailFetchAttempted`.
+- **Skip conditions:** business has phone already; href not parseable to 5 ids; URL marker in `_detailFetchAttempted` is `done`, `inflight`, or has exhausted `MAX_DETAIL_FETCH_ATTEMPTS` (3).
+- **M6 FIX (2026-08-18, supersedes the Forensic #16 timeout-only marker drop):** the marker is a `Map<url, {attempts, done, inflight}>`. Outcome classification via `_isPermanentDetailFailure(result)`: definitive outcome (success, real non-rate-limit HTTP status such as 400, `invalid_payload`) ⇒ `done = true`, never re-fired; transient failure (timeout, `kill_switch_tripped`, `feature_disabled`, 429/503, soft rate-limit body with status 200, network error, missing reply) ⇒ card stays eligible for a later trigger, bounded at 3 fired requests. Kill-switch/feature-flag **refusals** decrement `attempts` back (zero network was consumed), so cards refused during an M1 outage keep their full retry budget after the half-open recovery. Test: `tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs` (M6.1–M6.8).
 - **Calls:** `fetchDetailViaNetwork(business.googleMapsUrl)`; on success, merges `{phone, website, address, rating, reviewCount, hoursRaw, hoursDaysFound, latitude, longitude}` into a `business_enrichment` chrome.runtime message.
 - **EXP-01 (2026-06-10):** `ids.lat`/`ids.lng` (parsed by `_idsFromUrl`, already required by the detail-fetch payload) are copied into `fields.latitude`/`fields.longitude` (lines 507–510) — named to match the record schema consumed by `data-exporter`'s `DISCARD_OUT_OF_RADIUS`. Pre-fix only the JSPB state catalog populated coords (~21% of rows), so the export radius filter ran fail-open on the other ~79%. The coords are added **BEFORE** the empty-`fields` check (line 511) on purpose: a coords-only enrichment now ships, closing the ~21%→~100% coverage gap.
 - **Forward whitelist (DEBT-CSV-1 RESOLVED 2026-06-11, decision: WIRE):** the result handler rebuilds a fresh `fields = {}` from the detail-fetcher result. Pre-fix it forwarded **only** `phone`/`website`/`address`/`rating` (plus `latitude`/`longitude` since EXP-01) and dropped `reviewCount`/`hoursRaw`/`hoursDaysFound` at this boundary, leaving the matching merge branches in `_doEnrichmentMerge` unreachable (dead code) and the hours telemetry stuck on the "missing" path. Now all three are forwarded (guards mirror the merge's: `!= null` for the numerics, truthy for `hoursRaw`); the SW merge type-validates the numerics (EXP-01 standard — the postMessage bridge is page-forgeable and `reviewCount` lands unescaped in the CSV Reviews cell). CSV surfacing is via fallback into the same-semantics columns (`Reviews`, `Opening Hours`), no new columns. Historical context: `FINDINGS.md Appendix D (DEBT-CSV-1)`; test: `tests/run-debt-csv1-detail-fields-node.mjs`.
@@ -116,9 +118,15 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 #### `fetchDetailViaNetwork(href, {timeoutMs=40000, query='place'}={})` — line 533
 - **Returns:** `Promise<{ok, fields, status, latencyMs, error}>`.
 - **Mechanism:** generates a unique `id`, registers a temporary `window.message` handler matching `data.type === 'gmp:detail:response' && data.id === id`, posts `{type:'gmp:detail:request', id, payload:{cid, fid, placeId, lat, lng, query}}` to MAIN world. Resolves on response or timeout (cleans up listener either way).
-- **Forensic #16 (2026-06-11):** default timeout raised **12s → 40s** to cover the MAIN-world detail-fetcher's worst case (3 attempts × 10s + 2s+4s backoff + jitter ≈ 36.5s; it always posts a response). Pre-fix the 12s timer fired first, dropping slow-but-successful fetches, stranding the URL in `_detailFetchAttempted` forever, and the late success even reset the fetcher kill-switch. On a `timeout` result the URL is now removed from `_detailFetchAttempted` so a later trigger can retry.
+- **Forensic #16 (2026-06-11):** default timeout raised **12s → 40s** to cover the MAIN-world detail-fetcher's worst case (3 attempts × 10s + 2s+4s backoff + jitter ≈ 36.5s; it always posts a response). Pre-fix the 12s timer fired first, dropping slow-but-successful fetches, stranding the URL in `_detailFetchAttempted` forever, and the late success even reset the fetcher kill-switch. The "timeout ⇒ marker dropped" half of #16 is **superseded by M6** (2026-08-18): timeouts are now one of the transient classes handled by the bounded-retry marker (same intent, wider coverage).
 - **Cross-world contract:** `detail-fetcher.js` (MAIN) performs the actual `fetch('/maps/preview/place?…')`.
-- **Note:** unlike `_setupStateMapListener`, this listener uses `event.source !== window` as filter (line 518) — acceptable here because the response is matched on a session-unique `id`.
+- **M7 FIX (2026-08-18):** the response listener now filters on `event.origin !== location.origin` (aligned with the CT-4 state-map listener — the file's own comment documents `event.source === window` as unreliable across MV3 worlds; the old check also validated no origin) **plus** `_isValidDetailResponse(data)` shape validation. A malformed envelope is ignored **without disarming the listener** (a later valid response or the timeout still decides the request). Threat-model honesty: the response arrives via page-forgeable postMessage — the filter blocks cross-origin frames and dirty/malformed payloads, it cannot authenticate the fetcher. Test: `run-m6-m7-m8-…` (M7.1–M7.7).
+
+#### `_isValidDetailResponse(data)` — line 742, `@private`
+- **M7 (2026-08-18):** envelope validation mirroring exactly what `detail-fetcher.js` posts: `ok` boolean; `error` null/string; `status`/`latencyMs` null/finite number; `fields` null or non-array object; known enrichment fields type-checked (`phone/website/address/hoursRaw` strings, `rating/reviewCount/hoursDaysFound` finite numbers). Unknown extra keys pass (forward-compat).
+
+#### `_isPermanentDetailFailure(result)` — line 664, `@private`
+- **M6 (2026-08-18):** classifies a detail-fetch result. Permanent: `ok:true` (definitive outcome), `invalid_payload` (deterministic SEC-01 reject), any real HTTP status except 429/503 (rate-limit) and 200 (soft rate-limit / CAPTCHA body). Transient: everything else (no status ⇒ timeout / kill-switch / feature-flag / network exception / missing reply).
 
 #### `_lookupStatePhone(url)` — line 546, `@private`
 - Returns `entry.formatted || entry.canonical || null` from the legacy phone-only map. Used in `extractBusinessData` line 1033.
@@ -146,8 +154,8 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 #### `_sessionEnrichmentKey(url)` — line 741, `@private`
 - Returns `origin + pathname` (drops query). Coarser than the SW's `urlNormalizer.getCanonicalDbKey` — by design, to fold all `?cid=` shape variations of the same `/maps/place/X` path. Renamed from `_normalizeMapsUrl` in v9.10.
 
-#### `_flushSelectorTelemetry()` — line 756, `@private`
-- Pulls `selectorEngine.getTelemetry()` snapshot; if non-empty sends `{action:'selector_telemetry', payload:{snapshot}}` to SW. On `{ok:true}` ack, calls `selectorEngine.resetTelemetry?.()` so counters aren't double-shipped. Never throws.
+#### `_flushSelectorTelemetry()` — line 1002, `@private`
+- **M8 FIX (2026-08-18):** reset-on-snapshot with a single pending immutable batch. When no batch is pending, snapshots `selectorEngine.getTelemetry()`, assigns a `batchId` (`<senderId>:<seq>`, senderId random per instance so concurrent tabs never collide) and resets the engine immediately — deltas arriving afterwards accumulate in the engine for the NEXT batch (bounded counters, no queue, no loss). Sends `{action:'selector_telemetry', payload:{batchId, snapshot}}`; on `{ok:true}` ack clears the pending batch; on lost ack the batch is retransmitted **verbatim** next flush and the SW dedups on `batchId` (`lib/Statistics.ingestSelectorTelemetryBatch`) — "recorded but ack lost" counts exactly once. Pre-fix (reset-only-on-ack + additive SW sink) double-counted on a lost ack. Never throws. Test: `run-m6-m7-m8-…` (M8.1–M8.6).
 
 #### `stop()` — line 785
 - Disconnects observers, clears intervals, runs teardown helpers, final telemetry flush, clears `_enrichedUrls` + `_detailFetchAttempted` (CO-4 fix — comment lines 816–824 documents the 10 MB+ leak that motivated the fix).
@@ -243,9 +251,9 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - Observer side parses ids and brokers a postMessage request to `detail-fetcher.js` (MAIN); the actual `fetch()` happens there (MAIN world has page-scoped cookies / xsrf state).
 - **Fire trigger:** `_maybeFireDetailFetch(business)` is called at the end of `processQueue` whenever a discovered business lacks a phone (line 976).
 - **Feature flag (4 toggles, priority order):** see `_maybeFireDetailFetch`.
-- **Result reception:** `fetchDetailViaNetwork` listens for `gmp:detail:response` with matching `id`, 12 s timeout.
+- **Result reception:** `fetchDetailViaNetwork` listens for `gmp:detail:response` with matching `id`, 40 s timeout (Forensic #16); same-origin filter + shape validation since M7 (2026-08-18).
 - **Result side-channel:** writes back to the SW via `business_enrichment` with `{phone, website, address, rating, latitude, longitude}` (coords since EXP-01; added before the empty-check so coords-only enrichments ship).
-- **Dedup:** `_detailFetchAttempted: Set<string>` (lazy-init at line 471).
+- **Dedup / retry marker:** `_detailFetchAttempted: Map<url, {attempts, done, inflight}>` (lazy-init; M6 2026-08-18 — bounded retry for transient failures, permanent marker only on definitive outcome).
 
 ### Kill-switch forwarding (B2-4)
 - The kill-switch lives in the MAIN-world `detail-fetcher.js`. On trip (consecutive failures), it posts `{type:'gmp:detail:kill-switch', tripped, consecutiveFails, timestamp}`.
@@ -264,7 +272,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 - `detail_fetcher_kill_switch` (line 203) — payload `{tripped:boolean, consecutiveFails:number, timestamp:number}`. B2-4 forward from MAIN.
 - `business_enrichment` (R-DETAIL, line 743) — payload `{googleMapsUrl, fields:{placeId, description, claimStatus, lastUpdatedByOwner, reviewThemes:[], reviewDistribution, phone, latitude?, longitude?}}` (coords since EXP-01).
 - `business_enrichment` (R-DETAIL-FETCH, line 517) — payload `{googleMapsUrl, fields:{phone?, website?, address?, rating?, reviewCount?, hoursRaw?, hoursDaysFound?, latitude?, longitude?}}` (coords since EXP-01; reviewCount/hoursRaw/hoursDaysFound since DEBT-CSV-1 WIRE 2026-06-11 — previously dropped at this boundary).
-- `selector_telemetry` (line 763) — payload `{snapshot}` (engine per-strategy hit/miss counts; flushed every 60 s).
+- `selector_telemetry` — payload `{batchId, snapshot}` (engine per-strategy hit/miss deltas; flushed every 60 s; batchId-idempotent since M8 2026-08-18 — the SW dedups retransmissions after a lost ack).
 - **(No direct `business_batch` send from this file — see Batch section.)**
 
 ### chrome.runtime.onMessage (in from SW)
@@ -284,7 +292,10 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
 ## Recent fixes referenced
 - **B2-1** (2026-05-10) — periodic 4 min re-arm of `gmp:state-map-request` to defeat the watcher's 5 min `MAX_POLL_MS` self-stop (lines 254–285, 335–340).
 - **B2-4** (2026-05-10) — kill-switch forwarding from MAIN to SW (lines 195–215). Pre-fix the sidepanel was lied to about scrape status.
-- **CO-4** (2026-05-10) — clear unbounded `_enrichedUrls` + `_detailFetchAttempted` Sets on `stop()` and `reset()` (lines 816–828, 1282–1288). Memory leak measured at ~10 MB per Set per tab on large area-search runs.
+- **CO-4** (2026-05-10) — clear unbounded `_enrichedUrls` (Set) + `_detailFetchAttempted` (Map since M6) on `stop()` and `reset()`. Memory leak measured at ~10 MB per structure per tab on large area-search runs.
+- **M6** (2026-08-18) — R-DETAIL-FETCH bounded retry: `_detailFetchAttempted` Set→Map `{attempts, done, inflight}`; permanent marker only on definitive outcome via `_isPermanentDetailFailure`; transient failures retryable up to `MAX_DETAIL_FETCH_ATTEMPTS = 3`; kill-switch/flag refusals don't burn attempts (M1 half-open coherence). Supersedes the Forensic #16 timeout-only drop. Test: `tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs`.
+- **M7** (2026-08-18) — `gmp:detail:response` listener: `event.source !== window` (unreliable across worlds, no origin validation) → strict `event.origin !== location.origin` + `_isValidDetailResponse` shape validation; malformed envelopes ignored without disarming the listener.
+- **M8** (2026-08-18) — selector telemetry exactly-once on lost ack: reset-on-snapshot + single pending batch with `batchId`, retransmitted verbatim until acked; SW-side dedup in `lib/Statistics.ingestSelectorTelemetryBatch` (in-memory, same lifetime as the counters — post-eviction re-ingest is recovery, not double count).
 - **CO-7** — referenced in user spec as "dismissed"; no marker found in this file (no occurrence of `CO-7`).
 - **CO-8** (2026-05-10) — referenced via `web_accessible_resources` restriction in `manifest.json` (script-injection oracle); observer's fallback path at line 295–311 is the consumer that requires the now-restricted exposure.
 - **CO-9 / NODE_BUDGET** — **not present in this file** (no occurrence of `NODE_BUDGET` or `CO-9`); per spec, lives in `maps-state-watcher.js`. Confirmed absent here.
