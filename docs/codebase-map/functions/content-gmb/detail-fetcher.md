@@ -207,13 +207,22 @@ None as exports (IIFE, no module system). Surface is:
     `killSwitchTripped = false`, `killSwitchTrippedAt = 0`, probe slot
     released, and a `tripped:false` KILL_SWITCH_CHANNEL broadcast so the
     UI banner clears (B2-4 parity with the console reset hook).
-  - On terminal failure: `consecutiveFails++`, when it hits
-    `killSwitchAfterFails = 3` → set `killSwitchTripped = true`,
-    re-anchor `killSwitchTrippedAt = Date.now()`, release the probe slot,
-    and broadcast `KILL_SWITCH_CHANNEL` postMessage (B2-4). Invariant:
-    while tripped `consecutiveFails` never drops below the threshold, so
-    a FAILED half-open probe always re-enters this block → immediate
-    re-trip with a fresh cooldown (constant, no growing backoff).
+  - On terminal failure: `consecutiveFails++`, then `tripKillSwitch()`
+    when the call was a half-open probe (UNCONDITIONAL, R1 FIX
+    2026-08-18) OR when the counter hits `killSwitchAfterFails = 3`.
+    The original M1 comment relied on the invariant "while tripped
+    `consecutiveFails` never drops below the threshold" — FALSE: a
+    request dispatched before the trip that resolves with SUCCESS after
+    it zeroes the counter, so a failed probe could skip the threshold
+    block and leak `halfOpenProbeInflight = true` forever (every future
+    probe refused until page reload). Probe completion is now its own
+    path.
+- `tripKillSwitch()` (R1 FIX 2026-08-18) — single named (re-)trip path:
+  `killSwitchTripped = true`, re-anchor `killSwitchTrippedAt =
+  Date.now()` (fresh cooldown, constant, no growing backoff), release
+  the probe slot, broadcast `KILL_SWITCH_CHANNEL` `tripped:true` (B2-4).
+  Called from the generic threshold trip, the unconditional probe-failure
+  re-trip, and the dispatch-completion escape hatch below.
 
 ### Concurrency limiter (L395–L418)
 - `dispatch(task)` (L395–L407) — enqueues `task` (with resolve
@@ -277,7 +286,14 @@ None as exports (IIFE, no module system). Surface is:
   `{ok:false, error:'invalid_payload'}` (L495–L503) — **SEC-01** replaced
   the prior looser presence-only `'missing_fields'` check. On success it
   bumps `stats.requested`, dispatches to the limiter, and posts the result
-  on `RESPONSE_CHANNEL` (L504–L516).
+  on `RESPONSE_CHANNEL` (L504–L516). **R1 FIX (2026-08-18)** escape hatch
+  in the dispatch `.then`: if the settled request was the half-open probe
+  and `halfOpenProbeInflight` is somehow still claimed (the probe THREW
+  before reaching the failure accounting — e.g. `encodeURIComponent`
+  URIError in `buildDetailUrl` on a lone-surrogate `fid` that passes
+  SEC-01), `tripKillSwitch()` re-trips and releases the slot. Every probe
+  completion path (success / final failure after internal retries /
+  timeout-as-failure / throw) therefore releases the slot.
 
 ## Kill-switch (B2-4) detail
 - **Threshold:** 3 consecutive terminal failures (L374, `CONFIG.
@@ -323,6 +339,16 @@ None as exports (IIFE, no module system). Surface is:
   broadcast, failure ⇒ re-trip with fresh cooldown; console reset hook
   unchanged; lying header comment ("reset() from ISOLATED") corrected.
   Pinned by `tests/run-m1-killswitch-halfopen-node.mjs`.
+- **R1** (2026-08-18, reliability — adversarial review of M1): the M1
+  probe re-trip relied on a FALSE invariant (a pre-trip request
+  resolving with success after the trip zeroes `consecutiveFails`), so a
+  failed probe with a poisoned counter leaked `halfOpenProbeInflight`
+  forever — enrichment dead until reload. Fix: probe completion is its
+  own path — unconditional `tripKillSwitch()` on probe final failure +
+  escape hatch in the dispatch `.then` for probes that throw before the
+  failure accounting; symmetric late pre-trip FAILURE verified harmless
+  (re-anchors cooldown, no leak). Pinned by
+  `tests/run-r1-killswitch-probe-slot-leak-node.mjs` (24 assert).
 - **S2** (2026-08-18, security): request handler re-checks feature flag +
   kill-switch on every `gmp:detail:request` (defence in depth vs forged
   same-page messages); new `gmp:detail:config-state` ISOLATED→MAIN bridge

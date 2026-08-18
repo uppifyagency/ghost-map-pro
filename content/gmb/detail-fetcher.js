@@ -414,6 +414,33 @@
     }
 
     /**
+     * R1 FIX (2026-08-18): (re-)trip the kill-switch — single named path.
+     * Re-anchors the cooldown and releases the half-open probe slot. Called
+     * by the generic threshold trip, UNCONDITIONALLY on half-open probe
+     * failure, and by the escape-hatch check in the dispatch completion
+     * below (a probe that threw before reaching the failure accounting).
+     *
+     * B2-4 FIX (2026-05-10): broadcast kill-switch state to ISOLATED world
+     * (observer.js) which forwards to SW + sidepanel UI. Pre-fix the kill
+     * switch was a silent state — sidepanel showed "scraping in progress"
+     * while ALL subsequent enrichment failed.
+     */
+    function tripKillSwitch() {
+        killSwitchTripped = true;
+        killSwitchTrippedAt = Date.now();
+        halfOpenProbeInflight = false;
+        try { console.warn('[GhostMap detail-fetcher] kill switch tripped (consecutiveFails=' + consecutiveFails + ')'); } catch { /* ignore */ }
+        try {
+            window.postMessage({
+                type: KILL_SWITCH_CHANNEL,
+                tripped: true,
+                consecutiveFails,
+                timestamp: Date.now()
+            }, location.origin);
+        } catch { /* ignore */ }
+    }
+
+    /**
      * Fetch with retry + exponential backoff on rate-limit signals.
      */
     async function fetchPlaceDetail(payload, isHalfOpenProbe = false) {
@@ -470,28 +497,17 @@
         }
         consecutiveFails++;
         stats.failed++;
-        if (consecutiveFails >= CONFIG.killSwitchAfterFails) {
-            // M1: (re-)trip. While tripped, consecutiveFails never drops below
-            // the threshold (only success or the reset hook clear it), so a
-            // FAILED half-open probe always lands here: release the probe slot
-            // and re-anchor the cooldown so the next window starts fresh.
-            killSwitchTripped = true;
-            killSwitchTrippedAt = Date.now();
-            halfOpenProbeInflight = false;
-            try { console.warn('[GhostMap detail-fetcher] kill switch tripped after', consecutiveFails, 'consecutive failures'); } catch { /* ignore */ }
-
-            // B2-4 FIX (2026-05-10): broadcast kill-switch state to ISOLATED
-            // world (observer.js) which forwards to SW + sidepanel UI. Pre-fix
-            // the kill switch was a silent state — sidepanel showed
-            // "scraping in progress" while ALL subsequent enrichment failed.
-            try {
-                window.postMessage({
-                    type: KILL_SWITCH_CHANNEL,
-                    tripped: true,
-                    consecutiveFails,
-                    timestamp: Date.now()
-                }, location.origin);
-            } catch { /* ignore */ }
+        // R1 FIX (2026-08-18): probe completion is its OWN path — a FAILED
+        // half-open probe re-trips UNCONDITIONALLY, whatever the counter
+        // says. The original M1 comment claimed "while tripped,
+        // consecutiveFails never drops below the threshold" — FALSE: a
+        // request dispatched BEFORE the trip that resolves with SUCCESS
+        // after it zeroes the counter (success path above), so a failed
+        // probe could arrive here with consecutiveFails < threshold, skip
+        // the trip block and leak halfOpenProbeInflight=true forever
+        // (every future probe refused until page reload).
+        if (isHalfOpenProbe || consecutiveFails >= CONFIG.killSwitchAfterFails) {
+            tripKillSwitch();
         }
         return lastResult || { ok: false, error: 'unknown' };
     }
@@ -667,6 +683,19 @@
         const isHalfOpenProbe = killSwitchTripped;
         if (isHalfOpenProbe) halfOpenProbeInflight = true;
         dispatch(() => fetchPlaceDetail(payload, isHalfOpenProbe)).then((result) => {
+            // R1 FIX (2026-08-18): escape hatch — every probe COMPLETION must
+            // release the single probe slot. Success and final-failure do it
+            // inside fetchPlaceDetail; but a probe that THROWS (e.g.
+            // encodeURIComponent URIError in buildDetailUrl on a lone-
+            // surrogate fid that passes SEC-01) is swallowed by dispatch's
+            // catch and would leak the slot forever. If the probe settled
+            // with the slot still claimed, treat it as a failed probe:
+            // re-trip with a fresh cooldown. (No interleaving hazard: this
+            // microtask runs before any new message event can claim the slot,
+            // and while leaked the guard above refuses everything anyway.)
+            if (isHalfOpenProbe && halfOpenProbeInflight) {
+                tripKillSwitch();
+            }
             window.postMessage({
                 type: RESPONSE_CHANNEL,
                 id,
