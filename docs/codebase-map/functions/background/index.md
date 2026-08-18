@@ -274,8 +274,14 @@ Dispatch contract:
 #### `get_performance_stats` *(@deprecated)*
 - **Handler:** inline (line 1126). Returns `{status, stats: performanceMonitor.getStats(), queue: jobQueue.getStatus()}`.
 
+#### `get_failed_businesses` *(S11, 2026-08-18)*
+- **Handler:** inline (immediately before `get_all_businesses`). Fetches `getBusinesses()` in the SW, filters with the SHARED predicate `categorizeFailure` (lib/failedCategories.js — moved verbatim from ui/failed-modal.js) and returns only the failed subset: `{status, businesses, count, total}` (`total` = whole-DB row count so the modal can distinguish "DB empty" from "no failures").
+- **Consumer:** ui/failed-modal.js (both its load points: open + CSV export). Ends the pre-S11 pattern of the modal pulling the ENTIRE DB via `get_all_businesses`.
+- **NOTE:** this is the DIAGNOSTIC set (what the user sees) — a sibling of the ACTIONABLE retry-set (lib/db.js `getFailedBusinesses`, used by `retry_failed_businesses`). Documented deltas in lib/failedCategories.js header; includes the S8 `circuit_open` rows as `'error'`.
+- **Test:** `tests/run-s11-failed-modal-slim-payload-node.mjs`.
+
 #### `get_all_businesses`
-- **Handler:** inline (line 1133). Returns `{status, businesses, count}` from `getBusinesses()`.
+- **Handler:** inline. Returns `{status, businesses, count}` from `getBusinesses()`. **Since S11 it has NO remaining UI caller** (failed-modal was the last) — kept for compat/DevTools.
 
 #### `get_old_emailed_business_ids`
 - **Handler:** inline (line 1157, B10-3).

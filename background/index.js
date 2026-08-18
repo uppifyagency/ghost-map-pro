@@ -38,6 +38,10 @@ import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 // producer here, the retry-set filter (getFailedBusinessesFromDB) and the export
 // status (data-exporter.deriveScrapeStatus) key off ONE constant.
 import { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL, buildCircuitOpenFailureUpdate, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js';
+// S11 FIX (2026-08-18): shared "failed business" predicate (moved verbatim out
+// of ui/failed-modal.js) so the get_failed_businesses action filters with the
+// EXACT algorithm the modal displays — one predicate, no client/server drift.
+import { categorizeFailure } from '../lib/failedCategories.js';
 import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
 import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
@@ -1244,6 +1248,40 @@ async function handleMessage(message, sender) {
                     stats: performanceMonitor.getStats(),
                     queue: jobQueue.getStatus()
                 };
+
+            // S11 FIX (2026-08-18): failed-only subset for ui/failed-modal.js.
+            // Pre-fix the modal called get_all_businesses (ENTIRE DB serialized
+            // through sendMessage, twice: open + export) and filtered
+            // client-side. Filter here with the SAME shared predicate the modal
+            // uses for display (lib/failedCategories.js categorizeFailure —
+            // includes the S8 scrapeError:'circuit_open' rows as 'error').
+            // NOTE: this is the DIAGNOSTIC set (what the user sees), a
+            // deliberate superset/sibling of the ACTIONABLE retry-set
+            // (lib/db.js getFailedBusinesses, used by retry_failed_businesses)
+            // — see lib/failedCategories.js header for the documented deltas.
+            // `total` = whole-DB row count, so the modal can distinguish
+            // "DB empty" from "no failures". get_all_businesses stays below
+            // untouched for compat.
+            case 'get_failed_businesses': {
+                try {
+                    const allBusinesses = await getBusinesses();
+                    const failedOnly = (allBusinesses || []).filter(b => categorizeFailure(b) !== null);
+                    return {
+                        status: 'success',
+                        businesses: failedOnly,
+                        count: failedOnly.length,
+                        total: allBusinesses?.length || 0
+                    };
+                } catch (error) {
+                    logger.error('[Background] get_failed_businesses failed:', error);
+                    return {
+                        status: 'error',
+                        error: error.message,
+                        businesses: [],
+                        total: 0
+                    };
+                }
+            }
 
             case 'get_all_businesses':
                 // AUDIT FIX: Added error handling and consistent response format

@@ -103,10 +103,17 @@ console.log('\nE6 — failed-modal categorizeFailure uses cleaned email');
     const src = readFileSync(join(ROOT, 'ui/failed-modal.js'), 'utf8');
     ok('e6a failed-modal imports the SSOT cleanEmailsForCsv',
         /import\s*\{[^}]*cleanEmailsForCsv[^}]*\}\s*from\s*['"][^'"]*exportSanitize\.js['"]/.test(src));
+    // S11 (2026-08-18): categorizeFailure moved VERBATIM from ui/failed-modal.js
+    // to lib/failedCategories.js so the SW get_failed_businesses action can share
+    // it. The E6 CONTRACT is unchanged (cleaned-email SSOT) — the body pins below
+    // now read the lib file, and the modal must import the shared function.
+    ok('e6-s11 failed-modal imports the shared categorizeFailure (lib/failedCategories.js)',
+        /import\s*\{[^}]*categorizeFailure[^}]*\}\s*from\s*['"]\.\.\/lib\/failedCategories\.js['"]/.test(src));
+    const catSrc = readFileSync(join(ROOT, 'lib/failedCategories.js'), 'utf8');
     // categorizeFailure must key off the CLEANED email, not raw business.email truthiness.
-    const fnIdx = src.indexOf('function categorizeFailure');
+    const fnIdx = catSrc.indexOf('function categorizeFailure');
     ok('e6-guard categorizeFailure found', fnIdx !== -1);
-    const fn = src.slice(fnIdx, fnIdx + 700);
+    const fn = catSrc.slice(fnIdx, fnIdx + 700);
     ok('e6b categorizeFailure derives hasEmail from cleanEmailsForCsv (not raw business.email)',
         /cleanEmailsForCsv\(\s*business\.email\s*\)/.test(fn),
         fn.replace(/\s+/g, ' ').slice(0, 300));
