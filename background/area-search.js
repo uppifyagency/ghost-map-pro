@@ -1936,10 +1936,24 @@ async function runTurboV3() {
 
             // S10: count cells whose 0-result page showed CAPTCHA markers.
             let captchaCells = 0;
+            // M15: count cells whose extraction NEVER ran/completed (tab
+            // crashed or closed, executeScript rejected, per-cell flow threw).
+            // Distinct from a legit-empty cell: these are NOT searched.
+            let crashedCells = 0;
 
             for (const { tab, search } of createdTabs) {
                 try {
                     const businesses = await extractEnhanced(tab.id);
+
+                    // M15: null = extraction never ran (crashed/closed tab).
+                    // Checked BEFORE the S10 zero-result audit so a crashed
+                    // cell is counted exactly once (never also audited as
+                    // captcha — checkForCaptcha on a dead tab returns false
+                    // and would misfile it as legitimately empty).
+                    if (businesses === null) {
+                        crashedCells++;
+                        continue;
+                    }
 
                     // S10: 0 extracted is ambiguous (legit empty cell vs
                     // CAPTCHA interstitial). Audit the still-open tab BEFORE
@@ -1984,6 +1998,13 @@ async function runTurboV3() {
                     }
                 } catch (e) {
                     console.error(`[EXTRACTION ERROR] Tab ${tab.id}:`, e.message);
+                    // M15: an exception anywhere in the per-cell flow (audit,
+                    // saveBatch, …) means this cell was NOT fully searched —
+                    // pre-fix it silently fell through into completedSearches
+                    // as a clean 0-result cell. Conservative: any businesses
+                    // already pushed stay in businessBatch and are flushed by
+                    // a later save (dedup absorbs a re-search of the cell).
+                    crashedCells++;
                 }
             }
 
@@ -2004,6 +2025,28 @@ async function runTurboV3() {
                         type: 'captcha_cells',
                         cells: captchaCells,
                         message: `CAPTCHA page detected in ${captchaCells} cell(s) — cells skipped, not counted as empty`
+                    }
+                }).catch(() => { });
+            }
+
+            // M15: crashed/errored cells are NOT searched — same Forensic #18
+            // counter and the same once-per-batch area_search_warning channel
+            // as the S10 captcha block above ({message} payload shape handled
+            // generically by both sidepanel.js and area-search-modal.js).
+            // completedSearches deliberately still advances by batch.length in
+            // the finally (S10 convention): progress totals stay intact and
+            // cellsNotSearched is the honesty overlay finishTurbo surfaces.
+            if (crashedCells > 0) {
+                TURBO_STATE.stats = {
+                    ...TURBO_STATE.stats,
+                    cellsNotSearched: (TURBO_STATE.stats.cellsNotSearched || 0) + crashedCells
+                };
+                chrome.runtime.sendMessage({
+                    action: 'area_search_warning',
+                    payload: {
+                        type: 'crashed_cells',
+                        cells: crashedCells,
+                        message: `Extraction failed in ${crashedCells} cell(s) (tab crashed/closed or extraction error) — cells marked not-searched, not counted as empty`
                     }
                 }).catch(() => { });
             }
@@ -2560,9 +2603,20 @@ async function extractEnhanced(tabId) {
             }
         });
 
-        return results?.[0]?.result || [];
+        // M15 (2026-08-18): the injected func ALWAYS returns an array, so a
+        // non-array result means the frame was destroyed mid-execution —
+        // that is "extraction never completed", not "zero businesses".
+        const extracted = results?.[0]?.result;
+        return Array.isArray(extracted) ? extracted : null;
     } catch (e) {
-        return [];
+        // M15: pre-fix this returned [] — a crashed/closed tab (executeScript
+        // rejects with "No tab with id …") was indistinguishable from a
+        // legitimately empty cell and the run finished "clean" with invisible
+        // coverage holes. NULL is the "cell NOT searched" sentinel; the
+        // extraction loop routes it into cellsNotSearched (Forensic #18).
+        // Sole caller is the Step-5 extraction loop in runTurboV3.
+        console.warn(`[EXTRACTION] Tab ${tabId} extraction failed (tab crashed/closed?): ${e.message}`);
+        return null;
     }
 }
 
@@ -3756,4 +3810,8 @@ export { selectGeocodeResult };
 // S10 (2026-08-18): exported for tests/run-s10-area-search-captcha-cell-audit-node.mjs.
 // Internal 0-result-cell CAPTCHA audit — NOT public API.
 export { _auditZeroResultCell };
+// M15 (2026-08-18): exported for tests/run-m15-crashed-cell-accounting-node.mjs.
+// Internal Step-5 extractor — NOT public API. Failure contract: null = cell
+// NOT searched (tab crashed/closed, frame destroyed); [] = legit empty cell.
+export { extractEnhanced };
 export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler, setOnRunFinished };
