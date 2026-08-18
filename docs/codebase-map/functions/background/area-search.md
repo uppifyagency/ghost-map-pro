@@ -9,7 +9,7 @@
 
 ### Imports (lines 28–47)
 - `CONFIG` from `../lib/config.js` — read-once for `CONFIG.areaSearch.useDetailFetch` / `drainTimeoutMs`.
-- `getSessionPool` from `../lib/SessionPool.js` — fingerprint-rotating session pool.
+- ~~`getSessionPool` from `../lib/SessionPool.js`~~ — REMOVED (S9, 2026-08-18): the per-cell `getSession()` was theater (session stored in `createdTabs`, never consumed; real Chrome popup windows carry the browser's own UA/cookies/fingerprint) and drained usage budget of the shared singleton that email-scraper-v2 consumes for real. Test: `tests/run-s9-area-search-session-theater-node.mjs`.
 - `getStatistics` from `../lib/Statistics.js` — periodic stat logger/persister (instantiated but only assigned; no direct call sites in this file).
 - `Mutex` from `../lib/mutex.js` — `tabCleanupMutex` serializes cleanup paths.
 - `dbInstance` from `../lib/db.js` — used inside `finishTurbo` for DB-truth stats reconciliation (OBS-4) and the dead-letter drain re-save.
@@ -40,8 +40,8 @@
 
 | Symbol | Line | Type | Purpose |
 |---|---|---|---|
-| `sessionPool` | 53 | SessionPool singleton | `maxPoolSize:20, maxUsageCount:30, maxErrorScore:3, maxAgeSecs:1800`. |
-| `statistics` | 61 | Statistics singleton | `logIntervalSecs:120, persistIntervalMs:60000`. Initialized but not directly referenced after init in this file. |
+| ~~`sessionPool`~~ | — | — | REMOVED (S9, 2026-08-18): area-search no longer touches SessionPool at all (the Forensic #11 lazy accessor `_getSessionPool()` is gone with it). |
+| `statistics` | ~66 | Statistics singleton | `logIntervalSecs:120, persistIntervalMs:60000`. Initialized but not directly referenced after init in this file. |
 | `_turboInMemory` | 310–323 | plain object | Backing store for `TURBO_STATE` Proxy. Holds `isRunning, isPaused, currentBatch, totalBatches, completedSearches, totalSearches, searches[], startTime, consecutiveLowYield, stats{}, config{}, openTabs:Set`. |
 | `_persistDebounceTimer` | 328 | Timeout handle\|null | Trailing-edge debounce for persistence. |
 | `_persistLeadingInFlight` | 329 | boolean | Leading-edge guard (BG-9). |
@@ -311,8 +311,8 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 ## Tab creation, cleanup, and recovery
 
 ### `createTabsWithRecovery(batch)` — line 937
-- **Async:** yes. **Returns:** `{createdTabs:[{tab,search,session,windowId}], failedSearches:[{search,error}]}`.
-- **Side effects:** `HumanBehavior.shuffle(batch)`; per item: checks `CaptchaDetector.canProceed()` (with `MAX_CIRCUIT_WAIT_ATTEMPTS=3` cap, broadcasts `area_search_warning` on cap reached, B12-1); calls `sessionPool.getSession()`; applies `jitterCoordinate(0.0003)` to URL lat/lon; **`chrome.windows.create({url, type:'popup', width:600, height:400})`** raced against a 5 s timeout; pushes tab to `TURBO_STATE.openTabs` and calls `_schedulePersist()` (B3-1) plus `_trackWindow(windowId)` (B3-3); `humanDelay(100, 800)` between opens; `occasionalPause(0.15, 2000)` after each.
+- **Async:** yes. **Returns:** `{createdTabs:[{tab,search,windowId}], failedSearches:[{search,error}]}` (S9 2026-08-18: `session` field removed — it was acquired per cell and never read downstream).
+- **Side effects:** `HumanBehavior.shuffle(batch)`; per item: checks `CaptchaDetector.canProceed()` (with `MAX_CIRCUIT_WAIT_ATTEMPTS=3` cap, broadcasts `area_search_warning` on cap reached, B12-1); applies `jitterCoordinate(0.0003)` to URL lat/lon; **`chrome.windows.create({url, type:'popup', width:600, height:400})`** raced against a 5 s timeout; pushes tab to `TURBO_STATE.openTabs` and calls `_schedulePersist()` (B3-1) plus `_trackWindow(windowId)` (B3-3); `humanDelay(100, 800)` between opens; `occasionalPause(0.15, 2000)` after each.
 - **Abort logic:** If `failures/batchSize > 0.5` and `batchSize > 2`, calls `cleanupTabs(createdTabs)` and throws — propagates up to `runTurboV3`'s catch.
 - **AS-2 (ATP 2026-07-17):** `windowPromise` is declared (`let … = null`) above the per-search `try`; when the 5 s race is lost (`WINDOW_CREATE_TIMEOUT`) the catch calls `_bindOrphanWindowCleanup(windowPromise)` — the raced `chrome.windows.create` can still resolve later, opening a popup that is never tracked (openTabs/ledger fill only on the race-win branch) and would survive `_closeOrphanWindows`. The exported helper attaches `then(w => w?.id && chrome.windows.remove(w.id))` with all failures swallowed (best-effort). Test: `tests/run-atp-medium-as1-as2-br2-br3-node.mjs`.
 - Reports `CaptchaDetector.reportSuccess()` if `successCount > 0`.

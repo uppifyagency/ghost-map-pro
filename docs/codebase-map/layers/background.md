@@ -50,7 +50,7 @@ sidepanel
 sidepanel
   → chrome.runtime.sendMessage({type:'start_area_search', bounds})
   → background/area-search.js: AreaSearch.start(gridBounds)
-  → SessionPool rotation per cell
+  → (S9 2026-08-18: SessionPool rotation per cell REMOVED — was theater, never consumed)
   → chrome.scripting.executeScript per grid-cell
   → CaptchaDetector + CircuitBreaker (C8 unified)
   → handleBusinessBatch → lib/db.js insert

@@ -16,7 +16,6 @@
  * 🔒 DoS attack prevention
  * 
  * ANTI-CAPTCHA FEATURES:
- * 🤖 Session management with fingerprint rotation
  * 🤖 Automatic blocking detection and recovery
  * 🤖 Comprehensive statistics tracking
  */
@@ -26,7 +25,6 @@
 // =====================================================
 
 import { CONFIG } from '../lib/config.js';
-import { getSessionPool } from '../lib/SessionPool.js';
 import { getStatistics } from '../lib/Statistics.js';
 import { Mutex } from '../lib/mutex.js';
 // OBS-4 (2026-05-17): import DB for finalize-time stats reconciliation. The
@@ -51,16 +49,18 @@ import {
 // The inline version in executeScript is used because executeScript runs in page context
 // and cannot use imported modules. See BUG-004 note in extractEnhanced function.
 
-// Session pool for anti-detection (lazy accessor).
-// Forensic #11 (2026-06-11): this used to call getSessionPool({...config...})
-// at module load with maxErrorScore:3 — racing index.js initialize()'s
-// authoritative {maxErrorScore:5, maxAgeSecs:1800} under "first-config-wins".
-// Now we resolve lazily with NO options (pure accessor); index.js owns the
-// authoritative config and SessionPool.initialize() applies it to the live
-// instance regardless of creation order.
-function _getSessionPool() {
-    return getSessionPool();
-}
+// S9 (2026-08-18): SessionPool usage REMOVED from area-search — it was theater.
+// The per-cell getSession() acquired a synthetic session (headers/fingerprint)
+// that was stored in createdTabs and never consumed: no markGood/markBad, and
+// nothing applied it to the real Chrome popup windows (the browser supplies
+// UA/cookies/TLS itself). Worse: the pool is the SAME singleton email-scraper-v2
+// consumes for REAL fetch headers, so each theatrical getSession() drained
+// usageCount budget (retire at 30) of sessions carrying genuine fingerprints.
+// Cabling instead of removing would be more theater (no consumption point
+// exists for window-driven traffic). SessionPool remains fully wired in
+// email-scraper-v2 (getSessionHeaders + markGood/markBad).
+// Test: tests/run-s9-area-search-session-theater-node.mjs.
+// (Forensic #11's eager-config concern is moot here: no pool access at all.)
 
 // Initialize statistics tracking
 const statistics = getStatistics({
@@ -68,7 +68,7 @@ const statistics = getStatistics({
     persistIntervalMs: 60000   // Persist to storage every minute
 });
 
-console.log('[LEVELUP] SessionPool and Statistics initialized');
+console.log('[LEVELUP] Statistics initialized');
 
 // =============================================================================
 // ANTI-DETECTION HUMANIZATION MODULE
@@ -1130,8 +1130,9 @@ async function createTabsWithRecovery(batch) {
                 await HumanBehavior.humanDelay(100, 800);
             }
 
-            // Get session with fingerprint for anti-detection
-            const session = await _getSessionPool().getSession();
+            // S9 (2026-08-18): former `getSession()` call removed — the session
+            // was never consumed (windows carry the real browser fingerprint)
+            // and it drained the shared pool used for real by email-scraper-v2.
 
             // ANTI-DETECTION: Add coordinate jitter to URL
             let jitteredUrl = search.url;
@@ -1175,7 +1176,6 @@ async function createTabsWithRecovery(batch) {
             createdTabs.push({
                 tab,
                 search,
-                session,
                 windowId: createdWindow.id  // Track window for cleanup
             });
 

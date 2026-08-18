@@ -135,9 +135,14 @@ checkTrue('email-scraper-v2: no eager `const autoScaler = getAutoScaler()` at mo
 checkTrue('email-scraper-v2: uses lazy _getAutoScaler()', /_getAutoScaler\(\)/.test(code(v2)));
 checkTrue('TabScraperFallback: dead eager getSessionPool() removed',
     !/getSessionPool/.test(code(tab)));
-checkTrue('area-search: no eager getSessionPool({...}) with config at module load',
-    !/const sessionPool = getSessionPool\(\{/.test(code(area)));
-checkTrue('area-search: uses lazy _getSessionPool()', /_getSessionPool\(\)/.test(code(area)));
+// S9 (2026-08-18): the former positive pin "uses lazy _getSessionPool()" is
+// superseded — area-search's pool usage was pure theater (session acquired,
+// never consumed) and was removed entirely. Forensic #11's INTENT ("no eager
+// config-bearing pool creation racing index.js authoritative init") is
+// satisfied strictly more strongly by zero references. See
+// tests/run-s9-area-search-session-theater-node.mjs for the full pin.
+checkTrue('area-search: SessionPool usage fully removed (S9, supersedes Forensic #11 lazy pin)',
+    !/getSessionPool/.test(code(area)));
 checkTrue('jobQueue: uses pure accessor getAutoScaler() (no inline config)',
     /this\.autoScaler = getAutoScaler\(\);/.test(code(jq)));
 
