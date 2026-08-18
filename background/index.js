@@ -3020,6 +3020,38 @@ function broadcastMessage(message) {
 // (persisted) alarm, which is the pre-existing best-effort behavior.
 const _keepAliveHolders = new Set();
 
+// M11 FIX (2026-08-18): the holder Set above is IN-MEMORY and restarts EMPTY
+// after SW eviction, while the persistent 'keepalive' chrome.alarm and the
+// flows it protects survive (jobQueue is rehydrated + auto-resumed at boot,
+// TURBO_STATE is chrome.storage.session-backed). Pre-fix, the first
+// stopKeepAlive() of the new SW life found size 0 and cleared the alarm while
+// the OTHER flow was still running → the SW could be evicted mid-flow.
+// Fix = DERIVE activity from state instead of trusting the counter alone.
+// Activity sources are the same eviction-safe state that recovery already
+// trusts; no new persisted state, no TTL, no reconciliation machinery.
+function _isAnyFlowObservablyActive() {
+    // Email scraping: jobs in flight, or pending jobs the queue will process.
+    // Pending jobs count UNLESS the queue was parked by the USER (pause/stop).
+    // A circuit-breaker halt also parks the queue (stop() → isPaused=true) but
+    // holds a live auto-restart setTimeout that dies with the SW — it MUST
+    // keep the alarm; `_stoppedByCircuit` pins exactly that window (user
+    // pause/stop/start all clear it).
+    try {
+        const q = jobQueue?.getStatus?.();
+        if (q) {
+            if (q.active > 0) return true;
+            if (q.pending > 0 && (!q.isPaused || jobQueue._stoppedByCircuit === true)) return true;
+        }
+    } catch (_) { /* unreadable queue = not observably active (conservative) */ }
+    // Area search: TURBO_STATE.isRunning (session-backed, restored on boot).
+    // finishTurbo/stopTurbo flip it to false BEFORE the onRunFinished hook
+    // calls stopKeepAlive, so the final release still clears the alarm.
+    try {
+        if (AreaSearch?.status?.()?.isRunning) return true;
+    } catch (_) { /* ditto */ }
+    return false;
+}
+
 function startKeepAlive(holder) {
     _keepAliveHolders.add(holder || 'default');
     // B1-1 fix: 0.5min = 30s, the documented MV3 minimum.
@@ -3042,8 +3074,16 @@ function stopKeepAlive(holder) {
         logger.debug(`[KEEPALIVE] Holder '${holder || 'default'}' released; still held by: ${[..._keepAliveHolders].join(',')}`);
         return;
     }
+    // M11 FIX: holders are in-memory and reset by eviction — size 0 is NOT
+    // proof that no flow is running. Clear only when the derived, eviction-
+    // safe activity check agrees; otherwise keep the alarm and let the
+    // surviving flow's own stop (or the tick self-heal below) release it.
+    if (_isAnyFlowObservablyActive()) {
+        logger.debug(`[KEEPALIVE] Holder '${holder || 'default'}' released but a flow is still observably active — keeping alarm`);
+        return;
+    }
     chrome.alarms.clear('keepalive');
-    logger.debug('[KEEPALIVE] Stopped (no holders left)');
+    logger.debug('[KEEPALIVE] Stopped (no holders left, no active flow)');
 }
 
 // Factory reset / global teardown: drop every holder and clear the alarm.
@@ -3063,6 +3103,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
             // Ignore — keepalive is best-effort
         });
         logger.debug('[KEEPALIVE] Idle timer reset via getPlatformInfo');
+        // M11 FIX: self-heal the inverse leak — alarm alive with NO observably
+        // active flow (flow crashed without stop, onQueueEmpty missed, or a
+        // post-eviction ghost alarm whose flows never resumed). Gated on
+        // _initialized: post-eviction this tick can fire BEFORE recovery
+        // rehydrates queue/turbo state, and clearing on that blind spot would
+        // kill the keepalive the surviving flow still needs.
+        if (_initialized && !_isAnyFlowObservablyActive()) {
+            _keepAliveHolders.clear();
+            chrome.alarms.clear('keepalive');
+            logger.debug('[KEEPALIVE] Self-heal: no active flow at tick — alarm cleared');
+        }
     }
 });
 

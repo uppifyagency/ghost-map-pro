@@ -69,7 +69,7 @@
 - `chrome.runtime?.onStartup?.addListener(...)` (line 452) — B1-4: pre-warm hook on browser launch (currently log-only).
 - `chrome.runtime.onInstalled.addListener(...)` (line 615) — Disables navigation preload (perf warning suppression) and opens `ui/welcome.html` on install / logs version on update.
 - `chrome.runtime.onMessage.addListener(...)` (line 657) — **Main dispatcher.** Wraps `handleMessage` with 25s timeout guard and double-send prevention (P0-002). Returns `true` to keep channel open.
-- `chrome.alarms.onAlarm.addListener(...)` (line 2666) — Keepalive: on each `'keepalive'` tick calls `chrome.runtime.getPlatformInfo()` to reset SW idle timer (B1-1; documented pattern vs former undocumented self-ping).
+- `chrome.alarms.onAlarm.addListener(...)` (line 3099) — Keepalive: on each `'keepalive'` tick calls `chrome.runtime.getPlatformInfo()` to reset SW idle timer (B1-1; documented pattern vs former undocumented self-ping). M11 self-heal: if `_initialized` and `!_isAnyFlowObservablyActive()`, clears holders + alarm — covers a flow that crashed without stop and post-eviction ghost alarms whose flows never resumed (gated on `_initialized` because the tick can fire before recovery rehydrates queue/turbo state).
 - `chrome.runtime.onSuspend?.addListener?.(...)` (line 2697) — Graceful shutdown; races `shutdownInfrastructure` against `SUSPEND_BUDGET_MS`.
 
 ### Module-level side effects at load
@@ -590,14 +590,25 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Side effects:** Gate via `BROADCAST_LIMITER.shouldSend(action)`; checks `MAX_MESSAGE_SIZE=64KB` and truncates `payload.businesses` if too large; `chrome.runtime.sendMessage(message)`; classifies errors (benign no-listener, context-invalidated, message-too-large, unknown) and calls `recordSuccess`/`recordFailure`.
 - **Notes:** ARCH-004, BUG-003.
 
-### `startKeepAlive()` — line 2643
+### `_isAnyFlowObservablyActive()` — line 3032
 - **Visibility:** module-private.
-- **Side effects:** `chrome.alarms.create('keepalive', {delayInMinutes:0.5, periodInMinutes:0.5})`; immediate `chrome.runtime.getPlatformInfo()`.
-- **Notes:** B1-1 fix; 0.5min minimum (Chrome clamp) made explicit.
+- **Returns:** `true` if any long flow is observably active from eviction-safe state: `jobQueue.getStatus()` (`active > 0`, or `pending > 0` when not user-paused, or circuit-halt with pending auto-restart via `jobQueue._stoppedByCircuit`) or `AreaSearch.status().isRunning` (session-backed TURBO_STATE). Both reads try/catch-guarded — unreadable state counts as inactive (conservative, pre-init safe).
+- **Notes:** M11 fix (2026-08-18) — keepalive lifetime is DERIVED from state, not counted: the `_keepAliveHolders` Set is in-memory and restarts empty after SW eviction while the alarm and the flows survive. Pinned by tests/run-m11-keepalive-derived-holders-node.mjs.
 
-### `stopKeepAlive()` — line 2658
+### `startKeepAlive(holder)` — line 3055
 - **Visibility:** module-private.
-- **Side effects:** `chrome.alarms.clear('keepalive')`.
+- **Side effects:** `_keepAliveHolders.add(holder)` (Set — double start of the same flow is idempotent); `chrome.alarms.create('keepalive', {delayInMinutes:0.5, periodInMinutes:0.5})`; immediate `chrome.runtime.getPlatformInfo()`.
+- **Notes:** B1-1 fix; 0.5min minimum (Chrome clamp) made explicit. Forensic #5: holder-refcounted across email-scraping / area-search.
+
+### `stopKeepAlive(holder)` — line 3071
+- **Visibility:** module-private.
+- **Side effects:** `_keepAliveHolders.delete(holder)`; `chrome.alarms.clear('keepalive')` ONLY when no holders remain AND `_isAnyFlowObservablyActive()` is false.
+- **Notes:** M11 fix — post-eviction the holder Set restarts empty, so size 0 is not proof of idleness; the derived check keeps the alarm alive for the surviving flow (e.g. `stop_area_search` releases the holder BEFORE `AreaSearch.stop()` resolves — the final clear comes from the `onRunFinished` hook once `isRunning` is false).
+
+### `stopKeepAliveAll()` — line 3090
+- **Visibility:** module-private.
+- **Side effects:** `_keepAliveHolders.clear()`; unconditional `chrome.alarms.clear('keepalive')`.
+- **Notes:** Factory-reset teardown — intentionally ignores the derived-activity check.
 
 ## Cross-cutting concerns
 
