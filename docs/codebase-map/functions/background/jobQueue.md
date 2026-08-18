@@ -102,6 +102,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `clear()` — line 408
 - visibility: public; sync.
 - side-effects: **cancels all tracked timers** (BG-12 fix — pre-fix a retry timer scheduled before clear() would unshift a phantom job after queue was emptied), resets `queue = []` and `_jobsAddedDuringProcessing = false`.
+- **S7 FIX (2026-08-18):** also scrubs the session-ledger entries of jobs in a retry-backoff window (`_backoffJobIds`) and of persistable jobs still in the queue — without this, a backoff job's ledger entry (kept alive by the S7 fix in `_executeJob`) would resurrect the job at the next SW boot after an explicit clear (same phantom-job class as BG-12). Active in-flight jobs keep their entries. Test: `tests/run-s7-retry-backoff-eviction-node.mjs` (Test 4).
 
 #### `getStatus()` — line 455
 - Returns snapshot: `{ pending, queued (alias), active, failed, isProcessing, isPaused, circuitOpen, burstCount, burstLimit, stats }`.
@@ -135,6 +136,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 
 #### `async loadQueue()` — line 1444
 - Reads `_persistKey`, drops jobs older than 24 h, reconstructs `fn` via `_jobRegistry`, dedupes by id, restores `stats`, then calls `_recoverOrphanedActiveJobs` for the session-storage active set. Returns `loaded + recovered`.
+- **S7 FIX (2026-08-18):** the missing-snapshot early return (`!saved || version mismatch`) now still runs `_recoverOrphanedActiveJobs` and returns its count — the active-jobs ledger (session) is independent of the queue snapshot (local); pre-fix, a first-boot-of-session or post-`clearSavedQueue` state skipped orphan recovery entirely, dropping in-flight/backoff jobs.
 
 #### `async clearSavedQueue()` — line 1514
 - Removes the local-storage queue entry.
@@ -187,9 +189,9 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - `_respectSameDomainDelay(job.domain)` before invoking `job.fn()`.
 - **Success**: increments stats, resets `consecutiveFailures = 0`, persists circuit, `autoScaler.recordResult(true)`, fires `onJobComplete`.
 - **Failure**: `serializeError(error)` (Phase 4 #39 standardization).
-  - If `retries < maxRetries`: increment retries, compute `calculateBackoff(retries - 1)`, schedule a **tracked** `setTimeout` retry (lines 722-738). The callback's `queue.some(j => j.id === retryJobId)` guard prevents double-insert. The timer being tracked is why BG-12's `clear()` fix is needed.
+  - If `retries < maxRetries`: increment retries, compute `calculateBackoff(retries - 1)`, then (**S7 FIX 2026-08-18**) set `retryScheduled = true`, add the id to `_backoffJobIds` and **await `_persistActiveJob(job)` BEFORE scheduling the timer** (persist → schedule ordering; the updated retries land in the session ledger, keyed by job.id so repeated failures update rather than duplicate). Then schedule a **tracked** `setTimeout` retry. The callback removes the id from `_backoffJobIds`; its `queue.some(j => j.id === retryJobId)` guard prevents double-insert. The timer being tracked is why BG-12's `clear()` fix is needed.
   - Else (terminal): increment `consecutiveFailures`, bump domain retry budget, push to `failedJobs` (`_enforceFailedJobsCap`), check breaker threshold and possibly open it, **persist circuit** (768), `autoScaler.recordResult(false)`, fire `onJobFailed`.
-- `finally`: `activeJobs.delete(job.id)`, `_unpersistActiveJob(job.id)`, `autoScaler.evaluate(systemStatus)`, H-3 fallback `onQueueEmpty` fire if this was the last job.
+- `finally`: `activeJobs.delete(job.id)`, `_unpersistActiveJob(job.id)` **only when `retryScheduled` is false** (S7 FIX — during a backoff window the ledger entry is the sole reference that survives SW eviction; pre-fix the job lived only in the setTimeout closure and an eviction inside the up-to-30s window lost it silently), `autoScaler.evaluate(systemStatus)`, H-3 fallback `onQueueEmpty` fire if this was the last job. No double execution: recovery only runs at boot of a fresh SW (old timers dead), and `_recoverOrphanedActiveJobs` dedups by id. Test: `tests/run-s7-retry-backoff-eviction-node.mjs`.
 
 #### `_checkDomainRetryBudget(domain)` — line 806
 - Returns true if no budget yet, or window expired (auto-cleans), or `count < max`.
@@ -253,7 +255,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 
 ### Active-jobs persistence (418919a / B6-1)
 - Separate storage key (`_activeJobsPersistKey`) on `chrome.storage.session` so it has SW-lifetime, not browser-lifetime — appropriate for "in-flight at moment of eviction".
-- Persisted at dispatch (line 622 `_persistActiveJob`); removed on completion / early-exit / failure (line 671, 779, 781).
+- Persisted at dispatch (line 622 `_persistActiveJob`); removed on completion / early-exit / terminal failure — but **kept alive across a retry-backoff window** (S7 FIX 2026-08-18: re-persisted with updated retries before the retry timer is scheduled, so eviction inside the backoff no longer loses the job; the entry is overwritten at re-dispatch and removed on final success/permanent failure — no zombies at exhausted max attempts).
 - On boot, `loadQueue` → `_recoverOrphanedActiveJobs` re-enqueues with `retries+1` and `priority=10`, age-cap 1 h, drops if past max retries (the anemic-state cap protecting against jobs that consistently crash the SW).
 - Telemetry exposed via `getPersistenceStats().lastRecoveredOrphanedCount`.
 
@@ -261,6 +263,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - Per-job `retries < maxRetries` (defaults from `CONFIG.errors.maxRetries`).
 - `calculateBackoff(retryCount)` = `min(base*2^retry, max) ± jitter*0.25*range`, floor 100 ms.
 - Retry timer scheduled via tracked `setTimeout` (so `stop()` / `clear()` / BGW-H2 can cancel it). Callback re-checks `queue.some(j.id === retryJobId)` to dedup.
+- **Eviction-safe (S7 FIX 2026-08-18):** the backoff window is covered by the session ledger — the job is re-persisted (persist → schedule ordering) before the timer is armed and the `finally` unpersist is skipped while a retry is pending. Timer = best-effort fast path for a live SW; ledger + boot recovery = source of truth after eviction. `stop()` (pause semantics) leaves the entries so a stopped-then-evicted session recovers them at next boot, consistent with pending-queue jobs surviving via `saveQueue`/`loadQueue`; `clear()` scrubs them.
 
 ### Onfailure handlers
 - `onJobFailed(job, { message, stack })` — called only on **terminal** failure (line 773), after `serializeError` standardization.
