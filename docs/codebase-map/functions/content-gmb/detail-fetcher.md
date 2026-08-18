@@ -26,6 +26,11 @@ flips to `true` on first run; subsequent re-injection is a no-op.
     ISOLATED, hence the bridge)
   - `gmp:detail:flag-request` (FLAG_REQUEST_CHANNEL, L40) — observer asks
     for a fresh flag broadcast at `start()`
+  - `gmp:detail:config-state` (CONFIG_STATE_CHANNEL, S2 FIX 2026-08-18) —
+    ISOLATED→MAIN push of the extension-side enablement
+    (`CONFIG.detailFetch.enabled` + ISOLATED console toggle, both invisible
+    from MAIN world), sent by `observer.js start()`; latched into the
+    closure var `extensionConfigEnabled`
   - `gmp:detail:kill-switch` (KILL_SWITCH_CHANNEL, L75) — B2-4 broadcast
     of kill-switch state to ISOLATED → SW → sidepanel
 - **CONFIG** (L62–L70) — `concurrency: 3`, jitter `50–150 ms`,
@@ -36,6 +41,9 @@ flips to `true` on first run; subsequent re-injection is a no-op.
   `chrome.storage.session` — per-page-load).
 - **consecutiveFails** (L83) — counter, reset to 0 on any success
   (L353).
+- **extensionConfigEnabled** (S2 FIX 2026-08-18) — closure-latched
+  boolean mirror of the ISOLATED-side enablement, deny-by-default until
+  the `gmp:detail:config-state` push arrives.
 - **stats** (L86–L93) — `{requested, succeeded, failed, retried,
   rateLimited, latencyMs: number[]}`. The latency array is bounded to
   200 entries (L356) to cap memory.
@@ -228,7 +236,22 @@ None as exports (IIFE, no module system). Surface is:
 ### Request listener (L488–L517)
 - `window.addEventListener('message', …)` filters `event.source ===
   window` (same-frame guard, L489), `msg.type === REQUEST_CHANNEL`, and
-  requires `id`/`payload` presence (L493). The payload is then run through
+  requires `id`/`payload` presence (L493). **S2 FIX (2026-08-18)**: the
+  handler then re-checks, ON EVERY REQUEST and before any queueing:
+  - feature flag — `isFeatureEnabled() || extensionConfigEnabled`; if off,
+    replies `{ok:false, error:'feature_disabled'}`, ZERO fetch. Pre-fix the
+    flag only gated the ISOLATED sender, so any well-formed forged page
+    message drove an authenticated fetch even with the feature disabled.
+  - kill-switch — if `killSwitchTripped`, replies
+    `{ok:false, error:'kill_switch_tripped'}` at the handler (previously
+    only inside `fetchPlaceDetail`).
+  Honest threat model (documented inline): a page script that knows the
+  extension internals can still re-open the gate (window flag,
+  localStorage, or forging the config-state push) — the documented console
+  toggles live in page context by design; the guarantee is only that with
+  the feature disabled a forged request ALONE causes no fetch, and the
+  closure-private kill-switch is enforced at the point of action.
+  The payload is then run through
   `isValidDetailPayload` (L495); on failure it replies immediately with
   `{ok:false, error:'invalid_payload'}` (L495–L503) — **SEC-01** replaced
   the prior looser presence-only `'missing_fields'` check. On success it
@@ -259,6 +282,11 @@ None as exports (IIFE, no module system). Surface is:
   `chrome.runtime` access).
 
 ## Fixes referenced
+- **S2** (2026-08-18, security): request handler re-checks feature flag +
+  kill-switch on every `gmp:detail:request` (defence in depth vs forged
+  same-page messages); new `gmp:detail:config-state` ISOLATED→MAIN bridge
+  for the MAIN-invisible `CONFIG.detailFetch.enabled`. Pinned by
+  `tests/run-s2-detail-request-flag-gate-node.mjs`.
 - **2026-05-06** (L9–L10): empirical verification that MAIN-world
   fetch works without SAPISIDHASH.
 - **2026-05-08 (Bar Pizzeria Anna fixture)** — three address/website/

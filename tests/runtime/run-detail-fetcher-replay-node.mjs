@@ -95,7 +95,10 @@ function runFetcherAgainstBody(responseBody) {
       AbortController, DOMException,
       fetch: mockFetch,
       location: { origin: 'https://www.google.com', href: 'https://www.google.com/maps/search/pizzerie+milano' },
-      localStorage: { getItem: () => null, setItem() {} },
+      // S2 FIX (2026-08-18): the request handler now re-checks the feature
+      // flag on every gmp:detail:request (defence vs forged page messages).
+      // This harness simulates the ENABLED state the observer runs under.
+      localStorage: { getItem: (k) => (k === 'gmp.detailFetchEnabled' ? '1' : null), setItem() {} },
     });
     sandbox.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
     sandbox.removeEventListener = (type, fn) => { listeners[type] = (listeners[type] || []).filter(f => f !== fn); };

@@ -79,7 +79,9 @@ function runRealDetailFetcher(rawBody) {
             performance: { now: () => Date.now() },
             AbortController, DOMException, fetch: mockFetch,
             location: { origin: 'https://www.google.com', href: 'https://www.google.com/maps/search/x' },
-            localStorage: { getItem: () => null, setItem() {} },
+            // S2 FIX (2026-08-18): the request handler now re-checks the
+            // feature flag per request — simulate the ENABLED state.
+            localStorage: { getItem: (k) => (k === 'gmp.detailFetchEnabled' ? '1' : null), setItem() {} },
         });
         sandbox.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
         sandbox.removeEventListener = (type, fn) => { listeners[type] = (listeners[type] || []).filter(f => f !== fn); };
