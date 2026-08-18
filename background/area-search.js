@@ -206,6 +206,41 @@ const CaptchaDetector = {
     }
 };
 
+/**
+ * S10 (2026-08-18): audit a 0-result cell's tab for a CAPTCHA/interstitial
+ * page BEFORE the batch cleanup closes it.
+ *
+ * A cell that extracts 0 businesses is ambiguous: legitimately empty area
+ * (rural zone) vs a Google "unusual traffic"/CAPTCHA page that renders zero
+ * result cards. Pre-S10, checkForCaptcha was DEAD CODE — the breaker only
+ * fed on window-CREATION failures, so an in-window CAPTCHA let the run grind
+ * empty cells with no breaker and no user signal.
+ *
+ * Runs ONLY on 0-result cells (zero cost on the happy path) and looks for
+ * SPECIFIC markers via checkForCaptcha (unusual traffic / not a robot /
+ * recaptcha iframe / #captcha / title) — a plain empty cell returns false
+ * and does NOT feed the breaker. A dead/closed tab is absorbed by
+ * checkForCaptcha's internal try/catch (returns false): flow preserved.
+ *
+ * On a confirmed hit, feeds the EXISTING breaker path — same
+ * CaptchaDetector.reportFailure() the window-creation failures use
+ * (threshold 3 → unified CircuitBreaker opens + area_search_captcha_detected
+ * broadcast; the next batch pauses in createTabsWithRecovery.canProceed).
+ * No new breaker semantics invented.
+ *
+ * @param {number} tabId - tab of the cell that yielded 0 businesses
+ * @returns {Promise<boolean>} true if a CAPTCHA/interstitial was confirmed
+ *
+ * Spec & regression test: tests/run-s10-area-search-captcha-cell-audit-node.mjs
+ */
+async function _auditZeroResultCell(tabId) {
+    const isCaptcha = await CaptchaDetector.checkForCaptcha(tabId);
+    if (!isCaptcha) return false;
+    console.warn(`[CAPTCHA] Tab ${tabId}: 0-result cell is a CAPTCHA/interstitial page — feeding breaker, cell marked not-searched`);
+    CaptchaDetector.reportFailure();
+    return true;
+}
+
 console.log('[HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)');
 
 // =====================================================
@@ -1899,9 +1934,26 @@ async function runTurboV3() {
             // a Proxy, so avoid a per-business get.
             const _runCfg = TURBO_STATE.config || {};
 
+            // S10: count cells whose 0-result page showed CAPTCHA markers.
+            let captchaCells = 0;
+
             for (const { tab, search } of createdTabs) {
                 try {
                     const businesses = await extractEnhanced(tab.id);
+
+                    // S10: 0 extracted is ambiguous (legit empty cell vs
+                    // CAPTCHA interstitial). Audit the still-open tab BEFORE
+                    // cleanupTabs closes it; a confirmed hit feeds the
+                    // existing breaker and the cell counts as NOT searched
+                    // instead of legitimately empty. Cells with results skip
+                    // the check entirely.
+                    if (businesses.length === 0) {
+                        const captchaHit = await _auditZeroResultCell(tab.id);
+                        if (captchaHit) {
+                            captchaCells++;
+                            continue;
+                        }
+                    }
 
                     for (const biz of businesses) {
                         // Add search context
@@ -1933,6 +1985,27 @@ async function runTurboV3() {
                 } catch (e) {
                     console.error(`[EXTRACTION ERROR] Tab ${tab.id}:`, e.message);
                 }
+            }
+
+            // S10: captcha-confirmed cells are NOT searched — reuse the
+            // Forensic #18 under-sampling counter (surfaced by finishTurbo;
+            // B3-1 replacement-style write so the Proxy persists) and warn
+            // the UI once per batch on the existing area_search_warning
+            // channel ({message} payload shape handled by both sidepanel.js
+            // and area-search-modal.js). Fire-and-forget per convention.
+            if (captchaCells > 0) {
+                TURBO_STATE.stats = {
+                    ...TURBO_STATE.stats,
+                    cellsNotSearched: (TURBO_STATE.stats.cellsNotSearched || 0) + captchaCells
+                };
+                chrome.runtime.sendMessage({
+                    action: 'area_search_warning',
+                    payload: {
+                        type: 'captcha_cells',
+                        cells: captchaCells,
+                        message: `CAPTCHA page detected in ${captchaCells} cell(s) — cells skipped, not counted as empty`
+                    }
+                }).catch(() => { });
             }
 
             // Save remaining businesses
@@ -3680,4 +3753,7 @@ export { _bindOrphanWindowCleanup };
 // fix-area-search-wrong-center (01-01): pure, rank-preserving Nominatim
 // settlement selection. Exported for tests/run-area-search-geocode-node.mjs.
 export { selectGeocodeResult };
+// S10 (2026-08-18): exported for tests/run-s10-area-search-captcha-cell-audit-node.mjs.
+// Internal 0-result-cell CAPTCHA audit — NOT public API.
+export { _auditZeroResultCell };
 export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler, setOnRunFinished };

@@ -119,15 +119,15 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 - `isCircuitOpen` (getter, line 195) → `isCircuitOpenForDomain(CAPTCHA_DOMAIN)`.
 - `cooldownMs` (getter, line 199) → `getRemainingCooldown(CAPTCHA_DOMAIN)`.
 
-### `checkForCaptcha(tabId)` — line 121
+### `checkForCaptcha(tabId)` — line 126
 - **Async:** yes. Runs `chrome.scripting.executeScript` in page context.
-- Detects 7 signals (HTML markers, `iframe[src*=recaptcha]`, `#captcha`, title). Returns boolean.
-- **Note:** Defined but not called anywhere in this file. Available for future use.
+- Detects 7 signals (HTML markers, `iframe[src*=recaptcha]`, `#captcha`, title). Returns boolean; internal try/catch → `false` on dead/closed tab.
+- **Called by:** `_auditZeroResultCell` (S10, 2026-08-18) — pre-S10 this was dead code (defined, never invoked; the breaker only fed on window-CREATION failures, so an in-window CAPTCHA page ground empty cells with zero signal).
 
-### `reportFailure()` — line 146
+### `reportFailure()` — line 185
 - Increments `consecutiveFailures`. On `>=3`, calls `recordCircuitFailure(CAPTCHA_DOMAIN, 'CAPTCHA')` and broadcasts `area_search_captcha_detected` (action) with `{cooldownMs, resumeAt}`.
 - **Broadcasts:** `chrome.runtime.sendMessage({action: 'area_search_captcha_detected', payload})` (B12-2 UI integration).
-- **Called by:** `createTabsWithRecovery` (line 1055) on tab-creation error.
+- **Called by:** `createTabsWithRecovery` on tab-creation error; `_auditZeroResultCell` (S10) on a confirmed in-window CAPTCHA — same path, same threshold, no new breaker semantics.
 
 ### `reportSuccess()` — line 173
 - Resets counter, calls `recordCircuitSuccess(CAPTCHA_DOMAIN)`.
@@ -140,6 +140,12 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 ### `getRemainingCooldown()` — line 190
 - Delegates to unified breaker.
 - **Called by:** `createTabsWithRecovery` (line 955) to decide sleep duration.
+
+### `_auditZeroResultCell(tabId)` — S10 (2026-08-18), defined right after `CaptchaDetector` (~line 210)
+- **Async:** yes. Internal helper — NOT public API; exported for `tests/run-s10-area-search-captcha-cell-audit-node.mjs`.
+- Audits a cell whose extraction yielded **0 businesses** (ambiguous: legit empty rural cell vs Google "unusual traffic"/CAPTCHA interstitial) by calling `CaptchaDetector.checkForCaptcha(tabId)` on the still-open tab BEFORE `cleanupTabs` closes it.
+- On confirmed hit: `console.warn` + `CaptchaDetector.reportFailure()` (existing breaker path) → returns `true`. No markers → `false` (no false positive on legit empty cells). Dead tab → `false` via checkForCaptcha's internal try/catch (flow preserved).
+- **Called by:** `runTurboV3` Step 5, only when `businesses.length === 0` (zero cost on the happy path).
 
 ---
 
@@ -282,7 +288,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
      - **Step 2b (v9.11):** If `CONFIG.areaSearch.useDetailFetch`, awaits `_wakeObserversInTabs(createdTabs)`, then `_recordWakeOutcome` on a stats clone (B3-1 replacement pattern).
      - **Step 3:** `Promise.allSettled(createdTabs.map(({tab}) => injectHumanScroll(tab.id)))`.
      - **Step 4:** Scroll-completion poll loop — 2 s interval, **max 180 s** (`scrollMaxWait`). Reads `__GHOST_SCROLL_COMPLETE__ / __GHOST_SCROLL_COUNT__ / __GHOST_SCROLL_DEBUG__` from page via `chrome.scripting.executeScript`. Closed/erroring tabs counted as complete. Logs per-tab progress with NSA state info.
-     - **Step 5:** For each tab: `extractEnhanced(tab.id)` → push to `businessBatch`. Per-business: assigns `searchKeyword`, `searchLocation` (`"lat.4dp, lon.4dp"`), and (2026-05-28) the run's `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` read once-per-batch from `TURBO_STATE.config` (stamped so the CSV export can compute the `Distance From Center (km)` / `Out Of Radius` columns — see `data-exporter.js#radiusColumns`). Flushes every `MESSAGE_LIMITS.MAX_BATCH_SIZE` items via `saveBatch` (100 ms inter-flush sleep). Catches per-tab errors without breaking the loop.
+     - **Step 5:** For each tab: `extractEnhanced(tab.id)` → push to `businessBatch`. Per-business: assigns `searchKeyword`, `searchLocation` (`"lat.4dp, lon.4dp"`), and (2026-05-28) the run's `searchCenterLat`/`searchCenterLon`/`searchRadiusKm` read once-per-batch from `TURBO_STATE.config` (stamped so the CSV export can compute the `Distance From Center (km)` / `Out Of Radius` columns — see `data-exporter.js#radiusColumns`). Flushes every `MESSAGE_LIMITS.MAX_BATCH_SIZE` items via `saveBatch` (100 ms inter-flush sleep). Catches per-tab errors without breaking the loop. **S10 (2026-08-18):** a tab with `businesses.length === 0` is audited via `_auditZeroResultCell(tab.id)` BEFORE cleanup — a confirmed CAPTCHA hit feeds the existing breaker (`CaptchaDetector.reportFailure`), skips the cell (`continue`), and after the loop the batch's `captchaCells` accumulate into `stats.cellsNotSearched` (Forensic #18 counter, B3-1 replacement write) + one fire-and-forget `area_search_warning` broadcast (`{type:'captcha_cells', cells, message}` — `{message}` shape already handled by sidepanel + modal).
      - Applies `_applyBatchStatsToTurbo`, resets `batchErrors` to 0 via replacement.
      - **Early-termination tracking:** If `batchStats.saved < LOW_YIELD_THRESHOLD`, increments `consecutiveLowYield`; else resets. If `>= MAX_CONSECUTIVE_LOW_YIELD`, sets `isRunning=false`.
   5. **Catch block** (line 1769): Increments `stats.batchErrors`. If `>= MAX_CONSECUTIVE_BATCH_ERRORS`, sets `isRunning=false`, `resetTurboState()`, breaks.
@@ -549,3 +555,4 @@ All broadcasts use `.catch(()=>{})` to absorb the "Receiving end does not exist"
 | **AS-01** (2026-06-10) | 496–505, 3182–3192, 3368–3438, 3455, 3500 | New internal helper `_closeOrphanWindows(label)` — mutex-protected idempotent sweep of `openTabs` + the B3-3 marker ledger, extracted from `stopTurbo` and now called at ALL lifecycle boundaries: `stopTurbo` (`'BGW-H3'`), eviction-recovery respawn (`'TURBO_STATE respawn'`, BEFORE the `runTurboV3` relaunch), `finishTurbo` (`'TURBO finalize'`, BEFORE `resetTurboState()`). Exported for tests (`tests/run-area-search-orphan-cleanup-as01-node.mjs`). Deliberate non-fix: the interrupted batch is REDONE, not skipped — dedup makes it idempotent. |
 | **AS-02** (2026-06-10) | 3012–3023, 3359–3366 | `broadcastProgress` idle guards: `percent` only when `total>0` (was `NaN` → "null%" in UI) and `elapsed` null-checks `startTime` (was epoch-sized). `pauseTurbo`/`resumeTurbo` early-return `{status:'idle'}` when `!isRunning` (no more spurious idle broadcasts; contract-safe — UI ignores response shape). |
 | **AS-03** (2026-06-10) | 3232–3245 | Removed the forbidden custom `User-Agent` header on the Nominatim `fetch` — Chrome silently dropped it (compliance was simulated); `Accept-Language` retained. Real Nominatim-policy mitigation is the call pattern (one request per search start + allow-list/cache/coord fast paths). |
+| **S10** (2026-08-18) | ~210–243 (helper), Step 5 extraction loop, post-loop stats block, EXPORTS | Cabled the dormant `CaptchaDetector.checkForCaptcha` (dead code since C8): new internal `_auditZeroResultCell(tabId)` runs it on every 0-result cell BEFORE `cleanupTabs`; confirmed hit → `reportFailure()` (existing breaker path, threshold 3 → circuit open + `area_search_captcha_detected`), cell skipped and counted in `stats.cellsNotSearched` (Forensic #18), one `area_search_warning` (`{type:'captcha_cells'}`) per affected batch. No check when results > 0; no markers → legit empty cell (no breaker feed); dead tab → safe `false`. Lock: `tests/run-s10-area-search-captcha-cell-audit-node.mjs`. |
