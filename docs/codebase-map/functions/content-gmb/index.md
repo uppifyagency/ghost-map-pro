@@ -69,9 +69,22 @@ and side-effects of module evaluation.
   L138–L140), JSON-serializes, swallows quota-exceeded errors.
 - `_appendPendingBusiness(business)` (L149–L156) — RMW pattern. Logs a
   warning when cap is hit.
-- `flushPendingBusinesses()` (L158–L189) — async drainer. Single-flight via
+- `_isDeliveredResponse(response)` + `DELIVERED_STATUSES` (S3 FIX
+  2026-08-18) — response-status taxonomy for `business_found` replies.
+  DELIVERED (dequeue): `saved`, `duplicate`, `rejected` (M2-SEC1
+  sender-validation refusal — deterministic, retry futile). TRANSIENT
+  (keep queued): `init_pending` (SW init gate, NOT saved), `error`
+  (handler threw, NOT saved), `undefined`/unknown future statuses (safe
+  default = retry; `business_found` is an idempotent fill-holes upsert,
+  so a re-send of an already-saved row returns `duplicate` and
+  self-heals the dequeue).
+- `flushPendingBusinesses()` — async drainer. Single-flight via
   `_flushingPendingBusinesses`. Iterates queue, awaits
-  `chrome.runtime.sendMessage` for each; entries that throw are re-queued.
+  `chrome.runtime.sendMessage` for each; entries that throw OR receive a
+  non-delivered response (S3 FIX) are re-queued. On `init_pending` it
+  short-circuits: re-queues all remaining entries untouched and stops
+  (each init-gated send blocks ~10 s in the SW's `_waitForInit`, so a
+  full drain would hold the single-flight lock for minutes).
   Logs `drained successfully` or `Partial drain: N pending`.
 
 ### Send-with-retry (L194–L258)
@@ -86,8 +99,15 @@ and side-effects of module evaluation.
     (L243–L247).
   - Non-transient or attempts exhausted → `_appendPendingBusiness` for
     durable retry (L251–L253).
-  - On success: opportunistic `flushPendingBusinesses()` to drain any
-    backlog from a previous SW outage (L208–L210).
+  - On resolution (S3 FIX 2026-08-18): the response is checked with
+    `_isDeliveredResponse` — a resolved `sendMessage` is NOT proof of
+    delivery. Non-delivered application responses (`init_pending`,
+    `error`, unknown) → `_appendPendingBusiness` for durable retry (no
+    in-band backoff: `init_pending` already waited ~10 s inside the SW's
+    init gate). Pre-fix these were logged as "Business saved" and the
+    business was lost forever.
+  - On delivered response: opportunistic `flushPendingBusinesses()` to
+    drain any backlog from a previous SW outage.
 
 ### Flush triggers (L274–L296)
 Five triggers all funnel into the single-flight `flushPendingBusinesses`:
@@ -123,6 +143,12 @@ multi-hour Maps sessions.
 - **CO-5** (2026-05-10, L266–L296): clear the 60 s flush interval on
   `pagehide`/`beforeunload`. Pre-fix the interval leaked for the tab's
   entire lifetime.
+- **S3** (2026-08-18): stop treating any non-exception `business_found`
+  response as delivery. `{status:'init_pending'}` / `{status:'error'}` /
+  unknown statuses now keep (or place) the business in the durable queue;
+  only `saved` / `duplicate` / `rejected` dequeue. Flush short-circuits
+  on `init_pending`. Test: `tests/run-s3-pending-queue-status-node.mjs`
+  (16 checks, real-module import under mocked chrome/localStorage/DOM).
 
 ## Dead code / unused exports
 - `force_collect_all`, `get_status`, `reset` message actions + `getStatus()` /

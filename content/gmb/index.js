@@ -138,6 +138,33 @@ function _appendPendingBusiness(business) {
     }
 }
 
+// ─── S3 FIX (2026-08-18): response-status taxonomy ────────────────────────
+// Pre-fix, ANY non-exception sendMessage response counted as delivery, so
+// application-level error responses from the SW ({status:'init_pending'},
+// {status:'error'}) dequeued the business without it ever being saved —
+// silent, permanent data loss.
+// Taxonomy (from background/index.js handleMessage/handleBusinessFound):
+//   DELIVERED (remove from queue):
+//     'saved'     — row inserted (~L1556)
+//     'duplicate' — row already exists / fill-holes merged (~L1499-1502)
+//     'rejected'  — M2-SEC1 sender-validation refusal (~L809). Deterministic:
+//                   the same sender gets the same refusal forever, so a retry
+//                   can never succeed — dropping is correct (retrying would
+//                   only burn cap-100 slots and evict recoverable entries).
+//   TRANSIENT (keep in queue for retry):
+//     'init_pending' — SW init gate not open after 10s (~L821); NOT saved.
+//     'error'        — handler threw (~L1364-1372), e.g. IndexedDB failure
+//                      during SW shutdown; plausibly transient.
+//     undefined / unknown future statuses — safe default is retry:
+//                      business_found is an idempotent fill-holes upsert, so
+//                      re-sending an already-saved business returns
+//                      'duplicate' (self-healing dequeue), while a wrong
+//                      removal is irreversible loss.
+const DELIVERED_STATUSES = new Set(['saved', 'duplicate', 'rejected']);
+function _isDeliveredResponse(response) {
+    return DELIVERED_STATUSES.has(response?.status);
+}
+
 async function flushPendingBusinesses() {
     // Single-flight: avoid concurrent RMW races on localStorage.
     if (_flushingPendingBusinesses) return;
@@ -148,13 +175,32 @@ async function flushPendingBusinesses() {
 
         logger.info(`[B2-7] Draining pending businesses queue: ${pending.length} entries`);
         const remaining = [];
+        let processedCount = 0;
         for (const item of pending) {
+            processedCount++;
             try {
-                await chrome.runtime.sendMessage({
+                const response = await chrome.runtime.sendMessage({
                     action: 'business_found',
                     payload: item.business
                 });
-                // success — don't re-queue
+                // S3 FIX: only a DELIVERED response dequeues. Transient
+                // application-level responses (init_pending/error/unknown)
+                // are re-queued for the next flush attempt.
+                if (!_isDeliveredResponse(response)) {
+                    remaining.push(item);
+                    if (response?.status === 'init_pending') {
+                        // S3 FIX: the SW init gate blocks each send ~10s
+                        // (_waitForInit) before answering init_pending —
+                        // draining a full queue would hold the single-flight
+                        // lock for minutes. Re-queue the rest untouched and
+                        // let a later trigger retry.
+                        logger.warn('[S3] SW init_pending — deferring remaining queue entries');
+                        remaining.push(...pending.slice(processedCount));
+                        break;
+                    }
+                }
+                // delivered (saved/duplicate) or permanently refused
+                // (rejected) — don't re-queue
             } catch (err) {
                 // SW still dead — re-queue for next flush attempt.
                 remaining.push(item);
@@ -185,6 +231,19 @@ function handleNewBusiness(business) {
                 action: 'business_found',
                 payload: business
             });
+
+            // S3 FIX: a resolved sendMessage is NOT proof of delivery — the
+            // SW answers {status:'init_pending'} (init gate, NOT saved) and
+            // {status:'error'} (handler threw, NOT saved) as normal
+            // resolutions. Queue those for durable retry instead of logging
+            // "saved" and dropping the business forever. No in-band backoff
+            // here: init_pending already waited ~10s inside the SW's
+            // _waitForInit, so an immediate retry adds nothing.
+            if (!_isDeliveredResponse(response)) {
+                logger.warn(`[S3] Non-delivered response (status=${response?.status}); queuing for retry`);
+                _appendPendingBusiness(business);
+                return;
+            }
             logger.debug('Business saved:', response);
 
             // B2-7 FIX: opportunistic flush on success — if SW just came
