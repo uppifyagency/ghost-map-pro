@@ -43,7 +43,7 @@
 ### `class Database` — line 327
 
 #### Instance state (constructor, line 328)
-- `this.db: IDBDatabase|null`, `this.dbName: string` (initially `CONFIG.db.name`), `this.initPromise: Promise|null`.
+- `this.db: IDBDatabase|null`, `this.dbName: string` (initially `CONFIG.db.name`), `this.initPromise: Promise|null`, `this.blockedGraceMs: number = DB_OPEN_BLOCKED_GRACE_MS` (3000 — S5, instance-level so tests can shrink it).
 
 #### `async init()` — line 348
 - **Fast path:** returns `this.db` if already initialized.
@@ -59,6 +59,13 @@
 
 #### `_openDatabase()` — line 470 (private)
 - Opens IndexedDB at `CONFIG.db.version`; in `onupgradeneeded` runs migrations sequentially from `oldVersion + 1` to `newVersion`. Throws on migration error (transaction auto-aborts).
+- **S5 FIX (2026-08-18) — `onblocked` + `onversionchange`** (pre-fix neither was handled: a blocked upgrade pended `initPromise` forever → every SW action answered `init_pending` with zero diagnostics, and factoryReset's `deleteDatabase` stayed BLOCKED by this connection):
+  - Settle-once guard (`settled` flag) around resolve/reject; all handlers go through it.
+  - `request.onblocked` → logs, arms a `this.blockedGraceMs` (3 s) timer; if the block hasn't cleared it rejects `Error('DB_OPEN_BLOCKED: upgrade …')` with `name='DbOpenBlockedError'`. The message contains "upgrade" on purpose so `init()`'s existing B8-2 surfacing persists it to `chrome.storage.session.db_migration_failure` + broadcast. `init()`'s error path already resets `initPromise`/`this.db`, so the next DB access retries the open. 3 s sits inside the 10 s `_waitForInit` gate. Non-transient by design (`DbOpenBlockedError` ∉ `TRANSIENT_DB_ERRORS`): a save during a blocked open fast-fails to the dead-letter, no wasted backoff.
+  - `request.onupgradeneeded` cancels the blocked timer — once the block clears and the migration is progressing, a legitimately slow upgrade (v3→v4 backfill on a big DB) is never killed. Deliberately NO generic open watchdog (would need migration-awareness; no evidence of event-less hangs).
+  - Late `onsuccess` after a blocked-reject closes the zombie connection so it can't hold the old version open and block the next attempt.
+  - On success, attaches `db.onversionchange` → `db.close()` + guarded cache invalidation (`this.db === db` → null both `this.db` and `this.initPromise`), run immediately AND via `setTimeout(0)` to cover the microtask window where `init()` hasn't yet assigned `this.db` (timers run after microtasks). In-flight txs finish (IDB spec: close() defers); new txs on the closed handle throw `InvalidStateError` ∈ `TRANSIENT_DB_ERRORS` → write retry loops re-call `init()` and transparently reopen at the new version.
+  - Tested by `tests/run-s5-open-blocked-versionchange-node.mjs` (19 asserts: blocked-reject, retry-after-reject, zombie close, versionchange close/invalidate/reopen, watchdog-vs-live-migration, idempotent double versionchange).
 
 #### `async _transaction(storeName, mode, operation)` — line 548 (private)
 - Wraps single-request IndexedDB ops in a Promise. Throws if `db` is null. **Mode-dependent resolve (RES-3, 2026-06-11):** `readwrite` resolves ONLY on `transaction.oncomplete` (commit confirmed — `request.result` captured at onsuccess and delivered after commit; pre-fix a commit-time abort after onsuccess was reported as success to `deleteBusiness`/`clear`); `readonly` keeps the fast early resolve on `request.onsuccess`. Rejects on `request.onerror`, `transaction.onerror`, or `transaction.onabort` (RES-1 — now load-bearing for readwrite, where a commit-time abort fires ONLY "abort"; defensive for readonly; synthesizes `AbortError` when `transaction.error` is null, e.g. explicit `abort()`).
