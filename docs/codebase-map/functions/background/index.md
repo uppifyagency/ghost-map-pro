@@ -445,8 +445,9 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `startEmailScraping()` — line 1585
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Returns:** `{status, count, message?, reason?, hint?}`.
+- **Returns:** `{status, count, message?, reason?, hint?}` or `{status:'already_running', pending, active}`.
 - **Side effects:** Checks `jobQueue.getStatus()`; queries DB; filters via `isValidScrapableUrl`; resets progress counters; broadcasts `scraping_progress` initial; `startKeepAlive`; `setupOffscreenDocument`; calls `addJobsInBatches` (NOT awaited); `_startPhase2Heartbeat`.
+- **Notes:** **S6 FIX (2026-08-18):** module-level `_emailStartInFlight` single-flight flag (IDX-01 convention from `website-extractor.js`), checked-and-set SYNCHRONOUSLY before any await and released in `finally` on every exit path (started / no_targets / throw). Closes the TOCTOU window where two close `start_email_scraping` messages both read `jobQueue.getStatus()` = 0/0 during the awaits (DB candidate query, `setupOffscreenDocument`) and each called `addJobsInBatches` → duplicate jobs for the same businesses. Lifecycle: the flag covers ONLY the start critical section — `addJobsInBatches` enqueues its first batch synchronously before the function returns, so the pre-existing queue-status guard (`pending/active > 0`) owns the "run in progress" phase. The rejected caller gets the conventional `{status:'already_running', pending, active}` (already handled by `ui/sidepanel.js`). In-memory flag: resets on SW eviction together with in-memory queue state (by design — cross-lifetime double start is not this finding). Queue-level dedup by canonicalUrl (M12) remains out of scope. Test: `tests/run-s6-email-start-single-flight-node.mjs`.
 
 ### `addJobsInBatches(validTargets, invalidTargets)` — line 1678
 - **Visibility:** module-private.

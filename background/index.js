@@ -1746,10 +1746,33 @@ async function handleBusinessBatch(businesses) {
     return results;
 }
 
+// S6 FIX (2026-08-18): single-flight guard for the START critical section
+// (same convention as website-extractor.js IDX-01 `_runLoopActive`). The
+// queue-status check below is a TOCTOU guard: it reads 0/0, then crosses
+// several awaits (DB candidate query, setupOffscreenDocument) before
+// addJobsInBatches enqueues the first job — so two close `start_email_scraping`
+// messages (double click, UI+API, channel retry) both passed it and enqueued
+// duplicate jobs for the same businesses. This flag is checked-and-set
+// SYNCHRONOUSLY (same tick, before any await) and released in `finally` on
+// every exit path (started / no_targets / throw). Lifecycle: it covers ONLY
+// the start section — once addJobsInBatches has synchronously enqueued the
+// first batch, the existing queue-status guard owns the "run in progress"
+// phase. Module variable = same-SW-lifetime scope, which is exactly right:
+// across eviction it resets together with the in-memory queue state.
+let _emailStartInFlight = false;
+
 /**
  * Start email scraping batch - NON-BLOCKING VERSION
  */
 async function startEmailScraping() {
+    // S6: synchronous check-and-set BEFORE any await — an async check here
+    // would be theater (the concurrent second start lands in the same tick).
+    if (_emailStartInFlight) {
+        const queueStatus = jobQueue.getStatus();
+        logger.warn(`Email scraping start already in flight — second start rejected (S6). ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
+        return { status: 'already_running', pending: queueStatus.pending, active: queueStatus.active };
+    }
+    _emailStartInFlight = true;
     try {
         // Check if scraping is already in progress
         const queueStatus = jobQueue.getStatus();
@@ -1835,6 +1858,12 @@ async function startEmailScraping() {
             stack: error.stack
         });
         throw error;
+    } finally {
+        // S6: release on EVERY exit path. On success this runs after
+        // addJobsInBatches() has synchronously enqueued the first batch, so
+        // the queue-status guard is already armed for the running phase; on
+        // no_targets / throw it reopens the window for an honest retry.
+        _emailStartInFlight = false;
     }
 }
 
