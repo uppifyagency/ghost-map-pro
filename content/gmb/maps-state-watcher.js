@@ -121,9 +121,10 @@
     // — but if the observer dies/restarts or its re-arm timer is throttled
     // (background tab: ISOLATED timers can be clamped to 1/min or worse), the
     // poll died silently and capture stopped while the user kept navigating.
-    // Post-S1 the no-change tick is cheap (O(1) publish check; the state
-    // re-merge is bounded and idempotent), so the poll now runs for the tab's
-    // lifetime and is GC'd with the page context.
+    // Post-S1 the no-change tick is cheap (O(1) publish check), and since
+    // R3-C2b (2026-08-18) an unchanged payload is not even re-parsed (string
+    // identity gate in mergeFromInitialState), so the poll now runs for the
+    // tab's lifetime and is GC'd with the page context.
     const CID_RE = /^0x[0-9a-f]{16}:0x[0-9a-f]{16}$/i;
 
     // Verbose diagnostic toggle. `info` and `debug` calls are gated behind
@@ -152,7 +153,16 @@
     // that change will never reach the ISOLATED world.
     let accumulatorVersion = 0;      // bumped on every accumulator mutation
     let lastPublishedVersion = -1;   // -1 forces a publish on the next data-bearing tick
-    let pollHandle = null;           // M5: never self-cleared; guard keeps re-arm idempotent
+    // R3-C2b PERF FIX (2026-08-18): payload-identity gate for the 4 s re-merge.
+    // Post-S1 the PUBLISH check was O(1), but every tick still re-ran
+    // findJspbPayload + JSON.parse(~890KB) + the full walk on an UNCHANGED
+    // payload, forever. findJspbPayload returns a STRING; JS strings are
+    // immutable, so `raw === _lastMergedRawPayload` being true guarantees
+    // byte-identical content (=== on strings compares content, with an O(1)
+    // fast path for the common same-reference case) — skipping the parse can
+    // never miss data. A payload that fails JSON.parse fails deterministically,
+    // so caching it before the parse attempt is equally safe.
+    let _lastMergedRawPayload = null;
 
     // ──────────────────────────────────────────────────────────────────────
     // DATA SOURCE (M3 doc fix 2026-08-18): Maps populates
@@ -741,15 +751,34 @@
     function mergeFromParsedJspb(parsed) {
         if (parsed == null) return 0;
         let added = 0;
+        // R3-C1a (2026-08-18): size tracked incrementally so the cap pre-check
+        // below stays O(1) per node instead of Object.keys() per candidate.
+        let size = Object.keys(accumulatedBusinesses).length;
         function walk(node) {
             if (!Array.isArray(node)) return;
             const inner = node[1];
             if (Array.isArray(inner) && inner.length > 10) {
-                const biz = extractBusiness(inner);
-                if (biz && biz.cid && !accumulatedBusinesses[biz.cid]) {
-                    if (Object.keys(accumulatedBusinesses).length < ACCUMULATOR_CAP) {
+                // R3-C1a DE-INFLATION FIX (2026-08-18): peek the CID slot and
+                // SKIP extraction for records already accumulated (or when the
+                // cap is reached). First-occurrence-wins means the extracted
+                // result was discarded anyway — but extractBusiness's
+                // getFirstValid/applyDriftCanaries calls re-bumped the drift
+                // ledger (canaryFailures / fallbackRecoveries / recordsChecked)
+                // on EVERY re-merge: one drifted record inflated its counter on
+                // each changed-payload merge (and, pre-identity-gate, on every
+                // 4 s tick), making the numbers quantitatively meaningless.
+                // Post-fix a drift bump is a per-RECORD event: it fires exactly
+                // once, when the record is first extracted. Duplicate CIDs
+                // deeper in the SAME payload are skipped too (the first
+                // occurrence has already inserted by the time they are walked).
+                const cidKey = typeof inner[10] === 'string' ? inner[10].toLowerCase() : null;
+                const alreadyAccumulated = cidKey != null && !!accumulatedBusinesses[cidKey];
+                if (!alreadyAccumulated && size < ACCUMULATOR_CAP) {
+                    const biz = extractBusiness(inner);
+                    if (biz && biz.cid && !accumulatedBusinesses[biz.cid]) {
                         accumulatedBusinesses[biz.cid] = biz;
                         accumulatorVersion++; // S1: the ONLY accumulator write — dirty-mark for the poll
+                        size++;
                         added++;
                     }
                 }
@@ -762,13 +791,18 @@
 
     /**
      * Refresh the accumulator from `APP_INITIALIZATION_STATE`. Idempotent:
-     * the initial batch's CIDs are already in the accumulator after the
-     * first call, so subsequent calls are no-ops (first-occurrence wins).
+     * an unchanged payload short-circuits at the identity gate (R3-C2b) with
+     * zero parse/walk cost; a changed payload merges only CIDs not already
+     * accumulated (first-occurrence wins, R3-C1a).
      */
     function mergeFromInitialState(state) {
         if (!state) return 0;
         const raw = findJspbPayload(state);
         if (!raw) return 0;
+        // R3-C2b (2026-08-18): identity gate — an unchanged payload string is
+        // never re-parsed/re-walked (see the _lastMergedRawPayload note above).
+        if (raw === _lastMergedRawPayload) return 0;
+        _lastMergedRawPayload = raw;
         const trimmed = raw.slice(raw.indexOf('\n') + 1);
         let parsed;
         try { parsed = JSON.parse(trimmed); } catch { return 0; }
@@ -914,11 +948,15 @@
         // S1: force a republish on the next tick even if content is unchanged
         // (a fresh/re-armed observer needs the current snapshot; the ISOLATED
         // consumer merges idempotently, so an identical re-post is harmless).
-        // M5: the poll never self-stops anymore, so a request no longer needs
-        // to reset any deadline — it forces the republish and (defensively)
-        // re-arms the interval if it was ever stopped by an external actor.
+        // M5: the poll never self-stops anymore, so a request no longer resets
+        // any deadline — it only forces the republish and runs a tick now.
+        // R3-C2a (2026-08-18): the former `if (!pollHandle) …` "defensive
+        // re-arm" here was dead code — the interval id is assigned
+        // synchronously at install (before any message task can be delivered)
+        // and nothing in this file ever clears it; even an external
+        // clearInterval sweep would leave the id truthy, so the guard could
+        // not detect the one scenario it claimed to cover. Removed.
         lastPublishedVersion = -1;
-        if (!pollHandle) pollHandle = setInterval(tick, POLL_INTERVAL_MS);
         tick();
     });
 
@@ -1201,5 +1239,8 @@
     maybeAutoReloadForState();
 
     tick();
-    pollHandle = setInterval(tick, POLL_INTERVAL_MS);
+    // M5 (2026-08-18): the poll runs for the tab's lifetime — never
+    // self-cleared, GC'd with the page context. The interval id is
+    // deliberately not kept: nothing may stop this poll (R3-C2a).
+    setInterval(tick, POLL_INTERVAL_MS);
 })();
