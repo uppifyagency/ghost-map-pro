@@ -180,10 +180,16 @@ check('neither row: Reviews cell empty', cellsOf('Neither')[reviewsIdx], '');
 checkTrue('neither row: Opening Hours cell empty', cellsOf('Neither')[hoursIdx] === '');
 
 // ─── STATIC: ExportAPI CSV rollback ───────────────────────────────────────
+// S12 UPDATE (2026-08-18): exportAsCSV no longer emits its own Reviews cell —
+// it delegates to generateCSV (whose rollback this runner already asserts
+// dynamically above). The static pin now checks (a) no reviewCount fallback
+// ever reappears in ExportAPI and (b) the delegation is in place, so the
+// DEBT-CSV-1 rollback keeps covering the API path structurally.
 console.log('\n━━━ Static: lib/ExportAPI.js exportAsCSV Reviews (rollback) ━━━');
 const apiSrc = readFileSync(resolve(root, 'lib/ExportAPI.js'), 'utf8');
-checkTrue('ExportAPI Reviews cell back to b.reviews (no reviewCount fallback)',
-    /b\.reviews \|\| ''/.test(apiSrc) && !/b\.reviews \?\? b\.reviewCount/.test(apiSrc));
+checkTrue('ExportAPI has no reviewCount fallback and delegates CSV to generateCSV',
+    !/b\.reviews \?\? b\.reviewCount/.test(apiSrc)
+    && /import\s*\{[^}]*generateCSV[^}]*\}\s*from\s*['"]\.\.\/background\/data-exporter\.js['"]/.test(apiSrc));
 
 // ─── Summary ──────────────────────────────────────────────────────────────
 console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

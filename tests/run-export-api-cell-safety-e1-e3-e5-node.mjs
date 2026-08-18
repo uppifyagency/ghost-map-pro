@@ -17,9 +17,17 @@
  * run-export-api-status-filter-bug5-node.mjs — the ExportAPI wiring is source-
  * pinned; the new Markdown SSOT helper escapeMarkdownCell is executed directly.
  *
+ * S12 UPDATE (2026-08-18): exportAsCSV no longer builds its own rows — it
+ * delegates to background/data-exporter.js generateCSV (single CSV truth, see
+ * tests/run-s12-export-api-csv-parity-node.mjs). E1/E3 are therefore enforced
+ * STRUCTURALLY: the API emits the exact cells the UI emits. The pins below
+ * now assert (a) the delegation exists and (b) the delegated generator still
+ * routes Rating/Reviews through escapeCsv and Phone/P.IVA/C.F. through the
+ * Excel formatters — so a rollback on EITHER side reopens this runner.
+ *
  * Run: node tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
- * LAST-SYNCED: 2026-07-17 with lib/ExportAPI.js exportAsCSV/exportAsMarkdown and
- *   lib/exportSanitize.js.
+ * LAST-SYNCED: 2026-08-18 with lib/ExportAPI.js exportAsCSV/exportAsMarkdown,
+ *   background/data-exporter.js generateCSV, and lib/exportSanitize.js.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -49,19 +57,27 @@ eq('newline collapsed to space (row-break killed)', md('a\nb'), 'a b');
 eq('null → empty string', md(null), '');
 eq('undefined → empty string', md(undefined), '');
 
-console.log('\n━━━ E1: exportAsCSV Rating/Reviews escaped (source-pin) ━━━\n');
-ok('Rating cell routed through escapeCsvValue', /escapeCsvValue\(\s*b\.rating\s*\|\|\s*''\s*\)/.test(src),
-    "expected escapeCsvValue(b.rating || '')");
-ok('Reviews cell routed through escapeCsvValue', /escapeCsvValue\(\s*b\.reviews\s*\|\|\s*''\s*\)/.test(src),
-    "expected escapeCsvValue(b.reviews || '')");
+console.log('\n━━━ E1+E3 (post-S12): exportAsCSV delegates to the UI generator ━━━\n');
+ok('exportAsCSV delegates: ExportAPI imports generateCSV from background/data-exporter.js',
+    /import\s*\{[^}]*generateCSV[^}]*\}\s*from\s*['"]\.\.\/background\/data-exporter\.js['"]/.test(src),
+    'the single-CSV-truth delegation (S12) must not be rolled back');
+ok('the hand-rolled 13-column API header is gone',
+    !/'Title',\s*'Category',\s*'Phone',\s*'Website',\s*'Email',\s*'Status',/.test(src));
 
-console.log('\n━━━ E3: Phone/P.IVA/C.F. use the Excel formatters (source-pin) ━━━\n');
-ok('ExportAPI imports the phone-normalizer formatters',
-    /import\s*\{[^}]*formatPhoneForCsv[^}]*formatPartitaIvaForCsv[^}]*\}\s*from\s*['\"]\.\/phone-normalizer\.js['\"]/.test(src)
-    || (/formatPhoneForCsv/.test(src) && /import\s*\{[^}]*formatPartitaIvaForCsv[^}]*\}\s*from\s*['\"]\.\/phone-normalizer\.js['\"]/.test(src)));
-ok('Phone cell uses formatPhoneForCsv(b.phone)', /formatPhoneForCsv\(\s*b\.phone\s*\)/.test(src));
-ok('P.IVA cell uses formatPartitaIvaForCsv(b.partitaIva ...)', /formatPartitaIvaForCsv\(\s*b\.partitaIva/.test(src));
-ok('C.F. cell uses formatPartitaIvaForCsv(b.codiceFiscale ...)', /formatPartitaIvaForCsv\(\s*b\.codiceFiscale/.test(src));
+// The delegated generator must keep the E1/E3 cell-safety properties.
+const genSrc = readFileSync(resolve(root, 'background/data-exporter.js'), 'utf8');
+console.log('\n━━━ E1: delegated generator escapes Rating/Reviews (source-pin) ━━━\n');
+ok('Rating cell routed through escapeCsv', /escapeCsv\(\s*b\.rating\s*\|\|\s*''\s*\)/.test(genSrc),
+    "expected escapeCsv(b.rating || '') in generateCSV");
+ok('Reviews cell routed through escapeCsv', /escapeCsv\(\s*b\.reviews\s*\|\|\s*''\s*\)/.test(genSrc),
+    "expected escapeCsv(b.reviews || '') in generateCSV");
+
+console.log('\n━━━ E3: delegated generator uses the Excel formatters (source-pin) ━━━\n');
+ok('generator imports the phone-normalizer formatters',
+    /import\s*\{[^}]*formatPhoneForCsv[^}]*formatPartitaIvaForCsv[^}]*\}\s*from\s*['\"]\.\.\/lib\/phone-normalizer\.js['\"]/.test(genSrc));
+ok('Phone cell uses formatPhoneForCsv(b.phone)', /formatPhoneForCsv\(\s*b\.phone\s*\)/.test(genSrc));
+ok('P.IVA cell uses formatPartitaIvaForCsv(b.partitaIva ...)', /formatPartitaIvaForCsv\(\s*b\.partitaIva/.test(genSrc));
+ok('C.F. cell uses formatPartitaIvaForCsv(b.codiceFiscale ...)', /formatPartitaIvaForCsv\(\s*b\.codiceFiscale/.test(genSrc));
 
 console.log('\n━━━ E5: exportAsMarkdown escapes ALL cells via the SSOT (source-pin) ━━━\n');
 ok('ExportAPI imports escapeMarkdownCell from exportSanitize',

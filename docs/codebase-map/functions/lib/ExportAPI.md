@@ -4,13 +4,13 @@
 > **Hotspot:** largest external attack surface in the codebase (an attacker holding the API key reaches DB read + outbound HTTPS POST). Defended by: LIB-3 constant-time API-key compare, LIB-2 SSRF defense, LIB-4 webhook-mutation mutex, M6-SEC1 CSV-injection escaping (delegated to `utils.escapeCsv`).
 
 ## Module-level
-### Imports (lines 17–24)
+### Imports (lines 17–35)
 - `getBusinesses, getStats, getBusiness as getBusinessFromDB` from `./db.js` — DB facade.
-- `logger, escapeCsv` from `./utils.js` — CSV escaping is delegated upstream (M6-SEC1).
+- `logger` from `./utils.js` (S12 2026-08-18: `escapeCsv` no longer imported — the CSV path delegates wholesale, see below).
 - `CONFIG` from `./config.js` — used only for `CONFIG.version` and `CONFIG.db.version` in `getVersionInfo`.
 - `Mutex` from `./mutex.js` — guards webhook read-modify-write (LIB-4).
-- `cleanEmailsForCsv, deriveScrapeStatus, escapeMarkdownCell` from `./exportSanitize.js` (BUG-5 #5.1 / C2-csv-cell E5) — SSOT email filter, honest status derivation, and Markdown cell escaping.
-- `formatPhoneForCsv, formatPartitaIvaForCsv` from `./phone-normalizer.js` (C2-csv-cell E3 2026-07-17) — Excel-safe CSV formatters with quote-doubling (SSOT for phone/P.IVA/C.F. cells).
+- `cleanEmailsForCsv, deriveScrapeStatus, escapeMarkdownCell` from `./exportSanitize.js` (BUG-5 #5.1 / C2-csv-cell E5) — SSOT email filter, honest status derivation, and Markdown cell escaping. Post-S12, used only by the JSON/Markdown paths.
+- `generateCSV, selectExportRows` from `../background/data-exporter.js` (**S12 2026-08-18**) — the SINGLE CSV generator shared with the UI export. Deliberate, cycle-free lib → background import (data-exporter imports only lib/ modules). Replaced the local `formatPhoneForCsv`/`formatPartitaIvaForCsv` import from `./phone-normalizer.js` (E3) — those formatters now reach the API CSV through `generateCSV` itself.
 
 ### Constants
 - **`API_VERSION = '1.0.0'`** (line 30, exported).
@@ -108,19 +108,15 @@ The `protectedActions` array at lines 1365–1372 lists only the six data/export
 
 ### Export formats
 
-#### `escapeCsvValue(value)` — line 537
-- Private, sync. **M6-SEC1:** delegates to `escapeCsv` (`utils.js`). Pre-fix had a local implementation lacking formula-injection prevention; now centralized.
+_(S12 2026-08-18: the local `escapeCsvValue` wrapper and the divergent 13-column row builder are GONE — the CSV path delegates to `background/data-exporter.js`. The earlier local `cleanEmails` had already been removed by BUG-5 #5.1 in favor of `exportSanitize.cleanEmailsForCsv`.)_
 
-#### `cleanEmails(rawEmails)` — line 546
-- Private, sync, returns comma-joined string of cleaned emails.
-- **Blocked patterns** (lines 549–554): `sentry.io, wixpress.com, sentry.wixpress, mailchimp.com, sendgrid.net, example.com, test.com, temp.com, placeholder.com, noreply, no-reply, donotreply`.
-- Heuristics: skip blocked domain/local-part substring, skip UUID-like local parts (length ≥ 20, all hex), skip local part < 2 chars, skip if no `@` or missing local/domain.
-
-#### `exportAsCSV(params)` — line 588
-- Exported, async. Internally raises limit to 10000 (line 593) — bypasses the 1000 cap for export operations.
-- **CSV headers (13 cols, line 614):** Title, Category, Phone, Website, Email, Status, Partita IVA, Codice Fiscale, Rating, Reviews, Address, Google Maps URL, Scraped At. The `Reviews` cell is `b.reviews || ''` — the DEBT-CSV-1 `reviewCount` fallback was rolled back the same day (DF-PARSE-1 mis-parse; field still in DB + JSON).
-- **CSV escape rules (M6-SEC1, in `utils.escapeCsv`):** every cell wrapped by `escapeCsvValue`. Dangerous prefixes neutralized by single-quote prefix: `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, `|`, `%`, `!`, `^`. DDE patterns rejected: `^cmd|`, `^powershell|`, `^MSEXCEL|`, `^+ cmd`, `^= cmd`. Null bytes (`\0`) stripped. Cells with `,` `"` `\n` `\r` wrapped in double-quotes with internal `"` doubled.
+#### `exportAsCSV(params)` — **S12 (2026-08-18): delegates to the UI CSV generator**
+- Exported, async. Query features stay API-only: `queryBusinesses` applies filters/sort first, with the Forensic-#4 `maxLimit: Number.MAX_SAFE_INTEGER` override (full filtered set unless the caller passed an explicit limit).
+- **Single CSV truth:** `data = '﻿' + generateCSV(filteredBusinesses)` — same 57 columns, same out-of-radius discard (`selectExportRows` inside `generateCSV`), same BUG-5 email/status sanitization, same F8-b/BR-1/M6-SEC1 escaping and E3 Excel formatters as the UI export. The BOM is the same byte the UI download prepends (ui/sidepanel.js `downloadFile`, EXP-03; its `startsWith` guard prevents double-prepending).
+- **BREAKING CHANGE for `api_export_csv` consumers:** 13 → 57 columns, `'Status'` → `'Scrape Status'`, provably out-of-radius rows discarded, BOM prefix. Compat assessed low: no `externally_connectable`/`onMessageExternal` surface; endpoint reachable only from extension pages/console with the API key; 2026-05-07 dead-code census found no consumers.
+- **Honest count (BUG-6 semantics):** `count` = POST-filter emitted rows via `selectExportRows`; additive `discarded` field reports the out-of-radius drop count.
 - **Filename:** `ghost_map_export_${Date.now()}.csv`.
+- Tests: `tests/run-s12-export-api-csv-parity-node.mjs` (byte-parity with `exportData().csv`, BOM, 57 cols, radius discard, filters preserved, JSON/MD invariance); `tests/run-export-api-cell-safety-e1-e3-e5-node.mjs` (delegation pin + delegated-generator cell safety).
 
 #### `exportAsMarkdown(params)` — line 674
 - Exported, async. Two modes via `params.emailsOnly`:
