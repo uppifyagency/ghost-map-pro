@@ -45,7 +45,7 @@
 - `PHASE2_HEARTBEAT_INTERVAL_MS = 2000` (line 2505).
 - `BATCH_SIZE = 10` (line 1679, function-scoped in `addJobsInBatches`).
 - `MAX_MESSAGE_SIZE = 64 * 1024` (line 2559, function-scoped in `broadcastMessage`).
-- `SETTINGS_LIMITS` (line 944, handler-scoped) — clamp ranges for `update_settings`.
+- `SETTINGS_LIMITS` (line 604, module-level since M9) — clamp ranges (`maxConcurrent` 1-5, `rateLimit` 2-60, `timeout` 5-120) shared by BOTH trust boundaries via `clampSetting(name, raw)` (line 616): the `update_settings` handler AND `loadSettings` (storage read). `clampSetting` returns `null` for non-numeric raws (caller skips the field instead of writing NaN).
 
 ### Module-level state
 - `jobQueue` (const, line 174) — `JobQueue` instance. Reset by `factoryReset` (`stop`+`clear`+`isPaused=false`).
@@ -150,8 +150,8 @@ Dispatch contract:
 #### `update_config` *(@deprecated 2026-05-07)*
 - **Handler:** inline (line 812).
 - **Payload:** `{settings?, config?: {selectors}}`.
-- **Side effects:** Mutates `jobQueue.maxConcurrent`, `jobQueue.meanDelayMs`, `jobQueue.jitterStdDev`; `safeMerge(CONFIG.selectors, ...)` (M2-SEC2 prototype-pollution guard).
-- **Response:** falls through to `break` → undefined → outer try returns nothing explicit (effectively undefined).
+- **Side effects:** Mutates `jobQueue.maxConcurrent`, `jobQueue.meanDelayMs`, `jobQueue.jitterStdDev` (RAW, no clamp — legacy path, reachable only via API/console); `safeMerge(CONFIG.selectors, ...)` (M2-SEC2 prototype-pollution guard).
+- **Response:** `{status:'updated', applied:true}` — **M10 FIX (2026-08-18)**: previously ended with a bare `break` → awaiting callers got `undefined`, indistinguishable from an evicted SW. Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
 
 #### `start_email_scraping`
 - **Handler:** `startEmailScraping()` (line 831 → 1585).
@@ -199,7 +199,7 @@ Dispatch contract:
 #### `update_settings`
 - **Handler:** inline (line 942, P1-002).
 - **Payload:** `message.settings = {maxConcurrent?, rateLimit?, timeout?}`.
-- **Side effects:** Clamps each to `SETTINGS_LIMITS`; mutates `jobQueue.maxConcurrent`, `meanDelayMs`, `jitterStdDev`; `CONFIG.rateLimits.emailScraping.timeout`; calls `loadSettings()`.
+- **Side effects:** Clamps each via shared `clampSetting()`/`SETTINGS_LIMITS` (module-level since M9); mutates `jobQueue.maxConcurrent`, `meanDelayMs`, `jitterStdDev`; `CONFIG.rateLimits.emailScraping.timeout`; drives `getAutoScaler().setConcurrency()` (Forensic #10). **M9 FIX (2026-08-18):** the trailing `await loadSettings()` was removed — it was mislabeled as persistence ("Also persist to storage", a lying comment) but actually re-read the legacy `userSettings` key and re-applied RAW values over the just-clamped ones, self-annulling the handler. Persistence is UI-side (`ghostMapSettings`, `ui/sidepanel.js` saveSettings). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
 - **Response:** `{status:'updated', applied:true}`.
 
 #### `clear_data`
@@ -384,11 +384,11 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Called by:** `handleMessage` init-gate.
 - **Notes:** B1-2 defense-in-depth.
 
-### `loadSettings()` — line 535
+### `loadSettings()` — line 630
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** Reads `chrome.storage.local.get(['userSettings'])`; mutates `jobQueue.maxConcurrent / meanDelayMs / jitterStdDev`.
-- **Called by:** `initialize`, `update_settings` handler.
+- **Side effects:** Reads `chrome.storage.local.get(['userSettings'])` (legacy key — nothing writes it today; UI persists `ghostMapSettings`); mutates `jobQueue.maxConcurrent / meanDelayMs / jitterStdDev` + drives `getAutoScaler().setConcurrency()` (Forensic #10). **M9 FIX (2026-08-18):** every value now passes `clampSetting()` before entering memory — `rateLimit` was previously applied RAW (an out-of-range persisted value, e.g. 1000/min → 60ms mean delay, re-entered memory at every boot). Clamp-on-read, idempotent: storage stays raw by design (no write-on-load). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
+- **Called by:** `initialize` only (M9 removed the `update_settings` call site).
 
 ### `setupQueueCallbacks()` — line 563
 - **Visibility:** module-private.
@@ -670,7 +670,8 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 
 - **P0-002** (line 658, 661) — Timeout guard on onMessage to prevent double-send / closed-channel sendResponse. 25s timeout returns `{status:'timeout'}`.
 - **P1-001** (line 1870, 1897) — Unique `requestId` for parseHTML offscreen correlation; rejects misattributed responses.
-- **P1-002** (line 943-995) — `update_settings` validation/clamping (`SETTINGS_LIMITS`).
+- **P1-002** — `update_settings` validation/clamping (`SETTINGS_LIMITS`), since M9 shared with `loadSettings` via module-level `clampSetting()`.
+- **M9+M10** (2026-08-18) — settings clamp at both trust boundaries + `update_config` conventional response (was `undefined`). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
 - **P1-3** (line 2364) — `serializeError` from utils for factory-reset error response (preserves stack in dev).
 - **P3-002** (line 21, 848-904) — Retry-failed-businesses handler using `getFailedBusinesses` from DB.
 - **D.1 audit** (line 736) — `payload = message.payload || {}` defensive default.

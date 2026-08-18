@@ -591,6 +591,34 @@ AreaSearch.setOnRunFinished((reason) => {
     stopKeepAlive('area-search');
 });
 
+// M9 FIX (2026-08-18): single source of truth for user-settings bounds,
+// applied at BOTH trust boundaries — the `update_settings` message AND the
+// storage load. Raw values in storage may be out of range (legacy UI, console
+// writes, old bugs); nothing enters memory without passing clampSetting().
+// Clamp-on-read is idempotent and side-effect free: storage deliberately
+// stays raw (no write-on-load — rewriting at boot would add races/failure
+// modes for zero benefit, since every read re-clamps).
+// P1-002 FIX: validation limits prevent resource exhaustion.
+// Forensic #10 (2026-06-11): maxConcurrent ceiling lowered 10→5 to match the
+// authoritative AutoScaler max (anti-detection design ceiling).
+const SETTINGS_LIMITS = {
+    maxConcurrent: { min: 1, max: 5 },     // 1-5 concurrent jobs (AutoScaler ceiling)
+    rateLimit: { min: 2, max: 60 },        // 2-60 requests per minute
+    timeout: { min: 5, max: 120 }          // 5-120 seconds
+};
+
+/**
+ * Clamp a user-settings value into its SETTINGS_LIMITS range.
+ * @returns {number|null} clamped integer, or null when the raw value is not
+ *          numeric (caller skips the field instead of writing NaN to memory).
+ */
+function clampSetting(name, rawValue) {
+    const parsed = parseInt(rawValue);
+    if (!Number.isFinite(parsed)) return null;
+    const { min, max } = SETTINGS_LIMITS[name];
+    return Math.max(min, Math.min(max, parsed));
+}
+
 /**
  * Load settings from storage
  */
@@ -602,22 +630,29 @@ async function loadSettings() {
             // Apply settings to job queue.
             // Forensic #10 (2026-06-11): also drive the AutoScaler — the run
             // loop reads autoScaler.getConcurrency(), so without this the
-            // persisted setting was write-only across SW restarts. Clamp 1-5
-            // (authoritative anti-detection ceiling); setConcurrency re-clamps
-            // into the scaler's own [min,max] anyway (defense in depth).
+            // persisted setting was write-only across SW restarts. Clamp via
+            // the shared SETTINGS_LIMITS (M9); setConcurrency re-clamps into
+            // the scaler's own [min,max] anyway (defense in depth).
             if (userSettings.maxConcurrent) {
-                const mc = Math.max(1, Math.min(5, parseInt(userSettings.maxConcurrent) || 1));
-                jobQueue.maxConcurrent = mc;
-                try { getAutoScaler().setConcurrency(mc); } catch { /* scaler not ready: initialize() applies authoritative config */ }
+                const mc = clampSetting('maxConcurrent', userSettings.maxConcurrent);
+                if (mc !== null) {
+                    jobQueue.maxConcurrent = mc;
+                    try { getAutoScaler().setConcurrency(mc); } catch { /* scaler not ready: initialize() applies authoritative config */ }
+                }
             }
 
-            // Update rate limiting (approximate since we use Gaussian)
+            // Update rate limiting (approximate since we use Gaussian).
+            // M9 FIX: rateLimit was applied RAW here (no clamp) — an
+            // out-of-range persisted value (e.g. 1000/min → 60ms mean delay)
+            // re-entered memory at every boot, forever.
             if (userSettings.rateLimit) {
-                // Convert req/min to mean delay in ms
-                // 60000ms / rateLimit = meanDelay
-                jobQueue.meanDelayMs = 60000 / userSettings.rateLimit;
-                // Adjust jitter to be 25% of mean delay
-                jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                const rl = clampSetting('rateLimit', userSettings.rateLimit);
+                if (rl !== null) {
+                    // Convert req/min to mean delay in ms (60000ms / rl)
+                    jobQueue.meanDelayMs = Math.floor(60000 / rl);
+                    // Adjust jitter to be 25% of mean delay
+                    jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                }
             }
 
             logger.info(`Settings loaded: ${JSON.stringify(userSettings)}`);
@@ -916,7 +951,13 @@ async function handleMessage(message, sender) {
                     safeMerge(CONFIG.selectors, message.config.selectors);
                     logger.info(`Selectors updated: ${JSON.stringify(message.config.selectors)}`);
                 }
-                break;
+                // M10 FIX (2026-08-18): this case ended with a bare `break` —
+                // the switch has no code after it, so awaiting callers got
+                // `undefined`, indistinguishable from an evicted SW (post-S3
+                // the content bridge treats undefined as transient and
+                // retries). Reply with the project's conventional shape,
+                // mirroring the sibling `update_settings` case.
+                return { status: 'updated', applied: true };
 
             case 'start_email_scraping':
                 return await startEmailScraping();
@@ -1045,18 +1086,13 @@ async function handleMessage(message, sender) {
                 }
 
             case 'update_settings':
-                // P1-002 FIX: Define validation limits to prevent resource exhaustion.
-                // Forensic #10 (2026-06-11): maxConcurrent ceiling lowered 10→5 to
-                // match the authoritative AutoScaler max (anti-detection design
-                // ceiling). The slider used to allow 1-10 while the scaler clamped
-                // to its own range, and — worse — nothing applied the value to the
+                // P1-002 / Forensic #10 / M9: validation limits live in the
+                // module-level SETTINGS_LIMITS + clampSetting() (single source
+                // of truth, shared with loadSettings — the storage boundary).
+                // The slider used to allow 1-10 while the scaler clamped to its
+                // own range, and — worse — nothing applied the value to the
                 // scaler at all (it was write-only: the run loop reads
                 // autoScaler.getConcurrency(), never jobQueue.maxConcurrent).
-                const SETTINGS_LIMITS = {
-                    maxConcurrent: { min: 1, max: 5 },     // 1-5 concurrent jobs (AutoScaler ceiling)
-                    rateLimit: { min: 2, max: 60 },        // 2-60 requests per minute
-                    timeout: { min: 5, max: 120 }          // 5-120 seconds
-                };
 
                 // Apply settings immediately to jobQueue for seamless UX
                 if (message.settings && jobQueue) {
@@ -1064,53 +1100,59 @@ async function handleMessage(message, sender) {
 
                     if (s.maxConcurrent !== undefined) {
                         // P1-002 FIX: Validate and clamp maxConcurrent
-                        const mc = parseInt(s.maxConcurrent);
-                        const validMC = Math.max(SETTINGS_LIMITS.maxConcurrent.min,
-                            Math.min(SETTINGS_LIMITS.maxConcurrent.max, mc));
-                        if (mc !== validMC) {
-                            logger.warn(`[SETTINGS] maxConcurrent ${mc} clamped to ${validMC} (valid: ${SETTINGS_LIMITS.maxConcurrent.min}-${SETTINGS_LIMITS.maxConcurrent.max})`);
+                        const validMC = clampSetting('maxConcurrent', s.maxConcurrent);
+                        if (validMC === null) {
+                            logger.warn(`[SETTINGS] maxConcurrent ${s.maxConcurrent} is not numeric — ignored`);
+                        } else {
+                            if (parseInt(s.maxConcurrent) !== validMC) {
+                                logger.warn(`[SETTINGS] maxConcurrent ${s.maxConcurrent} clamped to ${validMC} (valid: ${SETTINGS_LIMITS.maxConcurrent.min}-${SETTINGS_LIMITS.maxConcurrent.max})`);
+                            }
+                            jobQueue.maxConcurrent = validMC;
+                            // Forensic #10: actually DRIVE the live scaler — this is the
+                            // value the run loop reads (autoScaler.getConcurrency()).
+                            // Without this the slider was a no-op that logged "success".
+                            try {
+                                getAutoScaler().setConcurrency(validMC);
+                            } catch (e) {
+                                logger.warn(`[SETTINGS] could not apply maxConcurrent to AutoScaler: ${e?.message || e}`);
+                            }
+                            logger.info(`[SETTINGS] maxConcurrent set to ${jobQueue.maxConcurrent} (AutoScaler desiredConcurrency updated)`);
                         }
-                        jobQueue.maxConcurrent = validMC;
-                        // Forensic #10: actually DRIVE the live scaler — this is the
-                        // value the run loop reads (autoScaler.getConcurrency()).
-                        // Without this the slider was a no-op that logged "success".
-                        try {
-                            getAutoScaler().setConcurrency(validMC);
-                        } catch (e) {
-                            logger.warn(`[SETTINGS] could not apply maxConcurrent to AutoScaler: ${e?.message || e}`);
-                        }
-                        logger.info(`[SETTINGS] maxConcurrent set to ${jobQueue.maxConcurrent} (AutoScaler desiredConcurrency updated)`);
                     }
 
                     if (s.rateLimit !== undefined && s.rateLimit > 0) {
                         // P1-002 FIX: Validate and clamp rateLimit
-                        const rl = parseInt(s.rateLimit);
-                        const validRL = Math.max(SETTINGS_LIMITS.rateLimit.min,
-                            Math.min(SETTINGS_LIMITS.rateLimit.max, rl));
-                        if (rl !== validRL) {
-                            logger.warn(`[SETTINGS] rateLimit ${rl} clamped to ${validRL} (valid: ${SETTINGS_LIMITS.rateLimit.min}-${SETTINGS_LIMITS.rateLimit.max})`);
+                        const validRL = clampSetting('rateLimit', s.rateLimit);
+                        if (validRL !== null) {
+                            if (parseInt(s.rateLimit) !== validRL) {
+                                logger.warn(`[SETTINGS] rateLimit ${s.rateLimit} clamped to ${validRL} (valid: ${SETTINGS_LIMITS.rateLimit.min}-${SETTINGS_LIMITS.rateLimit.max})`);
+                            }
+                            // rateLimit is requests per minute, convert to delay
+                            jobQueue.meanDelayMs = Math.floor(60000 / validRL);
+                            jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                            logger.info(`[SETTINGS] rateLimit set to ${validRL}/min (delay: ${jobQueue.meanDelayMs}ms)`);
                         }
-                        // rateLimit is requests per minute, convert to delay
-                        jobQueue.meanDelayMs = Math.floor(60000 / validRL);
-                        jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
-                        logger.info(`[SETTINGS] rateLimit set to ${validRL}/min (delay: ${jobQueue.meanDelayMs}ms)`);
                     }
 
                     if (s.timeout !== undefined) {
                         // P1-002 FIX: Validate and clamp timeout
-                        const to = parseInt(s.timeout);
-                        const validTO = Math.max(SETTINGS_LIMITS.timeout.min,
-                            Math.min(SETTINGS_LIMITS.timeout.max, to));
-                        if (to !== validTO) {
-                            logger.warn(`[SETTINGS] timeout ${to}s clamped to ${validTO}s (valid: ${SETTINGS_LIMITS.timeout.min}-${SETTINGS_LIMITS.timeout.max})`);
+                        const validTO = clampSetting('timeout', s.timeout);
+                        if (validTO !== null) {
+                            if (parseInt(s.timeout) !== validTO) {
+                                logger.warn(`[SETTINGS] timeout ${s.timeout}s clamped to ${validTO}s (valid: ${SETTINGS_LIMITS.timeout.min}-${SETTINGS_LIMITS.timeout.max})`);
+                            }
+                            // Store in CONFIG for future use
+                            CONFIG.rateLimits.emailScraping.timeout = validTO * 1000;
+                            logger.info(`[SETTINGS] timeout set to ${validTO}s`);
                         }
-                        // Store in CONFIG for future use
-                        CONFIG.rateLimits.emailScraping.timeout = validTO * 1000;
-                        logger.info(`[SETTINGS] timeout set to ${validTO}s`);
                     }
                 }
-                // Also persist to storage
-                await loadSettings();
+                // M9 FIX (2026-08-18): the former trailing `await loadSettings()`
+                // (mislabeled as persistence — it never wrote anything) re-read
+                // the legacy `userSettings` storage key and re-applied its RAW
+                // values over the just-clamped ones, self-annulling this
+                // handler. Persistence is UI-side (`ghostMapSettings`,
+                // ui/sidepanel.js saveSettings) — nothing to do here.
                 return { status: 'updated', applied: true };
 
             case 'clear_data':
