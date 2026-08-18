@@ -52,7 +52,12 @@ CB per-dominio email (esv2:190, cooldown adattivo ×16), CB globale JobQueue (jo
 ### I7. Telemetria drift monca
 `fallbackRecoveries` non è mai incluso nel payload postato (msw:793-796): il segnale "promuovi il path alternativo prima che gli export si corrompano" vive solo nella console MAIN. Le canarie nullano-e-contano ma il conteggio non raggiunge né SW né UI in forma persistente.
 
+### I8. La pagina come attaccante tollerato
+Il MAIN world è page-forgeable by design: flag install page-osservabili (msw:110, df:30), handler `gmp:detail:request` senza ricontrollo del feature-flag (df:534) — qualunque script della pagina può pilotare fetch autenticate verso `/maps/preview/place` (freni: concurrency 3 + kill-switch, che però scatta solo su *fail*). Le difese reali sono a valle: validazione payload SEC-01 (df:510-526), origin-check CT-4 (observer:191), range-guard BR-3 (observer:1167). È il modello di minaccia che lega I6 (guardie install su flag `window.*`) e il finding S2: il perimetro MAIN non è difendibile, la sicurezza effettiva vive nei validatori a valle.
+
 ## 3. Findings consolidati — SERI (12)
+
+> **Stato fix:** vedi `SERI_FIX_PLAN.md` — molti finding qui descritti sono stati risolti dopo la stesura (2026-08-18); questo documento fotografa il pre-fix.
 
 | # | Segmento | Finding | Evidenza |
 |---|---|---|---|
@@ -69,7 +74,11 @@ CB per-dominio email (esv2:190, cooldown adattivo ×16), CB globale JobQueue (jo
 | S11 | UI | failed-modal carica l'intero DB nella risposta sendMessage, due volte, con sendMessage raw senza timeout (anti-pattern già eliminato altrove da B10-3) | failed-modal:201, 474, 277 |
 | S12 | Export | Export API divergente dall'export UI: 13 colonne vs 57, nessun filtro out-of-radius, niente BOM — stesso DB, due verità | ExportAPI:559-652 vs data-exporter:229, 273-277 |
 
+**Verdetto editoriale — Nessun BLOCKER:** i path di scrittura critici (dedup, enrichment, DLQ) sono tutti su merge atomico con semantica di precedenza esplicita. Conteggio complessivo della review: 12 SERI · 17 MEDI · i minori restano nei report di segmento (Parte II).
+
 ## 4. Findings MEDI (17)
+
+> **Stato fix:** vedi `SERI_FIX_PLAN.md` — molti finding qui descritti sono stati risolti dopo la stesura (2026-08-18); questo documento fotografa il pre-fix.
 
 1. **Reset kill-switch inesistente dal lato giusto** — documentato "called from ISOLATED" ma esiste solo come `__ghostMapDetailFetcherReset` MAIN-world console; dopo 3 fail transitori (wifi flap) l'enrichment resta morto fino a reload (df:20-21, 581).
 2. **`fallbackRecoveries` mai spedito** — telemetria drift solo in console MAIN (msw:793-796).

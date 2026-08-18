@@ -1136,6 +1136,28 @@ function _accountedFetchError(message) {
 }
 
 /**
+ * R4 / M14-bis (2026-08-18): robots outcome SSOT.
+ *
+ * ROBOTS_TXT_DISALLOWED is the message of the per-page error the robots gate
+ * in fetchWebsiteHTML throws BEFORE the try block — so it never reaches the
+ * fetch catch (no markBad / recordCircuitFailure / AutoScaler accounting; the
+ * original M14 "counted as system-failure" finding is REFUTED by this layout).
+ *
+ * ROBOTS_DISALLOWED_MARKER is the scrapedFrom/scrapeError value stamped on the
+ * business row when a scrape ends email-less with a robots disallow as its
+ * final error — same lowercase honesty convention as 'cloudflare_protected',
+ * 'circuit_open' (S8) and 'skipped_invalid_url' (BUG-7). deriveScrapeStatus
+ * surfaces it as 'scrape_failed' (visible, never success/no_email). robots
+ * disallow is a PERMANENT-LEGITIMATE outcome in the S8 taxonomy: the job
+ * completes (retrying a policy is futile), but NEVER silently — the marker is
+ * mandatory — and the domain circuit breaker stays NEUTRAL (a disallow is not
+ * evidence the domain is failing, nor a "success" that should reset real
+ * failure counts).
+ */
+export const ROBOTS_TXT_DISALLOWED = 'ROBOTS_TXT_DISALLOWED';
+export const ROBOTS_DISALLOWED_MARKER = 'robots_disallowed';
+
+/**
  * Fetch website HTML with timeout, session tracking, and statistics
  * CRAWLEE-INSPIRED: Uses SessionPool for fingerprinting and tracks metrics
  * @param {string} url - URL to fetch
@@ -1172,7 +1194,7 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
     if (!isAllowed) {
         clearTimeout(timeoutId);
         logger.info(`[ROBOTS] Blocked by robots.txt: ${url}`);
-        throw new Error('ROBOTS_TXT_DISALLOWED');
+        throw new Error(ROBOTS_TXT_DISALLOWED);
     }
 
     // Build hook context
@@ -1575,6 +1597,16 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // Start both operations simultaneously
         const homepageFetchPromise = fetchWebsiteHTML(homepageUrl).catch(err => {
             logger.warn(`[P0 OPTIMIZATION] Homepage fetch failed: ${err.message}`);
+            // R4 / M14-bis: a robots disallow on the homepage MUST survive this
+            // swallow. Pre-fix it vanished here (return null, lastError never
+            // set); when the page loop then had nothing to visit (e.g. the
+            // sitemap only proposed the homepage), the business was saved with
+            // NO marker → export lied 'no_email' and the breaker even recorded
+            // success — a silent dishonest outcome. Seed lastError now; later
+            // page errors legitimately overwrite it, an email found clears it.
+            if (err?.message === ROBOTS_TXT_DISALLOWED) {
+                lastError = err;
+            }
             return null; // Don't fail the whole operation
         });
 
@@ -2094,6 +2126,21 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     const emailList = Array.from(allEmails);
     const duration = Date.now() - startTime;
 
+    // R4 / M14-bis (2026-08-18): robots disallow is a PERMANENT policy outcome.
+    // When the scrape ends email-less and the final error is the robots gate's,
+    // stamp the row with the honesty-convention marker (lowercase, like
+    // cloudflare_protected / circuit_open / skipped_invalid_url) instead of the
+    // raw internal constant + generic 'failed'. The job still completes
+    // (S8 taxonomy: PERMANENT-LEGITIMATE — retrying a policy is futile), but
+    // the outcome is visible: deriveScrapeStatus → 'scrape_failed'.
+    const isRobotsOutcome = emailList.length === 0 &&
+        lastError?.message === ROBOTS_TXT_DISALLOWED;
+    if (isRobotsOutcome) {
+        logger.warn(`[ROBOTS] Outcome for "${business.title}": ${ROBOTS_DISALLOWED_MARKER} (policy, permanent — no retry value)`);
+        lastError = new Error(ROBOTS_DISALLOWED_MARKER);
+        successfulPage = successfulPage || ROBOTS_DISALLOWED_MARKER;
+    }
+
     logger.info(`\n┌────────────────────────────────────────`);
     logger.info(`│ [COMPLETE] Finished processing "${business.title}"`);
     logger.info(`├────────────────────────────────────────`);
@@ -2141,7 +2188,14 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         logger.info(`[NEXT] Ready for next business...\n`);
     } else {
         // CRIT-002 FIX: Record circuit result even for empty sites
-        if (lastError) {
+        // R4 / M14-bis: robots disallow is NEUTRAL for the breaker — it is not
+        // evidence the domain is failing (pre-fix it fed recordCircuitFailure:
+        // policy → breaker open → CIRCUIT_OPEN retries → mislabeled outcome),
+        // nor a "success" that should reset REAL failures accumulated by other
+        // businesses on the same domain.
+        if (isRobotsOutcome) {
+            logger.debug(`[CIRCUIT] Neutral: robots disallow on ${domain} is policy, not domain health`);
+        } else if (lastError) {
             await recordCircuitFailure(domain);
         } else {
             // Clean scrape with no emails = site is healthy, reset failure count
