@@ -1,4 +1,4 @@
-# ui/sidepanel.js (2220 LOC)
+# ui/sidepanel.js (2333 LOC)
 
 > **Role:** Main UI controller for the Chrome MV3 side panel. Drives a 3-phase workflow (Phase 1 Discover → Phase 2 Extract → Phase 3 Export). Owns all phase sections, the hero card, the activity feed, the settings + opportuni tabs, and the live-stats board. Sends action requests to the background SW (via `sendMessageWithTimeout`) and to the active content script (raw `chrome.tabs.sendMessage`). Listens to broadcasts from the SW (`chrome.runtime.onMessage`) and reflects state in DOM. Modal logic for `storage-modal`, `failed-modal`, and `area-search-modal` is delegated to sibling UI files; this file only opens them or reacts to their callbacks.
 > **Hotspot:** 14 commits / 2220 LOC.
@@ -14,7 +14,8 @@
 - Exports an API onto `window.GhostMapUI = { showToast, showLoading, hideLoading, addActivity, loadStats, switchPhase }` (line 2129).
 
 ### Constants
-- `DEBOUNCE_MS = 500` — click-debounce window for start/stop monitoring (line 283, M7-RACE1).
+- `DEBOUNCE_MS = 500` — click-debounce window for start/stop monitoring (M7-RACE1).
+- `RUN_RESYNC_TIMEOUT_MS = 4000` (line 240, M16) — bounded timeout for the boot-time run-state resync so a hung SW can't stall listener registration for the wrapper's 15s default.
 - `state.MAX_ACTIVITIES = 100` — activity feed cap (line 46, P3-006 fix).
 - `CONFIG_DEFAULTS` (local to `loadSettings`, line 1423): `{ rateLimit:12, maxConcurrent:5, timeout:30 }` — synced with `lib/config.js` CONFIG.rateLimits.emailScraping.
 - `STORAGE_KEY = 'opportuni_settings'`, `AUTH_KEY = 'opportuni_auth'` (line 2142–2143, in the Opportuni IIFE).
@@ -57,9 +58,10 @@ Two listeners are registered at the very bottom:
 1. `document.addEventListener('DOMContentLoaded', initialize)` (line 2126) — primary boot.
 2. A second `DOMContentLoaded` inside the `wireOpportuniTab` IIFE (line 2145) — wires the optional Opportuni cloud-sync settings tab. Both run on the same event.
 
-`initialize()` (line 213) wraps boot in a try/catch (BLOCK-2 / MED-015):
+`initialize()` (line 261) wraps boot in a try/catch (BLOCK-2 / MED-015):
 - Calls `setupEventListeners()`.
 - Awaits `loadStats()` then `loadSettings()`.
+- Awaits `resyncEmailRunState()` (M16, line 278) — restores the run-active UI if an email-scraping run is still live in the SW. Deliberately awaited BEFORE the push listener registers, so a fresher push can never be overwritten by a stale resync response.
 - Registers `chrome.runtime.onMessage.addListener(handleBackgroundMessage)`.
 - Starts `statsRefreshInterval = setInterval(loadStats, 3000)`.
 - Registers `beforeunload` cleanup (clears `liveStatsInterval` + `statsRefreshInterval`).
@@ -79,15 +81,25 @@ Two listeners are registered at the very bottom:
 
 ## Functions
 
-### `initialize()` — line 213
+### `resyncEmailRunState()` — line 242 (M16 FIX, 2026-08-18)
+- **Visibility:** top-level
+- **Async:** yes
+- **Params:** none
+- **Returns:** `Promise<void>` (never rejects — internal try/catch)
+- **Side effects:** on active run sets `state.isExtractingEmails = true` + `updateEmailExtractionUI(true)`.
+- **Calls:** `sendMessageWithTimeout({ action: 'get_queue_status' }, RUN_RESYNC_TIMEOUT_MS)` (existing pure-read SW action → `jobQueue.getStatus()`), `updateEmailExtractionUI`.
+- **Called by:** `initialize()` — awaited BEFORE `handleBackgroundMessage` registration (race guard).
+- **Notes:** M16 (ATOMIC_DATAFLOW_MAP §4): pre-fix, reopening the sidepanel during an active email-scraping run showed Idle with Start enabled (post-S6 a duplicate Start got `already_running` but the UI stayed incoherent). Active = `(pending + active + backoff) > 0 && isPaused !== true`: `backoff` counts as live work (R2-F1), while `isPaused` wins because the user Stop is `jobQueue.pause()` with jobs left queued — resyncing that to "running" would undo the Stop. Timeout / SW unreachable ⇒ default Idle (pre-fix behavior). Progress numbers are not restored here: `phase2_heartbeat` (2s cadence) repopulates the bar right after the listener registers. Mirrors the area-search modal's `get_area_search_status` resync (UI-5). Test: `tests/run-m16-sidepanel-run-resync-node.mjs`.
+
+### `initialize()` — line 261
 - **Visibility:** top-level
 - **Async:** yes
 - **Params:** none
 - **Returns:** `Promise<void>`
 - **Side effects:** DOM (error fallback), `chrome.runtime.onMessage.addListener`, `setInterval`, `window.addEventListener('beforeunload')`.
-- **Calls:** `setupEventListeners`, `loadStats`, `loadSettings`, `handleBackgroundMessage`.
+- **Calls:** `setupEventListeners`, `loadStats`, `loadSettings`, `resyncEmailRunState` (M16), `handleBackgroundMessage`.
 - **Called by:** `DOMContentLoaded`.
-- **Notes:** Defense-in-depth XSS-safe error UI (UI-001). Error boundary BLOCK-2 / MED-015.
+- **Notes:** Defense-in-depth XSS-safe error UI (UI-001). Error boundary BLOCK-2 / MED-015. Ordering contract (M16): `resyncEmailRunState()` settles before the push listener registers.
 
 ### `createDebouncedClickHandler(handler, btn)` — line 285
 - **Visibility:** top-level (factory).
