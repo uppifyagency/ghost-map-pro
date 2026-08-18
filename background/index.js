@@ -946,21 +946,41 @@ async function handleMessage(message, sender) {
             // @deprecated 2026-05-07 (audit): no UI caller located in ui/*.js.
             // `update_settings` (case at :613) is the live UI path. This `update_config`
             // form is a legacy variant — candidate for removal in v9.13.
-            case 'update_config':
-                if (message.settings) {
+            case 'update_config': {
+                // R2-F3 (review M9/M10, 2026-08-18): this deprecated path
+                // applied RAW values — no clampSetting (M9's single source of
+                // truth), so maxConcurrent was unbounded and a non-numeric
+                // rateLimit put NaN into meanDelayMs/jitterStdDev — and the
+                // M10 reply claimed `applied: true` unconditionally. Route
+                // every value through clampSetting (skip non-numerics) and
+                // report what was ACTUALLY applied: `applied` is the map of
+                // effective (clamped) values, or `false` when nothing landed.
+                // The case itself stays (dead-code census = step 23, out of
+                // scope); reachable only via API/console.
+                const appliedFields = {};
+                if (message.settings && jobQueue) {
                     const s = message.settings;
-                    if (jobQueue) {
-                        if (s.maxConcurrent) jobQueue.maxConcurrent = s.maxConcurrent;
-                        if (s.rateLimit) {
-                            jobQueue.meanDelayMs = 60000 / s.rateLimit;
-                            jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                    if (s.maxConcurrent !== undefined) {
+                        const mc = clampSetting('maxConcurrent', s.maxConcurrent);
+                        if (mc !== null) {
+                            jobQueue.maxConcurrent = mc;
+                            appliedFields.maxConcurrent = mc;
                         }
-                        logger.info(`Settings updated: ${JSON.stringify(s)}`);
                     }
+                    if (s.rateLimit !== undefined) {
+                        const rl = clampSetting('rateLimit', s.rateLimit);
+                        if (rl !== null) {
+                            jobQueue.meanDelayMs = Math.floor(60000 / rl);
+                            jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                            appliedFields.rateLimit = rl;
+                        }
+                    }
+                    logger.info(`Settings updated (clamped): ${JSON.stringify(appliedFields)}`);
                 }
                 if (message.config && message.config.selectors) {
                     // Step 03-03: Use safeMerge to prevent prototype pollution (M2-SEC2)
                     safeMerge(CONFIG.selectors, message.config.selectors);
+                    appliedFields.selectors = true;
                     logger.info(`Selectors updated: ${JSON.stringify(message.config.selectors)}`);
                 }
                 // M10 FIX (2026-08-18): this case ended with a bare `break` —
@@ -968,8 +988,11 @@ async function handleMessage(message, sender) {
                 // `undefined`, indistinguishable from an evicted SW (post-S3
                 // the content bridge treats undefined as transient and
                 // retries). Reply with the project's conventional shape,
-                // mirroring the sibling `update_settings` case.
-                return { status: 'updated', applied: true };
+                // mirroring the sibling `update_settings` case; R2-F3 makes
+                // `applied` truthful instead of a hardcoded true.
+                const anyApplied = Object.keys(appliedFields).length > 0;
+                return { status: 'updated', applied: anyApplied ? appliedFields : false };
+            }
 
             case 'start_email_scraping':
                 return await startEmailScraping();
@@ -977,16 +1000,32 @@ async function handleMessage(message, sender) {
             case 'stop_email_scraping':
                 return stopEmailScraping();
 
-            case 'resume_email_scraping':
+            case 'resume_email_scraping': {
                 // BUG FIX #3: Add resume handler for paused queue
                 jobQueue.resume();
                 const resumeStatus = jobQueue.getStatus();
+                // R2-F2 (review M11, 2026-08-18): a user pause releases the
+                // keepalive alarm BY DESIGN (M11: parked queue = the SW may
+                // sleep; even if stopKeepAlive missed it, the tick self-heal
+                // clears it — and an eviction during the pause is safe: the
+                // persisted queue rehydrates + auto-resumes at the boot the
+                // user's next interaction causes). The resume must therefore
+                // RE-ARM the alarm, or the resumed run proceeds with no
+                // eviction protection and dies at the first 30s idle gap.
+                // Armed only when there is actual work (pending/active/
+                // backoff); on an empty queue an alarm would just be created
+                // for the next tick's self-heal to clear.
+                const resumeHasWork = (resumeStatus.pending || 0) + (resumeStatus.active || 0) + (resumeStatus.backoff || 0) > 0;
+                if (resumeHasWork) {
+                    startKeepAlive('email-scraping');
+                }
                 logger.info(`Queue resumed by user. Pending: ${resumeStatus.pending}, Active: ${resumeStatus.active}`);
                 return {
                     status: 'resumed',
                     pending: resumeStatus.pending,
                     active: resumeStatus.active
                 };
+            }
 
             // SAVE-DLQ (2026-05-28): drain the save dead-letter queue on demand.
             // Single-attempt (retry:false), budgeted inside drainDeadLetter so a
@@ -3053,6 +3092,20 @@ function _isAnyFlowObservablyActive() {
         if (q) {
             if (q.active > 0) return true;
             if (q.pending > 0 && (!q.isPaused || jobQueue._stoppedByCircuit === true)) return true;
+            // R2-F1 (review M11, 2026-08-18): a job in retry-backoff is
+            // NEITHER active nor pending — it lives only in a setTimeout
+            // closure that dies with the SW (plus its S7 ledger entry). If it
+            // was the last job, onQueueEmpty fires and — pre-fix — this
+            // derivation said "idle", the alarm was cleared (stopKeepAlive
+            // AND the tick self-heal), the SW got evicted and the retry died
+            // silently: the ledger recovers it only at the NEXT boot, which
+            // never comes until the user reopens the UI. Count LIVE backoff
+            // windows (getStatus().backoff excludes timer-killed ones) as
+            // activity. Same user-pause gate as `pending`: pause() keeps the
+            // timers alive, so on a surviving SW the job simply re-enters the
+            // parked `pending`; on an evicted SW the ledger recovers it at
+            // the boot the user's resume interaction necessarily causes.
+            if (q.backoff > 0 && !q.isPaused) return true;
         }
     } catch (_) { /* unreadable queue = not observably active (conservative) */ }
     // Area search: TURBO_STATE.isRunning (session-backed, restored on boot).

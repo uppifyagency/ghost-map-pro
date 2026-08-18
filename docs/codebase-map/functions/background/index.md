@@ -150,8 +150,8 @@ Dispatch contract:
 #### `update_config` *(@deprecated 2026-05-07)*
 - **Handler:** inline (line 812).
 - **Payload:** `{settings?, config?: {selectors}}`.
-- **Side effects:** Mutates `jobQueue.maxConcurrent`, `jobQueue.meanDelayMs`, `jobQueue.jitterStdDev` (RAW, no clamp — legacy path, reachable only via API/console); `safeMerge(CONFIG.selectors, ...)` (M2-SEC2 prototype-pollution guard).
-- **Response:** `{status:'updated', applied:true}` — **M10 FIX (2026-08-18)**: previously ended with a bare `break` → awaiting callers got `undefined`, indistinguishable from an evicted SW. Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
+- **Side effects:** **R2-F3 (2026-08-18)**: values now pass through `clampSetting()` (M9 single source of truth) — `jobQueue.maxConcurrent` clamped 1-5, `jobQueue.meanDelayMs = Math.floor(60000/rateLimit)` with rateLimit clamped 2-60, non-numeric values skipped (pre-fix: RAW assignment, NaN-able via `60000/'abc'`). `safeMerge(CONFIG.selectors, ...)` unchanged (M2-SEC2 prototype-pollution guard). Legacy path, reachable only via API/console; case deliberately NOT removed (dead-code census = step 23).
+- **Response:** `{status:'updated', applied: {…effective clamped values, selectors:true} | false}` — **M10 FIX (2026-08-18)**: previously ended with a bare `break` → awaiting callers got `undefined`, indistinguishable from an evicted SW. **R2-F3**: `applied` is now truthful — the map of what actually landed, or `false` when nothing did (was hardcoded `true`). Tests: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`, `tests/run-r2-keepalive-backoff-resume-node.mjs`.
 
 #### `start_email_scraping`
 - **Handler:** `startEmailScraping()` (line 831 → 1585).
@@ -165,7 +165,7 @@ Dispatch contract:
 
 #### `resume_email_scraping`
 - **Handler:** inline (line 837).
-- **Side effects:** `jobQueue.resume()`.
+- **Side effects:** `jobQueue.resume()`; **R2-F2 (2026-08-18)**: re-arms `startKeepAlive('email-scraping')` when the queue has work (`pending + active + backoff > 0`). Semantics: a user pause releases the keepalive BY DESIGN (M11 — parked queue lets the SW sleep; eviction during pause is safe because the persisted queue rehydrates + auto-resumes at the boot the user's next interaction causes), so the resume MUST re-arm it — pre-fix the resumed run proceeded with no eviction protection and died at the first 30s idle gap. On an empty queue nothing is armed (a spurious alarm would just be self-healed at the next tick). Test: `tests/run-r2-keepalive-backoff-resume-node.mjs`.
 - **Response:** `{status:'resumed', pending, active}`.
 
 #### `retry_failed_businesses`
@@ -592,8 +592,8 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 
 ### `_isAnyFlowObservablyActive()` — line 3032
 - **Visibility:** module-private.
-- **Returns:** `true` if any long flow is observably active from eviction-safe state: `jobQueue.getStatus()` (`active > 0`, or `pending > 0` when not user-paused, or circuit-halt with pending auto-restart via `jobQueue._stoppedByCircuit`) or `AreaSearch.status().isRunning` (session-backed TURBO_STATE). Both reads try/catch-guarded — unreadable state counts as inactive (conservative, pre-init safe).
-- **Notes:** M11 fix (2026-08-18) — keepalive lifetime is DERIVED from state, not counted: the `_keepAliveHolders` Set is in-memory and restarts empty after SW eviction while the alarm and the flows survive. Pinned by tests/run-m11-keepalive-derived-holders-node.mjs.
+- **Returns:** `true` if any long flow is observably active from eviction-safe state: `jobQueue.getStatus()` (`active > 0`, or `pending > 0` when not user-paused, or circuit-halt with pending auto-restart via `jobQueue._stoppedByCircuit`, or — **R2-F1 (2026-08-18)** — `backoff > 0` when not user-paused: a job in a LIVE retry-backoff window is neither active nor pending, it exists only in a setTimeout closure that dies with the SW; pre-fix onQueueEmpty on the last-job-in-backoff cleared the alarm, the SW got evicted and the run stalled silently until the next UI open) or `AreaSearch.status().isRunning` (session-backed TURBO_STATE). Both reads try/catch-guarded — unreadable state counts as inactive (conservative, pre-init safe).
+- **Notes:** M11 fix (2026-08-18) — keepalive lifetime is DERIVED from state, not counted: the `_keepAliveHolders` Set is in-memory and restarts empty after SW eviction while the alarm and the flows survive. Pinned by tests/run-m11-keepalive-derived-holders-node.mjs; the backoff clause by tests/run-r2-keepalive-backoff-resume-node.mjs. User-pause gate on backoff mirrors `pending`: `pause()` keeps the timers alive, so on a surviving SW the retry re-enters the parked `pending`; on an evicted SW the S7 ledger recovers it at the boot the user's resume necessarily causes.
 
 ### `startKeepAlive(holder)` — line 3055
 - **Visibility:** module-private.
@@ -683,6 +683,7 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 - **P1-001** (line 1870, 1897) — Unique `requestId` for parseHTML offscreen correlation; rejects misattributed responses.
 - **P1-002** — `update_settings` validation/clamping (`SETTINGS_LIMITS`), since M9 shared with `loadSettings` via module-level `clampSetting()`.
 - **M9+M10** (2026-08-18) — settings clamp at both trust boundaries + `update_config` conventional response (was `undefined`). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
+- **R2 (review of M11/M9/M10, 2026-08-18)** — three confirmed review findings: **R2-F1** `_isAnyFlowObservablyActive()` now counts live retry-backoff windows (`getStatus().backoff`, new additive field) so onQueueEmpty/self-heal can't kill the keepalive under a pending retry timer; **R2-F2** `resume_email_scraping` re-arms the keepalive after a user pause; **R2-F3** `update_config` clamps via `clampSetting()` and reports the truthfully-applied fields. Test: `tests/run-r2-keepalive-backoff-resume-node.mjs`.
 - **P1-3** (line 2364) — `serializeError` from utils for factory-reset error response (preserves stack in dev).
 - **P3-002** (line 21, 848-904) — Retry-failed-businesses handler using `getFailedBusinesses` from DB.
 - **D.1 audit** (line 736) — `payload = message.payload || {}` defensive default.

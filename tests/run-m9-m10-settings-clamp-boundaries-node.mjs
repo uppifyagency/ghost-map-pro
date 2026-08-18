@@ -135,9 +135,14 @@ async function runUpdateSettings({ message, jobQueue, scaler, loadSettingsImpl, 
 }
 
 async function runUpdateConfig({ message, jobQueue, CONFIG, safeMerge }) {
+    // R2-F3 (2026-08-18): il case update_config ora passa da clampSetting
+    // (nuovo identificatore esterno acquisito dal body) → serve il prelude,
+    // come da istruzione nel header di questo file. I pin M10 restano validi:
+    // rateLimit=30/maxConcurrent=3 sono in range (il clamp è identità) e la
+    // risposta resta { status:'updated', applied:<truthy> }.
     const fn = new AsyncFunction(
         'message', 'jobQueue', 'logger', 'CONFIG', 'safeMerge',
-        `switch ('update_config') {\n${updConfigCase}\n}`
+        `${prelude}\nswitch ('update_config') {\n${updConfigCase}\n}`
     );
     return fn(message, jobQueue, mkLogger(),
         CONFIG || { selectors: {} },

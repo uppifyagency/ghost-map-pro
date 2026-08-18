@@ -162,6 +162,16 @@ export class JobQueue {
         // post-clear resurrection (BG-12 phantom-job class).
         this._backoffJobIds = new Set();
 
+        // R2-F1 (review M11, 2026-08-18): ids whose backoff TIMER was killed
+        // by stop() (BGW-H2 clears all pending timers) but whose S7 ledger
+        // entry deliberately survives for boot-time recovery. Kept separate
+        // from _backoffJobIds so that set only ever contains LIVE backoff
+        // windows (getStatus().backoff feeds the keepalive derivation in
+        // index.js — a stale id there would hold the 30s alarm forever).
+        // clear() scrubs the ledger of BOTH sets (S7/BG-12: explicit clear =
+        // no phantom resurrection at next boot, even after a stop()+clear()).
+        this._orphanedBackoffIds = new Set();
+
         // M12 FIX (2026-08-18): dedup index canonicalUrl → jobId for every
         // typed job whose params carry a canonicalUrl, spanning queue +
         // activeJobs + retry-backoff windows. The QUEUE rejects duplicate
@@ -329,7 +339,14 @@ export class JobQueue {
         // live (un-cleared) timer and must keep its claim.
         for (const backoffJobId of this._backoffJobIds) {
             this._unindexJobById(backoffJobId);
+            // R2-F1: the timer is dead — the backoff window is no longer
+            // LIVE. Move the id to the orphan set: getStatus().backoff must
+            // drop to 0 (or the keepalive derivation in index.js would hold
+            // the alarm forever on a run that can no longer progress), while
+            // a later clear() must still be able to scrub the ledger entry.
+            this._orphanedBackoffIds.add(backoffJobId);
         }
+        this._backoffJobIds.clear();
 
         // Wait for active jobs to complete
         while (this.activeJobs.size > 0) {
@@ -491,11 +508,16 @@ export class JobQueue {
         // still alive until re-dispatch). Active in-flight jobs keep their
         // entries — clear() does not cancel those. Fire-and-forget: the
         // writes are mutex-serialized and errors are logged inside.
-        const s7IdsToScrub = new Set(this._backoffJobIds);
+        // R2-F1: also scrub the ledger of backoff jobs whose timer a previous
+        // stop() already killed (moved to _orphanedBackoffIds there) — a
+        // stop()+clear() sequence (factory reset, index.js clear_data path)
+        // must not leave resurrectable entries behind.
+        const s7IdsToScrub = new Set([...this._backoffJobIds, ...this._orphanedBackoffIds]);
         for (const j of this.queue) {
             if (j && j.persistable && j.type) s7IdsToScrub.add(j.id);
         }
         this._backoffJobIds.clear();
+        this._orphanedBackoffIds.clear();
         for (const id of s7IdsToScrub) {
             this._unpersistActiveJob(id);
         }
@@ -537,6 +559,14 @@ export class JobQueue {
             pending: this.queue.length,
             queued: this.queue.length, // Alias for tests
             active: this.activeJobs.size,
+            // R2-F1 (review M11, 2026-08-18): jobs inside a LIVE retry-backoff
+            // window are neither pending nor active (they exist only in the
+            // retry setTimeout closure + S7 ledger). Exposed so the keepalive
+            // derivation (index.js _isAnyFlowObservablyActive) can count them
+            // as activity — the timer dies with a SW eviction, and without
+            // the alarm there is no next boot to recover the ledger from.
+            // Additive field: all consumers do property reads only.
+            backoff: this._backoffJobIds.size,
             failed: this.failedJobs.length,
             isProcessing: this.isProcessing,
             isPaused: this.isPaused,
