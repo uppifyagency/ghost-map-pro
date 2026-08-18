@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "GhostMap Pro — Architettura runtime",
+    "subtitle": "Estensione Chrome MV3 · cattura JSPB da Google Maps → arricchimento email/P.IVA → IndexedDB → CSV",
+    "output": "ghostmap-architecture.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1280,
+      640
+    ],
+    "views": [
+      {
+        "id": "cattura",
+        "label": "Cattura da Maps",
+        "focus": [
+          "gmaps",
+          "watcher",
+          "fetcher",
+          "content",
+          "sw",
+          "db"
+        ],
+        "note": "Percorso primario: polling APP_STATE nel MAIN world, batch al content script ISOLATED, upsert dedup in IndexedDB."
+      },
+      {
+        "id": "arricchimento",
+        "label": "Arricchimento siti",
+        "focus": [
+          "sw",
+          "queue",
+          "scraper",
+          "sites",
+          "db"
+        ],
+        "note": "Job asincroni: fetch dei siti aziendali, parsing email e P.IVA, risultati riversati nel DB."
+      },
+      {
+        "id": "export",
+        "label": "UI ed export",
+        "focus": [
+          "ui",
+          "sw",
+          "db",
+          "exporter"
+        ],
+        "note": "Il sidepanel pilota il Service Worker; l'export legge l'intero DB e produce il CSV a 53 colonne."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "gmaps",
+      "type": "external",
+      "label": "Google Maps",
+      "sublabel": "APP_STATE JSPB",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "watcher",
+      "type": "frontend",
+      "label": "maps-state-watcher",
+      "sublabel": "MAIN world · polling",
+      "pos": [
+        250,
+        300
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "fetcher",
+      "type": "frontend",
+      "label": "detail-fetcher",
+      "sublabel": "MAIN · /preview/place",
+      "tag": "coords da CID",
+      "pos": [
+        250,
+        150
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "content",
+      "type": "frontend",
+      "label": "Content script",
+      "sublabel": "ISOLATED · coda durevole",
+      "pos": [
+        470,
+        300
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "sw",
+      "type": "backend",
+      "label": "Service Worker",
+      "sublabel": "dispatcher MV3",
+      "pos": [
+        690,
+        300
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "IndexedDB",
+      "sublabel": "dedup keyPath · v4",
+      "pos": [
+        910,
+        300
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Sidepanel UI",
+      "sublabel": "23 azioni → SW",
+      "pos": [
+        690,
+        110
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "exporter",
+      "type": "backend",
+      "label": "data-exporter",
+      "sublabel": "CSV 53 colonne",
+      "pos": [
+        910,
+        110
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "queue",
+      "type": "messagebus",
+      "label": "jobQueue",
+      "sublabel": "job arricchimento",
+      "pos": [
+        470,
+        470
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "scraper",
+      "type": "backend",
+      "label": "email-scraper-v2",
+      "sublabel": "+ website-extractor",
+      "tag": "anti-detection",
+      "pos": [
+        690,
+        470
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "sites",
+      "type": "external",
+      "label": "Siti aziendali",
+      "sublabel": "email · P.IVA",
+      "pos": [
+        1110,
+        470
+      ],
+      "size": [
+        130,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Estensione Chrome MV3",
+      "wraps": [
+        "sw",
+        "queue",
+        "scraper",
+        "db",
+        "ui",
+        "exporter"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Tab Google Maps — content scripts",
+      "wraps": [
+        "watcher",
+        "fetcher",
+        "content"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "poll-state",
+      "from": "gmaps",
+      "to": "watcher",
+      "label": "polling APP_STATE",
+      "variant": "emphasis",
+      "labelDy": 47
+    },
+    {
+      "id": "preview-place",
+      "from": "gmaps",
+      "to": "fetcher",
+      "label": "GET /preview/place",
+      "variant": "dashed"
+    },
+    {
+      "id": "batch-places",
+      "from": "watcher",
+      "to": "content",
+      "label": "postMessage batch",
+      "variant": "emphasis",
+      "labelDy": 54
+    },
+    {
+      "id": "coords-cid",
+      "from": "fetcher",
+      "to": "content",
+      "label": "coordinate",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "runtime-msg",
+      "from": "content",
+      "to": "sw",
+      "label": "runtime message",
+      "variant": "emphasis"
+    },
+    {
+      "id": "upsert",
+      "from": "sw",
+      "to": "db",
+      "label": "upsert dedup",
+      "variant": "emphasis"
+    },
+    {
+      "id": "enqueue",
+      "from": "sw",
+      "to": "queue",
+      "label": "enqueue",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "dispatch-job",
+      "from": "queue",
+      "to": "scraper",
+      "label": "job"
+    },
+    {
+      "id": "fetch-html",
+      "from": "scraper",
+      "to": "sites",
+      "label": "fetch HTML",
+      "variant": "dashed"
+    },
+    {
+      "id": "results",
+      "from": "scraper",
+      "to": "db",
+      "label": "email + P.IVA",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "ui-actions",
+      "from": "ui",
+      "to": "sw",
+      "label": "azioni",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 24
+    },
+    {
+      "id": "export-csv",
+      "from": "db",
+      "to": "exporter",
+      "label": "read → CSV",
+      "fromSide": "top",
+      "toSide": "bottom"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Cattura (v9.8+)",
+      "items": [
+        "Polling dello stato JSPB nel MAIN world, niente scroll-capture XHR",
+        "Feed Maps append-only: nessuna perdita da virtualizzazione",
+        "detail-fetcher: coordinate dal solo CID via /preview/place"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Arricchimento",
+      "items": [
+        "HTML parsato in offscreen document (offscreen/parser.js)",
+        "P.IVA SSOT in lib/partitaIva.js, checksum-validata",
+        "Anti-detection: SessionPool, CircuitBreaker, fingerprint rotation"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Persistenza & export",
+      "items": [
+        "IndexedDB con dedup su keyPath, SW-eviction-safe",
+        "CSV append-only a 53 colonne (db v4)",
+        "Export = intero DB by design: una ricerca alla volta"
+      ]
+    }
+  ]
+}
