@@ -15,7 +15,7 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 ### Constants (lines 113-116)
 - `CHANNEL = 'gmp:state-map'` — `postMessage` event type sent to ISOLATED world.
 - `POLL_INTERVAL_MS = 4000` — tick cadence (4 s).
-- `MAX_POLL_MS = 5 * 60 * 1000` — auto-stop after 5 min of polling (line 581).
+- ~~`MAX_POLL_MS`~~ — **REMOVED (M5 fix, 2026-08-18)**. The 5-min self-shutoff made the poll die silently whenever the ISOLATED observer's B2-1 4-min re-arm was missing (observer dead/restarted, or background-tab timer throttling clamping ISOLATED timers to ≥1/min). Post-S1 the no-change tick is O(1) at the publish check, so the poll now runs for the tab's lifetime (GC'd with the page context). Test: `tests/run-m2-m5-watcher-drift-ship-poll-survival-node.mjs`.
 - `CID_RE = /^0x[0-9a-f]{16}:0x[0-9a-f]{16}$/i` — canonical Maps CID validator (line 116).
 - `NODE_BUDGET = 200_000` (line 165, CO-9 fix) — hard cap on number of nodes visited by the JSPB-payload search inside `findJspbPayload`. Bound prevents attacker-shaped state (1000-key × 1000-key × … under depth 20) from hanging the script (worst case pre-fix: N^19 calls at depth 19).
 - `ACCUMULATOR_CAP = 5000` (line 148) — per-session safety bound on `accumulatedBusinesses`.
@@ -26,7 +26,7 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 ### Drift LEDGER (`_driftStats`, W1)
 `_driftStats = { canaryFailures: {}, fallbackRecoveries: {}, recordsChecked: 0 }` (module-level). Two buckets sharing one ≤30 s rate-limited `console.warn` channel (`_lastCanaryWarnAt`):
 - `canaryFailures[field]` — an implausible value was DROPPED (last-line defense; written by `_recordCanaryFailure`).
-- `fallbackRecoveries['<field>:fellback[<i>]']` — a primary index path missed but a KNOWN ALTERNATE candidate `#i` (i>0) recovered the value (written by `_recordFallbackRecovery`). This is the earliest signal of a live Google index migration — the primary already moved yet the record is still correct — so the operator can promote the alternate to primary BEFORE exports corrupt. Both buckets are attached (shallow copy) to `payload.drift` in `tick()`.
+- `fallbackRecoveries['<field>:fellback[<i>]']` — a primary index path missed but a KNOWN ALTERNATE candidate `#i` (i>0) recovered the value (written by `_recordFallbackRecovery`). This is the earliest signal of a live Google index migration — the primary already moved yet the record is still correct — so the operator can promote the alternate to primary BEFORE exports corrupt. **M2 fix (2026-08-18):** BOTH buckets are now attached (shallow copies) to `payload.drift` in `tick()` — pre-fix only `canaryFailures` traveled; `fallbackRecoveries` lived exclusively in the MAIN-world console.warn, invisible to ISOLATED/SW/UI. Deliberately NOT routed into the H7 `selector_telemetry` SW sink (that sink is reset-on-ack delta-based; a cumulative ledger there would re-create the M8 double-counting shape). Test: `tests/run-m2-m5-watcher-drift-ship-poll-survival-node.mjs`.
 
 ### Debug toggle (lines 125-128)
 - `lsFlag(key)` — safe `localStorage` read wrapped in try/catch.
@@ -34,8 +34,8 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 
 ### Module-level mutable state (lines 130-132, 147, 497, 784-788)
 - `accumulatorVersion` / `lastPublishedVersion` — **S1 perf fix (2026-08-18)**: monotonic dirty-counter bumped at the accumulator's SINGLE write point (the first-occurrence-wins insert in `mergeFromParsedJspb`); the poll publishes only when `accumulatorVersion !== lastPublishedVersion` (O(1)). Replaces the former `lastMapJson` full-accumulator `JSON.stringify` compare, which serialized multi-MB every 4 s at the 5000-business cap (main-thread jank). Because records are never rewritten in place nor deleted, the counter tracks content change exactly (no missed, no spurious publishes). Any FUTURE accumulator write path MUST bump `accumulatorVersion`. Test: `tests/run-s1-accumulator-version-poll-node.mjs` (vm harness on the REAL source, `JSON.stringify` spy).
-- `pollStartedAt` (line 131) — `Date.now()` baseline for `MAX_POLL_MS` shutoff.
-- `pollHandle` (line 132) — `setInterval` id.
+- ~~`pollStartedAt`~~ — REMOVED with the M5 fix (it existed only as the `MAX_POLL_MS` shutoff baseline).
+- `pollHandle` — `setInterval` id; never self-cleared (M5), kept as the idempotency guard for the request-handler's defensive re-arm.
 - `accumulatedBusinesses` (line 147) — `{[cid]: business}` accumulator across initial state + any future merges. First-occurrence-wins (rationale at lines 437-441: deeper duplicates are usually leaner "related searches" variants).
 - `lastDiagWarnedAt` (line 497) — 30 s rate-limit timestamp for the anemic-state diagnostic warn.
 - `_hookInstalled`, `_ourPushWrapper`, `_ourReplaceWrapper`, `_origPush`, `_origReplace` (lines 784-788) — closure-scoped, page-invisible state for the CO-1 hardened history monkey-patch.
@@ -46,8 +46,8 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 
 ### 1. Polling loop
 - Cold start: `tick()` runs immediately at line 858, then `pollHandle = setInterval(tick, POLL_INTERVAL_MS)` (line 859).
-- Soft restart: handler at lines 589-596 listens for `gmp:state-map-request` messages from the same window, forces a republish (`lastPublishedVersion = -1`), resets `pollStartedAt`, then re-runs `tick()` and re-arms the interval.
-- Auto-stop: at the bottom of every `tick()` (lines 581-586), if `Date.now() - pollStartedAt > MAX_POLL_MS`, the interval is cleared. Polling can be re-armed by the request-message above (or by the next install, but install is idempotent so only the message restarts it).
+- Soft restart: the `gmp:state-map-request` handler forces a republish (`lastPublishedVersion = -1`), re-runs `tick()`, and defensively re-arms the interval if some external actor ever stopped it.
+- ~~Auto-stop~~: **REMOVED (M5 fix, 2026-08-18)** — the poll no longer self-clears after 5 min; it runs for the tab's lifetime. Rationale: the ISOLATED observer's B2-1 re-arm normally reset the deadline, but observer death or background-tab timer throttling silently killed capture; post-S1 the idle tick's publish check is O(1), so keeping the poll alive costs ~nothing.
 
 ### 2. History monkey-patch hardening — CO-1 fix (commit 57ee1c2, 2026-05-11)
 Code at lines 784-837; rationale at lines 764-783.
@@ -123,7 +123,7 @@ The full per-business record is assembled by `extractBusiness(inner)` (lines 368
 - `reviewsUrl`      ← `inner[4][3][0]`.
 - `priceRangeText`  ← `inner[4][2]` — `"20-30 €"`.
 - `priceHistogram`  ← `inner[4][9][0]` via `extractPriceHistogram` — `[{bucket,longLabel,reviewCount,ratio,isPrimary}, ...]`.
-- `reviewSnippet`   ← `inner[142][1][0][1][0][0]` — `"Simpatici e alla mano, pizze e tiramisù top!"` (note: doc-block has `[142][1][0][0][0][0]` at line 72 — the code uses `[142][1][0][1][0][0]` at line 418, the corrected path with `[1]` not `[0]` after `[0]`).
+- `reviewSnippet`   ← `inner[142][1][0][1][0][0]` — `"Simpatici e alla mano, pizze e tiramisù top!"` (M4 doc fix 2026-08-18: the file's header doc-block used to document a wrong 4th index (`0` instead of `1`); header and code now agree on `[142][1][0][1][0][0]`, pinned by `tests/run-m2-m5-watcher-drift-ship-poll-survival-node.mjs`).
 
 **Status / hours**
 - `openStatusShort` ← `inner[203][1][8][0]` — `"Aperto"`/`"Chiuso"`.
@@ -155,6 +155,7 @@ Across "pizzerie milano" + scroll, ~9 of 12 visible cards yield full detail. Spo
   - `size` — `Object.keys(businesses).length`.
   - `phoneSize` — `Object.keys(map).length`.
   - `ts` — `Date.now()`.
+  - `drift` — `{canaryFailures, fallbackRecoveries, recordsChecked}` (shallow copies of the drift ledger; `fallbackRecoveries` added by the M2 fix 2026-08-18).
 - Inbound handshake: `gmp:state-map-request` (lines 589-596) restarts polling and triggers an immediate tick.
 
 ---
@@ -232,7 +233,7 @@ The polling worker.
    - State present, no JSPB payload, on `/maps/search/` or `/maps/place/`: WARN with explicit refresh advice (the SPA-anemic-state case).
    - State present, no JSPB, on `/maps` homepage: DEBUG-only (expected idle).
    - JSPB payload found but 0 businesses extracted: WARN — Maps may have shifted the schema; file a bug.
-5. After 5 min uptime, clears `pollHandle` (lines 581-586).
+5. ~~After 5 min uptime, clears `pollHandle`~~ — REMOVED (M5 fix, 2026-08-18): no self-shutoff; the poll runs for the tab's lifetime.
 
 ### `_normalizedReloadKey()` — line 644 (2026-05-15 fix)
 Builds a sessionStorage key that's stable across Maps map-view mutations. Strips `/@lat,lng,zoom` map-position segments and `/data=...` suffixes from the pathname. Prevents a destructive reload-loop where each post-reload map re-center landed on a slightly-different `@lat,lng,zoom` and the sentinel keyed on the raw path treated it as a fresh URL.
@@ -252,7 +253,7 @@ Auto-reload guard for the SPA-anemic-state case.
 Hardened monkey-patch of `history.pushState` / `history.replaceState`. See "History monkey-patch hardening" above for the full protocol. Listens to `popstate` and the dispatched `gmp:urlchange` events; both invoke `maybeAutoReloadForState()`. The 5 s `setInterval` integrity check re-asserts the wrappers if any other actor (Maps SPA, colliding extension) has overwritten them.
 
 ### Message handler — line 589
-`window` `'message'` listener for `gmp:state-map-request` events from same-window source. Sets `lastPublishedVersion = -1` (forces a fresh dispatch even if payload identical — S1 counter replaces the old `lastMapJson = ''` reset), resets `pollStartedAt`, re-arms `pollHandle` if cleared, and runs `tick()` immediately.
+`window` `'message'` listener for `gmp:state-map-request` events from same-window source. Sets `lastPublishedVersion = -1` (forces a fresh dispatch even if payload identical — S1 counter replaces the old `lastMapJson = ''` reset), defensively re-arms `pollHandle` if some external actor stopped it (M5: the watcher itself never stops it anymore), and runs `tick()` immediately.
 
 **SEC-01 (2026-06-09):** A documenting comment (lines 591-596) records why no schema-validation is needed here: this request carries **NO payload** — it only starts the local `APP_INITIALIZATION_STATE` poll. The optional-chaining type guard `event.data?.type !== 'gmp:state-map-request'` (line 597) already rejects any non-object / wrong-type message, and there is no attacker-controlled value to validate. The data-bearing direction (the `gmp:state-map` RESPONSE posted by `tick()`) is validated by its consumer in `observer.js` (isolated world, CT-4). No behavioral change.
 
@@ -273,7 +274,7 @@ Order matters: the URL-change watcher must be installed before the first auto-re
   - Reads: `window.APP_INITIALIZATION_STATE` (the entire raison d'être), `location.href`, `location.pathname`, `location.origin`, `location.hash`, `localStorage`, `sessionStorage`, `history.pushState`, `history.replaceState`.
   - Writes: `window.__gmpMapsStateWatcherInstalled` (install guard — page-observable, but only as a boolean lockout); `history.pushState` / `history.replaceState` (the CO-1 hardened monkey-patch); `sessionStorage['gmpAutoReloaded:<pathkey>']` and `sessionStorage['gmpAutoReloadCount']` (auto-reload sentinels). `window.__gmpStateWatcherDebug` is READ, never written.
 - **Cross-frame leak shield:** every `postMessage` uses `targetOrigin: location.origin` (line 521).
-- **No raw state ever leaves this script:** only the derived business record map is posted. No telemetry. No JSPB blob.
+- **No raw state ever leaves this script:** only the derived business record map plus aggregate drift counters (`payload.drift` — small `{field: count}` maps, no values) are posted. No raw JSPB blob.
 - **Idempotent install:** line 110-111 guards against double-execution.
 - **CSP nonce dependency:** none. The script does not inject `<script>` tags or use `eval`/`new Function`.
 - **JSPB schema-change failure mode:**
@@ -286,6 +287,11 @@ Order matters: the URL-change watcher must be installed before the first auto-re
 
 ## Recent fixes referenced
 
+- **M2–M5 (ATOMIC_DATAFLOW_MAP §4, 2026-08-18)** — Four small findings, one runner (`tests/run-m2-m5-watcher-drift-ship-poll-survival-node.mjs`, vm harness on the REAL source):
+  - **M2** — `payload.drift` now also ships `fallbackRecoveries` (shallow copy) next to `canaryFailures`; pre-fix the W1 fallback ledger was console-MAIN-only, invisible to ISOLATED/SW/UI. Not routed into the H7 `selector_telemetry` sink (delta-based, would recreate the M8 double-count shape).
+  - **M3** — Doc-only: removed the lying comments claiming a live XHR/fetch network interceptor feeds the accumulator (removed in v9.8); APP_INITIALIZATION_STATE + the 4 s poll are the only ingestion path.
+  - **M4** — Doc-only: header field-catalog path for `reviewSnippet` corrected to `[142][1][0][1][0][0]` (matches the code, which never changed).
+  - **M5** — Removed the `MAX_POLL_MS` 5-min poll self-shutoff (and `pollStartedAt`); the poll now survives observer death / background-tab timer throttling. Request semantics (forced republish, defensive re-arm) unchanged — pinned by `tests/run-s1-accumulator-version-poll-node.mjs`.
 - **SEC-01 (2026-06-09)** — Documenting comment added to the `gmp:state-map-request` message listener (lines 591-596) explaining that this request carries NO payload (it only starts the local `APP_INITIALIZATION_STATE` poll), so there is nothing attacker-controlled to schema-validate here; the data-bearing direction (the `gmp:state-map` RESPONSE) is validated by its consumer in `observer.js` (isolated world, CT-4). No behavioral change.
 - **CO-1 (2026-05-11, commit 57ee1c2)** — History monkey-patch hardening: idempotency moved off the page-observable `window.__gmpUrlChangeHooked` and into closure scope; original `pushState`/`replaceState` captured once; 5 s integrity-check `setInterval` self-heals if Maps (or any other actor) re-patches over us. See lines 764-837.
 - **CO-9 (2026-05-10)** — `NODE_BUDGET=200_000` total-work cap added to `findJspbPayload`. Pre-fix the depth-20 cap bounded recursion but not branching factor; attacker-shaped state would have done N^19 work at depth 19. Also added `WeakSet` cycle detection. See lines 150-209.
