@@ -33,7 +33,7 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 - `DEBUG` resolved at install time. Enabled either via `localStorage.gmp.stateWatcherDebug='1'` (persistent) or `window.__gmpStateWatcherDebug=true` (volatile). Only `warn`-level diagnostics fire unconditionally; `info`/`debug` are gated.
 
 ### Module-level mutable state (lines 130-132, 147, 497, 784-788)
-- `lastMapJson` (line 130) — JSON cache of the previously-posted payload; dispatch is skipped when unchanged.
+- `accumulatorVersion` / `lastPublishedVersion` — **S1 perf fix (2026-08-18)**: monotonic dirty-counter bumped at the accumulator's SINGLE write point (the first-occurrence-wins insert in `mergeFromParsedJspb`); the poll publishes only when `accumulatorVersion !== lastPublishedVersion` (O(1)). Replaces the former `lastMapJson` full-accumulator `JSON.stringify` compare, which serialized multi-MB every 4 s at the 5000-business cap (main-thread jank). Because records are never rewritten in place nor deleted, the counter tracks content change exactly (no missed, no spurious publishes). Any FUTURE accumulator write path MUST bump `accumulatorVersion`. Test: `tests/run-s1-accumulator-version-poll-node.mjs` (vm harness on the REAL source, `JSON.stringify` spy).
 - `pollStartedAt` (line 131) — `Date.now()` baseline for `MAX_POLL_MS` shutoff.
 - `pollHandle` (line 132) — `setInterval` id.
 - `accumulatedBusinesses` (line 147) — `{[cid]: business}` accumulator across initial state + any future merges. First-occurrence-wins (rationale at lines 437-441: deeper duplicates are usually leaner "related searches" variants).
@@ -46,7 +46,7 @@ Single-shot installer guard at lines 110-111 via `window.__gmpMapsStateWatcherIn
 
 ### 1. Polling loop
 - Cold start: `tick()` runs immediately at line 858, then `pollHandle = setInterval(tick, POLL_INTERVAL_MS)` (line 859).
-- Soft restart: handler at lines 589-596 listens for `gmp:state-map-request` messages from the same window, resets `lastMapJson` and `pollStartedAt`, then re-runs `tick()` and re-arms the interval.
+- Soft restart: handler at lines 589-596 listens for `gmp:state-map-request` messages from the same window, forces a republish (`lastPublishedVersion = -1`), resets `pollStartedAt`, then re-runs `tick()` and re-arms the interval.
 - Auto-stop: at the bottom of every `tick()` (lines 581-586), if `Date.now() - pollStartedAt > MAX_POLL_MS`, the interval is cleared. Polling can be re-armed by the request-message above (or by the next install, but install is idempotent so only the message restarts it).
 
 ### 2. History monkey-patch hardening — CO-1 fix (commit 57ee1c2, 2026-05-11)
@@ -206,7 +206,7 @@ Pulls region-name strings from `inner[245][0][*][2][0][0]`. Returns `null` on em
 
 ### `extractBusiness(inner)` — line 368
 Master record builder. Refuses (returns `null`) when `inner` isn't an array of length ≥ 11 OR `inner[10]` isn't a `CID_RE`-matching string. CID is lowercased before storage. All field reads use `get(...)` + explicit `typeof` check to avoid leaking non-string values into the output. Composes all the per-field helpers above.
-**BR-2 (ATP 2026-07-17):** the returned record passes through `applyDriftCanaries(biz)` — plausibility canaries against PARTIAL JSPB index drift (a shift that keeps the CID slot intact would ship type-correct-but-wrong values into ~27 CSV columns, mute). Three anchors: `countryCode` `^[A-Z]{2}$`, `ratingDecimal` finite 0–5, `postcode` `^\d{5}$` **only when `countryCode === 'IT'`** (foreign postcodes are never dropped; the countryCode check runs first by design). An implausible anchor is counted in module-level `_driftStats.canaryFailures[field]` and NULLED (never shipped); a rate-limited (30 s) `console.warn` names the failing field. `tick()` attaches a shallow copy as `payload.drift` (additive — the `lastMapJson` change-detection compare is untouched). Test: `tests/run-atp-medium-as1-as2-br2-br3-node.mjs` (vm harness on the REAL source).
+**BR-2 (ATP 2026-07-17):** the returned record passes through `applyDriftCanaries(biz)` — plausibility canaries against PARTIAL JSPB index drift (a shift that keeps the CID slot intact would ship type-correct-but-wrong values into ~27 CSV columns, mute). Three anchors: `countryCode` `^[A-Z]{2}$`, `ratingDecimal` finite 0–5, `postcode` `^\d{5}$` **only when `countryCode === 'IT'`** (foreign postcodes are never dropped; the countryCode check runs first by design). An implausible anchor is counted in module-level `_driftStats.canaryFailures[field]` and NULLED (never shipped); a rate-limited (30 s) `console.warn` names the failing field. `tick()` attaches a shallow copy as `payload.drift` (additive — the poll's change-detection, now the S1 version counter, is untouched). Test: `tests/run-atp-medium-as1-as2-br2-br3-node.mjs` (vm harness on the REAL source).
 **W1 (gosom-hardening 2026-07-22):** the drift-prone fields `ratingDecimal`, `countryCode`, `postcode`, `openStatusShort`, `openStatusFull` (and the `hoursWeekly` root, via `extractWeeklyHours`) are now read through `getFirstValid(inner, FIELD_PATHS.<field>.paths, …)` — a fallback-chain resolver that tries known alternate index paths and nulls only if all fail, logging any recovery to the drift ledger (`_driftStats.fallbackRecoveries`). All candidate lists are length-1 today (probe-confirmed, see `FIELD_PATHS` above); the scaffold + ledger make a live Google index migration visible before it corrupts exports. `applyDriftCanaries` is unchanged and remains the last line of defense (and the sole authority for the IT-gated postcode check). Test: `tests/run-watcher-index-fallback-node.mjs`.
 
 ### `mergeFromParsedJspb(parsed)` — line 443
@@ -226,7 +226,7 @@ Back-compat shim. For each `biz` with a `phone`, emits `{[cid]: {formatted: e164
 The polling worker.
 1. Reads `window.APP_INITIALIZATION_STATE`.
 2. `mergeFromInitialState(state)` — refreshes accumulator (idempotent).
-3. If accumulator non-empty: serialize `{b, m}` to JSON, dedupe vs `lastMapJson`, and `postMessage` the payload to ISOLATED world.
+3. If accumulator non-empty: O(1) dirty check (`accumulatorVersion !== lastPublishedVersion`, S1 fix 2026-08-18 — no serialization of the accumulator); when dirty, build the phone map and `postMessage` the payload to ISOLATED world.
 4. If accumulator empty: rate-limited (30 s via `lastDiagWarnedAt`) diagnostic — distinguishes three failure modes:
    - `!state`: no APP_INITIALIZATION_STATE yet (DEBUG-only).
    - State present, no JSPB payload, on `/maps/search/` or `/maps/place/`: WARN with explicit refresh advice (the SPA-anemic-state case).
@@ -252,7 +252,7 @@ Auto-reload guard for the SPA-anemic-state case.
 Hardened monkey-patch of `history.pushState` / `history.replaceState`. See "History monkey-patch hardening" above for the full protocol. Listens to `popstate` and the dispatched `gmp:urlchange` events; both invoke `maybeAutoReloadForState()`. The 5 s `setInterval` integrity check re-asserts the wrappers if any other actor (Maps SPA, colliding extension) has overwritten them.
 
 ### Message handler — line 589
-`window` `'message'` listener for `gmp:state-map-request` events from same-window source. Resets `lastMapJson` (forces a fresh dispatch even if payload identical), resets `pollStartedAt`, re-arms `pollHandle` if cleared, and runs `tick()` immediately.
+`window` `'message'` listener for `gmp:state-map-request` events from same-window source. Sets `lastPublishedVersion = -1` (forces a fresh dispatch even if payload identical — S1 counter replaces the old `lastMapJson = ''` reset), resets `pollStartedAt`, re-arms `pollHandle` if cleared, and runs `tick()` immediately.
 
 **SEC-01 (2026-06-09):** A documenting comment (lines 591-596) records why no schema-validation is needed here: this request carries **NO payload** — it only starts the local `APP_INITIALIZATION_STATE` poll. The optional-chaining type guard `event.data?.type !== 'gmp:state-map-request'` (line 597) already rejects any non-object / wrong-type message, and there is no attacker-controlled value to validate. The data-bearing direction (the `gmp:state-map` RESPONSE posted by `tick()`) is validated by its consumer in `observer.js` (isolated world, CT-4). No behavioral change.
 

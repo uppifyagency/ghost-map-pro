@@ -88,7 +88,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
   - `window.postMessage({type:'gmp:state-map-request'}, location.origin)` — immediate refresh.
   - `window.postMessage({type:'gmp:detail:flag-request'}, location.origin)` — flag-state ask.
   - `window.postMessage({type:'gmp:detail:config-state', enabled}, location.origin)` — **S2 FIX (2026-08-18)**: ISOLATED→MAIN push of the effective extension-side enablement (`CONFIG.detailFetch.enabled === true || window.__gmpEnableDetailFetch === true` in the ISOLATED world). The MAIN-world detail-fetcher now re-checks the feature flag inside its `gmp:detail:request` handler; this bridge keeps the default-on `CONFIG` path (invisible from MAIN world) working. Pinned by `tests/run-s2-detail-request-flag-gate-node.mjs`.
-- **`_stateRearmTimer`** (line 275): every 4 min reposts `gmp:state-map-request` — B2-1 fix because the MAIN-world watcher caps polling at 5 min (`MAX_POLL_MS`) and only re-arms on receipt of this request. Watcher dedupes via `lastMapJson`, so spam is cheap.
+- **`_stateRearmTimer`** (line 275): every 4 min reposts `gmp:state-map-request` — B2-1 fix because the MAIN-world watcher caps polling at 5 min (`MAX_POLL_MS`) and only re-arms on receipt of this request. Each request forces one republish (`lastPublishedVersion = -1`, S1 2026-08-18 — formerly `lastMapJson = ''`); the ISOLATED consumer merges idempotently, and the poll's own change-detection is an O(1) version counter, so re-arm spam is cheap.
 - **`_stateFallbackTimer`** (line 295): 3 s after install, if neither map has been populated, self-injects `chrome.runtime.getURL('content/gmb/maps-state-watcher.js')` as a `<script src>` into `<head>`. Survives MV3 race conditions where the manifest's MAIN-world declaration didn't fire (extension reload without page refresh, etc.). This is why `content/gmb/*.js` must be `web_accessible_resources` (CO-8 limited that exposure to Maps origins only).
 - **Throws:** outer `try/catch` swallows all errors to `logger.debug`.
 
@@ -227,7 +227,7 @@ Plain insertion-ordered LRU on top of a `Map` (insertion order = recency).
   - `payload.map` — legacy `{cid: {formatted, canonical}}` phone-only map → `_stateCidPhoneMap`.
   - `payload.businesses` — full `{cid: BizCatalog}` map → `_stateBusinessMap`.
 - **Cache use:** consulted **per list-card extraction** in `extractBusinessData` (lines 1033–1093). DOM wins; state fills holes (phone for pizzerie/pub/restaurants, plus 25 extra catalog fields).
-- **Re-arm (B2-1):** every 4 min the observer reposts `gmp:state-map-request` to keep the watcher's poll alive past its 5 min `MAX_POLL_MS` cap. Watcher dedupes via `lastMapJson` so repeated requests are cheap when nothing changed.
+- **Re-arm (B2-1):** every 4 min the observer reposts `gmp:state-map-request` to keep the watcher's poll alive past its 5 min `MAX_POLL_MS` cap. Each request forces one republish (S1 version counter, 2026-08-18 — formerly the `lastMapJson` stringify compare); repeated requests stay cheap because the poll's change-detection is O(1) and the ISOLATED consumer merges idempotently.
 - **Fallback inject (CO-8 / R-STATE FALLBACK):** if 3 s after start neither map is populated, observer self-injects `chrome.runtime.getURL('content/gmb/maps-state-watcher.js')` as a `<script src>` — requires the script to be in `web_accessible_resources` (now restricted to Google origins per manifest comment).
 
 ### R-DETAIL (detail-panel enrichment)

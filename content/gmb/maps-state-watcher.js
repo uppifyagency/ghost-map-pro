@@ -127,7 +127,20 @@
     }
     const DEBUG = lsFlag('gmp.stateWatcherDebug') || !!window.__gmpStateWatcherDebug;
 
-    let lastMapJson = '';
+    // S1 PERF FIX (2026-08-18): the poll used to decide "changed?" by
+    // JSON.stringify-ing the ENTIRE accumulator every 4 s and comparing with
+    // the previous serialization — multi-MB main-thread work at the 5000-
+    // business cap (user-perceivable jank). Replaced with an O(1) version
+    // counter bumped at the accumulator's SINGLE mutation point (the
+    // first-occurrence-wins insert in mergeFromParsedJspb). Because existing
+    // records are never rewritten in place and never deleted, the counter
+    // tracks content change EXACTLY: no missed publish (every content change
+    // goes through the insert) and no spurious publish (a merge that adds
+    // nothing does not bump). If you ever add a NEW accumulator write path
+    // (in-place enrichment, deletion), it MUST bump `accumulatorVersion` or
+    // that change will never reach the ISOLATED world.
+    let accumulatorVersion = 0;      // bumped on every accumulator mutation
+    let lastPublishedVersion = -1;   // -1 forces a publish on the next data-bearing tick
     let pollStartedAt = Date.now();
     let pollHandle = null;
 
@@ -724,6 +737,7 @@
                 if (biz && biz.cid && !accumulatedBusinesses[biz.cid]) {
                     if (Object.keys(accumulatedBusinesses).length < ACCUMULATOR_CAP) {
                         accumulatedBusinesses[biz.cid] = biz;
+                        accumulatorVersion++; // S1: the ONLY accumulator write — dirty-mark for the poll
                         added++;
                     }
                 }
@@ -777,10 +791,12 @@
             const businesses = accumulatedBusinesses;
             const sizeB = Object.keys(businesses).length;
             if (sizeB > 0) {
-                const map = buildCidPhoneMap(businesses) || {};
-                const json = JSON.stringify({ b: businesses, m: map });
-                if (json !== lastMapJson) {
-                    lastMapJson = json;
+                // S1: O(1) dirty check — publish only when the accumulator
+                // actually changed since the last publish (or a fresh
+                // gmp:state-map-request forced lastPublishedVersion = -1).
+                if (accumulatorVersion !== lastPublishedVersion) {
+                    lastPublishedVersion = accumulatorVersion;
+                    const map = buildCidPhoneMap(businesses) || {};
                     const sizeP = Object.keys(map).length;
                     window.postMessage({
                         type: CHANNEL,
@@ -872,7 +888,10 @@
         // data-bearing direction (the gmp:state-map RESPONSE) is validated by
         // its consumer in observer.js (isolated world, CT-4).
         if (event.data?.type !== 'gmp:state-map-request') return;
-        lastMapJson = '';
+        // S1: force a republish on the next tick even if content is unchanged
+        // (a fresh/re-armed observer needs the current snapshot; the ISOLATED
+        // consumer merges idempotently, so an identical re-post is harmless).
+        lastPublishedVersion = -1;
         pollStartedAt = Date.now();
         if (!pollHandle) pollHandle = setInterval(tick, POLL_INTERVAL_MS);
         tick();
