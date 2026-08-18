@@ -384,10 +384,10 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Called by:** `handleMessage` init-gate.
 - **Notes:** B1-2 defense-in-depth.
 
-### `loadSettings()` — line 630
+### `loadSettings()` — line 637
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** Reads `chrome.storage.local.get(['userSettings'])` (legacy key — nothing writes it today; UI persists `ghostMapSettings`); mutates `jobQueue.maxConcurrent / meanDelayMs / jitterStdDev` + drives `getAutoScaler().setConcurrency()` (Forensic #10). **M9 FIX (2026-08-18):** every value now passes `clampSetting()` before entering memory — `rateLimit` was previously applied RAW (an out-of-range persisted value, e.g. 1000/min → 60ms mean delay, re-entered memory at every boot). Clamp-on-read, idempotent: storage stays raw by design (no write-on-load). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
+- **Side effects:** Reads `chrome.storage.local.get(['ghostMapSettings','userSettings'])` — `ghostMapSettings` is the key the UI actually persists (`ui/sidepanel.js` saveSettings, shape `{rateLimit,maxConcurrent,timeout}`); `userSettings` is a read-only legacy fallback (zero writers in the entire git history, kept because it costs one line and keeps the M9 clamp-at-load pins meaningful; `ghostMapSettings` always wins). Mutates `jobQueue.maxConcurrent / meanDelayMs / jitterStdDev`, drives `getAutoScaler().setConcurrency()` (Forensic #10), and applies `timeout` to `CONFIG.rateLimits.emailScraping.timeout` (mirrors the runtime boundary `update_settings`). **NEW-1 FIX (2026-08-18):** previously read ONLY the orphan `userSettings` key ⇒ no-op on every real install ⇒ user settings died at each SW eviction (~30s idle) until re-saved from the UI; `timeout` was additionally never applied at load. Test: `tests/run-new1-settings-key-node.mjs`. **M9 FIX (2026-08-18):** every value passes `clampSetting()` before entering memory — `rateLimit` was previously applied RAW (an out-of-range persisted value, e.g. 1000/min → 60ms mean delay, re-entered memory at every boot). Clamp-on-read, idempotent: storage stays raw by design (no write-on-load). Test: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`.
 - **Called by:** `initialize` only (M9 removed the `update_settings` call site).
 
 ### `setupQueueCallbacks()` — line 563
@@ -627,7 +627,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - `deleteIndexedDB()` (line 2401) — tries multiple DB-name variants.
 
 **chrome.storage.local:**
-- `chrome.storage.local.get(['userSettings'])` — `loadSettings` (line 537).
+- `chrome.storage.local.get(['ghostMapSettings', 'userSettings'])` — `loadSettings` (line 637; NEW-1: `ghostMapSettings` is the real UI-written key, `userSettings` is a zero-writer legacy fallback).
 - `chrome.storage.local.get('dbId', ...)` — `deleteIndexedDB` (line 2389).
 - `chrome.storage.local.clear()` — `factoryReset` step 4 (line 2279).
 

@@ -636,7 +636,20 @@ function clampSetting(name, rawValue) {
  */
 async function loadSettings() {
     try {
-        const { userSettings } = await chrome.storage.local.get(['userSettings']);
+        // NEW-1 FIX (2026-08-18): read the key the UI actually writes.
+        // The UI persists { rateLimit, maxConcurrent, timeout } under
+        // `ghostMapSettings` (ui/sidepanel.js saveSettings); the previously
+        // read `userSettings` key has ZERO writers in the entire git history
+        // (`git log --all -S` verified), so this function was a no-op on every
+        // real install and user settings died with each SW eviction (~30s
+        // idle). Field names are identical — no mapping. `userSettings` is
+        // kept as a one-line read-only fallback (console/hypothetical legacy
+        // writes, and it keeps the M9 clamp-at-load pins meaningful);
+        // `ghostMapSettings` always wins. Every value still passes
+        // clampSetting() — the boot now applies UI values that were silently
+        // ignored before, including absurd ones saved months ago.
+        const stored = await chrome.storage.local.get(['ghostMapSettings', 'userSettings']);
+        const userSettings = stored.ghostMapSettings ?? stored.userSettings;
 
         if (userSettings && jobQueue) {
             // Apply settings to job queue.
@@ -664,6 +677,17 @@ async function loadSettings() {
                     jobQueue.meanDelayMs = Math.floor(60000 / rl);
                     // Adjust jitter to be 25% of mean delay
                     jobQueue.jitterStdDev = jobQueue.meanDelayMs * 0.25;
+                }
+            }
+
+            // NEW-1 FIX: also apply `timeout` at the storage boundary —
+            // mirrors the runtime boundary (case 'update_settings'), otherwise
+            // the third persisted field stays a victim of the same bug and
+            // resets to default at every SW eviction.
+            if (userSettings.timeout) {
+                const to = clampSetting('timeout', userSettings.timeout);
+                if (to !== null) {
+                    CONFIG.rateLimits.emailScraping.timeout = to * 1000;
                 }
             }
 
