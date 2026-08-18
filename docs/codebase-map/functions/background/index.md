@@ -389,7 +389,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Side effects:** Assigns `jobQueue.onQueueEmpty`, `onJobComplete`, `onJobFailed`.
   - `onQueueEmpty`: stops keepalive + heartbeat; broadcasts `email_scraping_finished`.
   - `onJobComplete`: records retry success + perf duration; increments `completedEmailJobs`; persists; broadcasts `scraping_progress`.
-  - `onJobFailed`: records perf failure + error.
+  - `onJobFailed`: records perf failure + error. **S8 FIX (2026-08-18):** when the terminal error is `CIRCUIT_OPEN` (`CIRCUIT_OPEN_ERROR` from `lib/businessUpdates.js` — the email-scrape job exhausted all retries because the domain breaker never closed) and the job carries `params.canonicalUrl`, it fire-and-forgets `updateBusinessMerge(canonicalUrl, buildCircuitOpenFailureUpdate())`: the row is marked `emailScraped:true` + `scrapeError:'circuit_open'` (BUG-7/cloudflare honesty convention) → visible as `scrape_failed` in the export, listed in "Retry Failed", out of the automatic candidate set. Pre-fix the row stayed untouched (`emailScraped:false`) — an invisible permanent failure. Test: `tests/run-s8-circuit-open-retry-node.mjs` (Test 5).
 - **Called by:** `initialize`.
 
 ### `handleMessage(message, sender)` — line 724

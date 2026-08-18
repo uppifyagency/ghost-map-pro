@@ -74,6 +74,7 @@ Named exports:
 - `parseHTMLInOffscreen` (line 1263)
 - `scrapeEmailForBusiness` (line 1325) — **the primary entry point** for the job dispatcher
 - `isCircuitOpen` (line 240)
+- `getCircuitRetryAfterMs` (S8, 2026-08-18) — residual breaker cooldown as retry-delay hint
 - Stats helpers: `getCrawlerStats`, `getCompactStats`, `getSessionStats`, `startStatistics`, `stopStatistics`, `resetStatistics` (lines 1952-1991)
 - State helpers: `persistState`, `restoreState` (lines 1997-2009)
 
@@ -127,6 +128,12 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 - **Called by:** `scrapeEmailForBusiness` (line 1346) before any network call; also injected into `TabScraperFallback` via `setCircuitHooks` (HIGH-003, §3.D.3 cycle break).
 - **Throws:** propagates storage I/O errors.
 - **Notes:** BG-14 fix — the entire read-modify-write is wrapped in `_circuitMutex.runExclusive`. Pre-fix N callers in half-open all read `halfOpenAttempts=0`, all incremented to 1, all wrote back — the budget of 2 was silently bypassed and N concurrent probes hit the domain, usually triggering immediate re-block. The mutex-serialized protocol now strictly admits ≤ `CIRCUIT_HALF_OPEN_ATTEMPTS` probes.
+
+### `getCircuitRetryAfterMs(domain)` — NEW S8 (2026-08-18)
+- **Visibility:** **exported**.
+- **Async:** yes. **Read-only** (no mutex — no read-modify-write).
+- **Returns:** `Promise<number>` — the breaker's residual cooldown for `domain` (adaptive band × LC-2 `cooldownMultiplier`) plus a 2s buffer, clamped to `[15s, 10min]`. Floor covers "state vanished / half-open budget exhausted" (residual ≤ 0 → poll again soon); the 10-min cap bounds LC-2-escalated cooldowns (up to 16× → hours) so a JobQueue attempt never waits longer — the S7 ledger makes even that wait eviction-safe.
+- **Called by:** the `scrapeEmailForBusiness` circuit gate, to stamp `retryAfterMs` on the thrown `CIRCUIT_OPEN` error.
 
 ### `recordCircuitSuccess(domain)` — line 296
 - **Visibility:** private to module, **re-exported** via default export (HIGH-003).
@@ -247,13 +254,13 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
   - `business: {googleMapsUrl, title, website, phone?, email?, priority?}`.
   - `currentBusinessName: string` — unused for the assignment HIGH-001 noted (strings pass by value).
   - `parseHTMLInOffscreenWrapper: (html,url) => Promise<{emails, socialLinks, contactLinks?, italianTaxCodes?}>` — injected parser (typically `parseHTMLInOffscreen` bound with the direct parser).
-- **Returns:** `Promise<{emails:string[], socialLinks:Object, italianTaxCodes:{partitaIva,codiceFiscale}, successfulPage:string|null, duration:number, skipped?:boolean, skipReason?:string, speculativeWin?:boolean}>`. BUG-3: `socialLinks` is now always a SPARSE map (only found platforms, no null keys) — `mergeSocialLinks` normalizes every capture.
+- **Returns:** `Promise<{emails:string[], socialLinks:Object, italianTaxCodes:{partitaIva,codiceFiscale}, successfulPage:string|null, duration:number, speculativeWin?:boolean}>`. BUG-3: `socialLinks` is now always a SPARSE map (only found platforms, no null keys) — `mergeSocialLinks` normalizes every capture. **S8 (2026-08-18):** the `{skipped:true, skipReason:'circuit_open'}` return shape is GONE — the circuit gate now throws (see Throws).
 - **Side effects:** the full pipeline — multiple `fetchWebsiteHTML` calls, breaker updates, `updateBusinessMerge` DB writes (cloudflare path ~line 1893, speculative-win path ~line 1580, terminal path ~line 2017 — all atomic merges post-BUG-4), Tab fallback launch.
 - **Calls (high-level):** `isCircuitOpen`, `fetchWebsiteHTML`, `sitemapDiscovery.discover`, `parseHTMLInOffscreenWrapper`, `isHighConfidenceEmail`, `normalizeEmail`, `isCloudflareChallenge`, `generatePageUrls`, `prioritizePages`, internal `quickHash`, `scrapeWithTab`, `shouldRetryWithTab`, `buildBusinessUpdates`, `updateBusinessMerge`, `recordCircuitSuccess`, `recordCircuitFailure`, `_getStats()` (`recordEmail`, `recordRequest`, `recordBusinessProcessed`, `getStats`, `logProgress`).
 - **Called by:** the background scrape orchestrator (job queue dispatcher in `background/index.js`).
-- **Throws:** does not re-throw — all errors are captured into `lastError` and saved as `scrapeError` in the DB record.
+- **Throws:** **S8 (2026-08-18):** a retry-eligible `CIRCUIT_OPEN` error (`circuitOpen:true`, `retryAfterMs` = residual breaker cooldown via `getCircuitRetryAfterMs`) when the domain circuit is open at entry. Every OTHER error is still captured into `lastError` and saved as `scrapeError` in the DB record (no re-throw).
 - **Notes:**
-  - **Circuit-breaker gate** at line 1346 — short-circuits to `{skipped:true, skipReason:'circuit_open'}` before any I/O.
+  - **Circuit-breaker gate** at line ~1467 — **S8 FIX (2026-08-18):** pre-fix it short-circuited to `{skipped:true, skipReason:'circuit_open'}` before any I/O, which `JobQueue._executeJob` counted as SUCCESS — nothing saved on the row, job completed, business silently never enriched again in the run (ATOMIC_DATAFLOW_MAP §3 S8). Now it THROWS `CIRCUIT_OPEN` (retry-eligible; `retryAfterMs` ≥ residual cooldown so the retry lands in the half-open window instead of burning attempts on a closed gate). The gate deliberately does NOT `recordCircuitFailure` (no breaker self-feeding; pinned by test). Skip-reason taxonomy documented at the gate: transient-masked = `circuit_open` (retry); permanent-legitimate = `skipped_invalid_url` (BUG-7, marked pre-enqueue), `cloudflare_protected` (saved with marker), business-deleted (factory returns null), tab-fallback-only circuit skip (internal — main result still saved). Test: `tests/run-s8-circuit-open-retry-node.mjs`.
   - **P0 speculative prefetch** (lines 1390-1398) — homepage `fetch` and `sitemapDiscovery.discover` race in parallel; homepage parsed while sitemap resolves; high-confidence email triggers an immediate `buildBusinessUpdates`-built DB save (lines 1574-1579) + `recordCircuitSuccess` + early return. **PIVA-01:** this speculative save goes through `buildBusinessUpdates` (was an inline `updates` object that unconditionally wrote `partitaIva`/`codiceFiscale`/`social`), so it omits empty P.IVA/C.F./social and never clobbers prior enrichment. **BUG-3:** it also passes `existingSocial: business.social` so found socials merge per-key with the snapshot's instead of replacing the whole object.
   - **Content-hash duplicate detection** (`quickHash`, lines 1549-1571 nested function) — extracts `<main>`/`<article>`/`<div class=content>` content if substantial, hashes a 2 KB sample (head + tail); 2 consecutive matches = SPA detected, traversal aborts.
   - **Sentry-gate (lines 1751-1757)** — if page 1 (the homepage) is blocked by `shouldRetryWithTab` + CAPTCHA/blocking/403, abort HTTP traversal immediately and fall through to Tab fallback.

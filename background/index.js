@@ -37,7 +37,7 @@ import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 // BUG-7 (2026-07-07): shared invalid-URL skip marker + patch builder, so the
 // producer here, the retry-set filter (getFailedBusinessesFromDB) and the export
 // status (data-exporter.deriveScrapeStatus) key off ONE constant.
-import { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL } from '../lib/businessUpdates.js';
+import { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL, buildCircuitOpenFailureUpdate, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js';
 import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
 import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
@@ -672,6 +672,20 @@ function setupQueueCallbacks() {
         // Record failure metrics
         performanceMonitor.recordJob(0, false);
         performanceMonitor.recordError(error.message || 'unknown');
+
+        // S8 FIX (2026-08-18): an email_scrape job that exhausted ALL its
+        // retries because the domain circuit breaker never closed used to
+        // leave the business row untouched (emailScraped=false, no marker)
+        // while the queue moved on — an invisible permanent failure. Mark it
+        // with the BUG-7/cloudflare honesty convention (emailScraped:true +
+        // scrapeError:'circuit_open'): visible in the export as
+        // 'scrape_failed', listed in "Retry Failed" for a later manual run,
+        // out of the automatic candidate set (no silent loop). Fire-and-forget
+        // merge — a storage error must not break the queue callback.
+        if (error?.message === CIRCUIT_OPEN_ERROR && job?.params?.canonicalUrl) {
+            updateBusinessMerge(job.params.canonicalUrl, buildCircuitOpenFailureUpdate())
+                .catch(e => logger.warn(`[S8] Could not mark circuit-open failure for ${job.params.canonicalUrl}: ${e?.message || e}`));
+        }
     };
 }
 

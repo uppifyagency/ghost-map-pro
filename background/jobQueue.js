@@ -782,7 +782,15 @@ export class JobQueue {
                 this.stats.retried++;
 
                 // CRAWLEE FEATURE 1.5: Enhanced exponential backoff with jitter
-                const backoffDelay = this.calculateBackoff(job.retries - 1);
+                // S8 FIX (2026-08-18): a CIRCUIT_OPEN failure (the worker's
+                // domain-breaker gate) carries the breaker's RESIDUAL cooldown
+                // in error.retryAfterMs. Honor it: the generic 1-30s backoff
+                // would land while the circuit is still open and burn attempts
+                // against a gate that cannot pass. The S7 ledger persistence
+                // below makes even a long dedicated wait eviction-safe.
+                const backoffDelay = (error && Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0)
+                    ? Math.max(100, Math.round(error.retryAfterMs))
+                    : this.calculateBackoff(job.retries - 1);
 
                 logger.info(`[Retry] 🔄 Job ${job.id.slice(0, 12)}... retry ${job.retries}/${job.maxRetries} in ${backoffDelay}ms`);
 
@@ -837,12 +845,25 @@ export class JobQueue {
 
             } else {
                 // Max retries reached
+                // S8 FIX (2026-08-18): a job that exhausted its retries because
+                // the domain circuit breaker never closed is a VISIBLE failure
+                // (processed/failed/failedJobs/onJobFailed below all fire) but
+                // NOT fresh evidence of system failure — the breaker itself is
+                // the source. Feeding it into consecutiveFailures (the queue's
+                // global circuit), the domain retry budget (the domain is
+                // already gated by the worker's breaker) or
+                // AutoScaler.recordResult(false) would self-amplify the open
+                // circuit (same convention as email-scraper-v2 ~1355-1358,
+                // which skips recordResult for blocking errors).
+                const isCircuitOpenFailure = !!(error && error.circuitOpen === true);
                 this.stats.processed++;
                 this.stats.failed++;
-                this.consecutiveFailures++;
+                if (!isCircuitOpenFailure) {
+                    this.consecutiveFailures++;
+                }
 
                 // PHASE 3 FIX #30: Track domain retry budget
-                if (job.domain) {
+                if (job.domain && !isCircuitOpenFailure) {
                     this._incrementDomainRetryBudget(job.domain);
                 }
 
@@ -866,7 +887,12 @@ export class JobQueue {
                 this._schedulePersistCircuit();
 
                 // PHASE 2: Record failure for AutoScaler adaptive concurrency
-                this.autoScaler.recordResult(false, { domain: job.domain, error: errorMessage });
+                // S8: circuit-open exhaustion is not a system failure signal.
+                if (!isCircuitOpenFailure) {
+                    this.autoScaler.recordResult(false, { domain: job.domain, error: errorMessage });
+                } else {
+                    logger.debug(`[AutoScaler] Skipping recordResult for circuit-open failure (domain already gated)`);
+                }
 
                 if (this.onJobFailed) {
                     this.onJobFailed(job, { message: errorMessage, stack: errorStack });
