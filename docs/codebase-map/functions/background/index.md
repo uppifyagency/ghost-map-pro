@@ -74,7 +74,7 @@
 
 ### Module-level side effects at load
 - `installDevLogger('SW')` (line 110) — only if `CONFIG.isDevelopment`.
-- `jobQueue.registerJobType('email_scrape', factory)` (line 194) — Registers typed persistable job factory that re-fetches business from DB by canonical key on restore (2026-05-15 fix replacing closure jobs).
+- `jobQueue.registerJobType('email_scrape', factory)` (line 194) — Registers typed persistable job factory that re-fetches business from DB by canonical key on restore (2026-05-15 fix replacing closure jobs). Factory guards, in order: missing `canonicalUrl` → warn + `null`; business deleted from DB → `null`; **M13 FIX (2026-08-18):** `fresh.emailScraped === true` → `null` — boot recovery (S7 ledger) could resurrect a job whose business was ALREADY enriched (job completed → SW evicted before the fire-and-forget unpersist landed, or a partially-completed batch) and re-scrape it for nothing; the fresh DB read is the truth, so the job becomes an immediate no-op with no fetch (return-null convention = counted `succeeded`, never retried — pinned by S8 Test 4). Also neutralizes the residual M12 window (duplicate that slipped in before dedup existed / stale snapshot). Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (Tests 9-11, real factory source extracted from this file).
 - `_restoreEmailProgressOnce()` (line 265) — Fired at load to rehydrate progress counters from `chrome.storage.session`.
 - `_initializePromise = initialize().then(...)` (line 520) — Boots all singletons; no top-level await (Chrome rejects MV3 SW with top-level await).
 - `AreaSearch.setSaveHandler(handleBusinessBatch)` (line 530) — DI injection so AreaSearch can persist tiles via this module's batch path.
@@ -170,7 +170,7 @@ Dispatch contract:
 
 #### `retry_failed_businesses`
 - **Handler:** inline (line 849, P3-002 FIX).
-- **Side effects:** Fetches `getFailedBusinesses`; resets `emailScraped=false, scrapeError=null` via `updateBusinessMerge(business.googleMapsUrl, {…}, business)` (BUG-4 — atomic merge, was `updateBusiness` full put of the snapshot); re-queues via `jobQueue.addTypedJob('email_scrape', ...)`; starts queue if idle.
+- **Side effects:** Fetches `getFailedBusinesses`; resets `emailScraped=false, scrapeError=null` via `updateBusinessMerge(business.googleMapsUrl, {…}, business)` (BUG-4 — atomic merge, was `updateBusiness` full put of the snapshot); re-queues via `jobQueue.addTypedJob('email_scrape', ...)`; starts queue if idle. **M12 (2026-08-18):** a permanently-failed job released its canonicalUrl dedup key on exit, so this legitimate re-queue passes the queue's dedup; if the retry overlaps a RUNNING job for the same business, the enqueue is a logged no-op instead of a duplicate.
 - **Response:** `{success:true, count}` or `{noFailed:true, message}` or `{success:false, error}`.
 
 #### `export_data`
@@ -474,7 +474,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `addEmailJob(business)` — line 1780
 - **Visibility:** module-private.
 - **Async:** no.
-- **Side effects:** Prepends `https://` if missing; computes `canonicalUrl = getCanonicalDbKey(business.googleMapsUrl)`; `jobQueue.addTypedJob('email_scrape', {canonicalUrl, url}, {priority})`.
+- **Side effects:** Prepends `https://` if missing; computes `canonicalUrl = getCanonicalDbKey(business.googleMapsUrl)`; `jobQueue.addTypedJob('email_scrape', {canonicalUrl, url}, {priority})`. **M12 (2026-08-18):** if a job for this `canonicalUrl` is already tracked by the queue (queue/active/backoff), `addTypedJob` is a logged no-op returning the existing job id — sequential double starts, `api_*` starts and retry-failed overlap no longer create duplicate jobs (see jobQueue.md).
 - **Notes:** 2026-05-15 typed-persistable refactor (closure → typed job).
 
 ### `scrapeEmailForBusiness(business)` — line 1805

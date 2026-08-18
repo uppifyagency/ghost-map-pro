@@ -93,7 +93,8 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `async stop()` — line 267
 - visibility: public; async.
 - side-effects: `isPaused=true, isProcessing=false`, resets `_jobsAddedDuringProcessing`, sets `_cancellationRequested=true`, **clears all tracked timers** (BGW-H2), then busy-waits (`while activeJobs.size > 0`) sleeping 100 ms until in-flight work drains.
-- calls: `_clearPendingTimers`, `sleep`.
+- **M12 FIX (2026-08-18):** right after `_clearPendingTimers()` (before the active-jobs drain) it releases the canonicalUrl dedup keys of every id in `_backoffJobIds` — the killed timers orphan those backoff jobs for this SW life, so without the release the business would never be enqueueable again in-session. Their S7 ledger entries stay for boot-time recovery (made harmless by the M13 already-scraped guard). Jobs entering backoff *during* the drain get live timers and keep their claim. Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (Test 8).
+- calls: `_clearPendingTimers`, `_unindexJobById`, `sleep`.
 - called-by: `shutdown`, `_processQueue` circuit-open path (line 521, **must be awaited** per BG-8 fix), test harness.
 
 #### `requestCancellation()` / `isCancellationRequested()` / `resetCancellation()` — lines 288-306
@@ -103,6 +104,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - visibility: public; sync.
 - side-effects: **cancels all tracked timers** (BG-12 fix — pre-fix a retry timer scheduled before clear() would unshift a phantom job after queue was emptied), resets `queue = []` and `_jobsAddedDuringProcessing = false`.
 - **S7 FIX (2026-08-18):** also scrubs the session-ledger entries of jobs in a retry-backoff window (`_backoffJobIds`) and of persistable jobs still in the queue — without this, a backoff job's ledger entry (kept alive by the S7 fix in `_executeJob`) would resurrect the job at the next SW boot after an explicit clear (same phantom-job class as BG-12). Active in-flight jobs keep their entries. Test: `tests/run-s7-retry-backoff-eviction-node.mjs` (Test 4).
+- **M12 FIX (2026-08-18):** wipes `_canonicalUrlIndex` — after an explicit clear every canonicalUrl is immediately enqueueable again. Active in-flight jobs later release their (now unmapped) key via the id-guarded `_unindexJob` in `_executeJob`'s finally, which is a no-op. Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (Test 5).
 
 #### `getStatus()` — line 455
 - Returns snapshot: `{ pending, queued (alias), active, failed, isProcessing, isPaused, circuitOpen, burstCount, burstLimit, stats }`.
@@ -112,6 +114,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 
 #### `retryFailedJobs()` — line 1019
 - Drains `failedJobs` back into `queue` with `retries = 0`. Auto-starts if idle.
+- **M12 FIX (2026-08-18):** each re-queued job re-claims its canonicalUrl via `_indexJob`; a job whose key is already held by another live job is skipped (counted in `stats.dedupSkipped`) instead of re-entering the queue as a duplicate. (Deprecated path — `retry_failed_businesses` in index.js is the live one.)
 
 #### `calculateBackoff(retryCount)` — line 969
 - Pure function: `min(base * 2^retry, max) ± jitter*range`. testMode → 10 ms. Floors at 100 ms (P2-011 FIX).
@@ -129,6 +132,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `addTypedJob(type, params, options)` — line 1100
 - Like `add`, but produces a **persistable** job with `type`, `params`, `persistable: true`. Throws if type is unregistered.
 - This is the **canonical** path post-793bb95 — closure jobs cannot survive SW eviction.
+- **M12 FIX (2026-08-18): the queue rejects canonicalUrl duplicates.** When `params.canonicalUrl` (non-empty string) is already claimed in `_canonicalUrlIndex` — i.e. a job for the same business is in queue, active, or in a retry-backoff window — the enqueue is a logged no-op counted in `stats.dedupSkipped` and returns the EXISTING job's id (skipped, not an error). Otherwise the key is claimed before the job is pushed. S6 only closed the concurrent TOCTOU on `startEmailScraping`; this closes sequential close starts, `api_*` starts and retry-failed overlapping a running start. Synchronous check → the S6 "first batch enqueued synchronously" invariant is preserved. Jobs without `canonicalUrl` are never deduped. Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (Tests 1-3, 6).
 
 #### `async saveQueue()` — line 1358
 - Serializes union(`activeJobs`, `queue`) of persistable jobs into `chrome.storage.local[_persistKey]` (2026-05-15 fix). Active jobs get `retries+1` on serialize to bound infinite restart loops. Dedup by id (active wins). Truncates at `MAX_PERSIST_JOBS=500`. Returns count saved.
@@ -137,6 +141,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `async loadQueue()` — line 1444
 - Reads `_persistKey`, drops jobs older than 24 h, reconstructs `fn` via `_jobRegistry`, dedupes by id, restores `stats`, then calls `_recoverOrphanedActiveJobs` for the session-storage active set. Returns `loaded + recovered`.
 - **S7 FIX (2026-08-18):** the missing-snapshot early return (`!saved || version mismatch`) now still runs `_recoverOrphanedActiveJobs` and returns its count — the active-jobs ledger (session) is independent of the queue snapshot (local); pre-fix, a first-boot-of-session or post-`clearSavedQueue` state skipped orphan recovery entirely, dropping in-flight/backoff jobs.
+- **M12 FIX (2026-08-18):** every restored job passes through `_indexJob` — this both REBUILDS the in-memory canonicalUrl dedup index after SW eviction and deduplicates a pre-fix snapshot that contains multiple jobs for the same canonicalUrl (the extra ones are skipped with a log). Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (Test 7).
 
 #### `async clearSavedQueue()` — line 1514
 - Removes the local-storage queue entry.
@@ -176,7 +181,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
   2. **Dynamic concurrency**: pull from `autoScaler.getConcurrency()` (540); sleep 100 ms if at cap.
   3. **Burst limiter** (549): if `requestsInBurst >= burstLimit`, sleep until window resets. **F4 (ATP 2026-07-17):** an `if (this.isPaused) break;` sits right after the cooldown `sleep` — a `stop()`/`pause()` during the (up to 15 s) cooldown must not be overrun by the following `shift()`+dispatch (the top-of-loop guard only re-checks next iteration, one job too late).
   4. **Shift next job** (562); on empty + no actives → fire `onQueueEmpty` and break after 100 ms debounce.
-  5. **Domain retry budget** (588): push to `failedJobs` with `reason: 'domain_rate_limited'` if exceeded.
+  5. **Domain retry budget** (588): push to `failedJobs` with `reason: 'domain_rate_limited'` if exceeded. **M12 FIX (2026-08-18):** this exit path bypasses `_executeJob`'s finally, so it releases the job's canonicalUrl dedup key itself (`_unindexJob`) — otherwise the business would never be enqueueable again in this SW life.
   6. **Domain token** (604): if no token, push job back, re-sort by priority (M4-FLAW1), sleep 50 ms.
   7. **Synchronously** `activeJobs.set(job.id, job)` (625, JQ-01 — was `.add(job.id)`) — critical ordering before async dispatch to avoid empty-queue false signal; stores the job object so `saveQueue` can serialize it.
   8. `_persistActiveJob(job)` (fire-and-forget, B6-1).
@@ -191,7 +196,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - **Failure**: `serializeError(error)` (Phase 4 #39 standardization).
   - If `retries < maxRetries`: increment retries, compute the delay — **S8 FIX (2026-08-18):** when the error carries a finite positive `error.retryAfterMs` (the CIRCUIT_OPEN error thrown by `email-scraper-v2`'s breaker gate, carrying the breaker's residual cooldown) that value is honored instead of `calculateBackoff(retries - 1)`; the generic 1-30s backoff would land while the circuit is still open and burn attempts against a gate that cannot pass — then (**S7 FIX 2026-08-18**) set `retryScheduled = true`, add the id to `_backoffJobIds` and **await `_persistActiveJob(job)` BEFORE scheduling the timer** (persist → schedule ordering; the updated retries land in the session ledger, keyed by job.id so repeated failures update rather than duplicate; this is also what makes S8's long dedicated waits eviction-safe). Then schedule a **tracked** `setTimeout` retry. The callback removes the id from `_backoffJobIds`; its `queue.some(j => j.id === retryJobId)` guard prevents double-insert. The timer being tracked is why BG-12's `clear()` fix is needed.
   - Else (terminal): increment `consecutiveFailures`, bump domain retry budget, push to `failedJobs` (`_enforceFailedJobsCap`), check breaker threshold and possibly open it, **persist circuit** (768), `autoScaler.recordResult(false)`, fire `onJobFailed`. **S8 FIX (2026-08-18):** when `error.circuitOpen === true` (retries exhausted because the worker's domain breaker never closed) the failure stays VISIBLE (`stats.failed`, `failedJobs`, `onJobFailed` all still fire — never a silent success) but is NOT fed into `consecutiveFailures` (queue's global circuit), the domain retry budget (domain already gated by the worker breaker) or `autoScaler.recordResult(false)` — feeding it would self-amplify the open circuit (same convention as `email-scraper-v2` ~1355, which skips `recordResult` for blocking errors). Test: `tests/run-s8-circuit-open-retry-node.mjs`.
-- `finally`: `activeJobs.delete(job.id)`, `_unpersistActiveJob(job.id)` **only when `retryScheduled` is false** (S7 FIX — during a backoff window the ledger entry is the sole reference that survives SW eviction; pre-fix the job lived only in the setTimeout closure and an eviction inside the up-to-30s window lost it silently), `autoScaler.evaluate(systemStatus)`, H-3 fallback `onQueueEmpty` fire if this was the last job. No double execution: recovery only runs at boot of a fresh SW (old timers dead), and `_recoverOrphanedActiveJobs` dedups by id. Test: `tests/run-s7-retry-backoff-eviction-node.mjs`.
+- `finally`: `activeJobs.delete(job.id)`, `_unpersistActiveJob(job.id)` **AND `_unindexJob(job)` (M12 — frees the canonicalUrl dedup key so the business is enqueueable again, e.g. Retry Failed) only when `retryScheduled` is false** (S7 FIX — during a backoff window the ledger entry is the sole reference that survives SW eviction; pre-fix the job lived only in the setTimeout closure and an eviction inside the up-to-30s window lost it silently; for M12 the kept claim means the timer's re-add of the SAME job is never treated as a duplicate), `autoScaler.evaluate(systemStatus)`, H-3 fallback `onQueueEmpty` fire if this was the last job. No double execution: recovery only runs at boot of a fresh SW (old timers dead), and `_recoverOrphanedActiveJobs` dedups by id. Test: `tests/run-s7-retry-backoff-eviction-node.mjs`.
 
 #### `_checkDomainRetryBudget(domain)` — line 806
 - Returns true if no budget yet, or window expired (auto-cleans), or `count < max`.
@@ -214,6 +219,13 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `_generateJobId()` — line 1005
 - `job_<ts>_<base36 9-char>` — `substring(2, 11)` after BUG #22 fix from deprecated `substr()`.
 
+#### `_canonicalKeyOfParams(params)` / `_indexJob(job)` / `_unindexJob(job)` / `_unindexJobById(jobId)` — M12 dedup helpers (after `_generateJobId`)
+- **M12 FIX (2026-08-18).** Operate on `_canonicalUrlIndex: Map<canonicalUrl, jobId>` (constructor, next to `_backoffJobIds`), which tracks every typed job whose `params.canonicalUrl` is a non-empty string across queue + activeJobs + retry-backoff windows.
+- `_indexJob` claims the key; returns false when a DIFFERENT job id already holds it (caller skips the job as a duplicate) — used by `addTypedJob`, `loadQueue`, `_recoverOrphanedActiveJobs`, `retryFailedJobs`.
+- `_unindexJob` releases only if the index still maps to THIS job's id (guards a newer legitimate claim); `_unindexJobById` releases by id via linear scan (used by `stop()` for killed backoff timers).
+- Index is in-memory only: dies with SW eviction and is rebuilt by the rehydration paths. `stats.dedupSkipped` counts rejected duplicate enqueues.
+- Exit paths that release a key: `_executeJob` finally (`!retryScheduled`: success / permanent failure / invalid-fn), domain-budget drop in `_processQueue`, `clear()` (full wipe), `stop()` (backoff ids). Test: `tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs`.
+
 #### `async _persistActiveJob(job)` — line 1178 (B6-1 P0)
 - Only persists if `job.persistable && job.type`. Reads current entries (schema-checked), upserts `{ id, type, params, retries, maxRetries, addedAt, domain, startedAt: Date.now(), persistable }`, writes back `{ version: 1, entries }` to `chrome.storage.session[_activeJobsPersistKey]`. Errors logged at debug.
 
@@ -223,7 +235,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 #### `async _recoverOrphanedActiveJobs()` — line 1248
 - Called from `loadQueue` after pending restore.
 - Drops payload on schema mismatch (NSA hardening).
-- Per entry: type-validates `(id, type, startedAt)`; drops if `now - startedAt > 1h`; drops if factory unregistered; bumps `retries+1` and drops if past `maxRetries`; skips if already restored by `loadQueue`; otherwise pushes a reconstructed job with `priority=10` (recovery-first).
+- Per entry: type-validates `(id, type, startedAt)`; drops if `now - startedAt > 1h`; drops if factory unregistered; bumps `retries+1` and drops if past `maxRetries`; skips if already restored by `loadQueue`; **(M12 FIX 2026-08-18)** claims the canonicalUrl via `_indexJob` — a ledger entry whose key is already held by a restored/queued job with a different id is a duplicate and is dropped; otherwise pushes a reconstructed job with `priority=10` (recovery-first).
 - Re-sorts queue by priority. Wipes the storage entry (recovered jobs will re-persist as they execute). Sets `_lastRecoveredOrphanedCount` for telemetry. Returns count.
 
 ## Sub-systems
@@ -358,6 +370,7 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - **HIGH FIX #4 / H-2 / H-3** (475-480, 1531, 788-796) — early-exit state correctness, `initialize()` entry-point, last-job `onQueueEmpty` fallback.
 - **F1** (2026-07-17, lines 90, 233, 244, 279, 531, 536-546, 52-57) — **Circuit-breaker auto-recovery fix**: introduced `_stoppedByCircuit` flag to disambiguate "halt by circuit" from user-initiated "stop/pause". Problem: `stop()` sets `isPaused=true`; circuit-restart timer's guard `if (this.queue.length > 0 && !this.isPaused)` was always false, freezing the queue forever. Solution: `stop()/pause()/start()` clear `_stoppedByCircuit`; circuit-trip path sets it true; restart timer's new guard is `this._stoppedByCircuit` not `!this.isPaused`. User stop during cooldown correctly prevents auto-restart. **Test:** `run-jobqueue-circuit-restart-node.mjs` (5 checks).
 - **F2** (2026-07-17, lines 52-57, 1189-1218, 1227-1242) — **Atomic active-job persistence**: `_persistActiveJob` / `_unpersistActiveJob` RMW on `chrome.storage.session[_activeJobsPersistKey]` were not atomic; concurrent fire-and-forget calls read same snapshot, later `set()` clobbered prior → lost-insert or lost-delete. Solution: dedicated `_activeJobsMutex` (separate from `this.mutex` which is held per entire batch by `_processQueue`, so would defer persist writes and regress B6-1 eviction-safety). **Test:** `run-jobqueue-persist-atomic-node.mjs` (6 checks, exercises REAL JobQueue with Promise.all on 5 concurrent persists).
+- **M12** (2026-08-18, ATOMIC_DATAFLOW_MAP §4) — **canonicalUrl dedup at the queue**: no dedup existed for `params.canonicalUrl`, so sequential close starts, `api_*` starts, or retry-failed overlapping a running start enqueued N jobs for the same business (S6 only closed the concurrent entry-point TOCTOU). Solution: `_canonicalUrlIndex` Map spanning queue+active+backoff; `addTypedJob` rejects a claimed key as a logged no-op (`stats.dedupSkipped`, returns existing id); key released on every job exit (see helper entry above); index rebuilt (and pre-fix duplicate snapshots deduplicated) by `loadQueue`/`_recoverOrphanedActiveJobs`. Pairs with **M13** (background/index.js `email_scrape` factory skips businesses already `emailScraped`). **Test:** `run-m12-m13-canonical-dedup-recovery-skip-node.mjs` (43 checks, real JobQueue + real factory source).
 
 ### Bug / smell to flag for caller
 

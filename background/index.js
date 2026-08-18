@@ -228,6 +228,18 @@ jobQueue.registerJobType('email_scrape', (params) => async () => {
         logger.debug(`[JobQueue] email_scrape: business no longer in DB (deleted between eviction and restore): ${key}`);
         return null;
     }
+    // M13 FIX (2026-08-18): boot recovery re-hydrates jobs from the S7
+    // ledger, but a job that COMPLETED right before SW eviction (fire-and-
+    // forget unpersist never landed) or a partially-completed batch would be
+    // re-executed against a business that is already enriched — a wasted
+    // full re-scrape. The fresh DB read above is the truth: if the business
+    // is already emailScraped, the job is an immediate no-op (same
+    // return-null convention as the deleted-business guard — counts as
+    // succeeded, never retried; pinned by S8 Test 4).
+    if (fresh.emailScraped === true) {
+        logger.debug(`[JobQueue] email_scrape: business already enriched (emailScraped=true), skipping: ${key}`);
+        return null;
+    }
     return await scrapeEmailForBusiness(fresh);
 });
 
