@@ -18,7 +18,16 @@
  *   - 429 / 503: retry up to MAX_RETRIES with exponential backoff.
  *   - Body is HTML (not JSON): treat as soft rate-limit, backoff.
  *   - Three consecutive failures: trip kill-switch, refuse new
- *     requests until reset() is called from ISOLATED side.
+ *     requests. Recovery (M1 FIX 2026-08-18): TEMPORAL HALF-OPEN — after
+ *     `killSwitchCooldownMs` the next legitimate request is attempted as
+ *     a single probe (success => full reset + tripped:false broadcast;
+ *     failure => immediate re-trip with a fresh cooldown) — or the
+ *     MAIN-world console reset hook exposed at the bottom of this file.
+ *     (NB: naming that hook here would hijack the first-match static pin
+ *     in tests/run-detail-fetcher-killswitch-signal-node.mjs.) There is
+ *     deliberately NO ISOLATED-side reset channel: any window message is
+ *     page-forgeable, and a forgeable reset would let a hostile page
+ *     re-open the switch in a loop, defeating its rate-limiting purpose.
  *
  * See `docs/MAPS_DETAIL_FETCH_REVERSE_ENGINEERING.md` for the pb
  * structure decode and the empirical performance baseline.
@@ -74,6 +83,11 @@
         maxRetries: 2,
         backoffBaseMs: 2000,         // 2s, 4s, 8s
         killSwitchAfterFails: 3,     // consecutive failures
+        // M1 FIX (2026-08-18): half-open probe cadence. After this long from
+        // the trip, ONE legitimate request is retried. Anti-abuse budget:
+        // 1 probe (<= maxRetries+1 HTTP attempts) per 120s window — negligible
+        // next to the 3-concurrent continuous traffic available UNtripped.
+        killSwitchCooldownMs: 120000,
     };
 
     // B2-4 FIX (2026-05-10): channel for kill-switch state broadcast.
@@ -88,6 +102,11 @@
     /** Kill switch — set true after N consecutive failures. */
     let killSwitchTripped = false;
     let consecutiveFails = 0;
+    // M1 FIX (2026-08-18): temporal half-open state (closure-private, page-
+    // unreadable). trippedAt anchors the cooldown; probeInflight guarantees
+    // at most ONE half-open probe per window even under racing requests.
+    let killSwitchTrippedAt = 0;
+    let halfOpenProbeInflight = false;
 
     /**
      * S2 FIX (2026-08-18): closure-latched mirror of the extension-side
@@ -397,8 +416,10 @@
     /**
      * Fetch with retry + exponential backoff on rate-limit signals.
      */
-    async function fetchPlaceDetail(payload) {
-        if (killSwitchTripped) {
+    async function fetchPlaceDetail(payload, isHalfOpenProbe = false) {
+        // M1: only the designated half-open probe may run while tripped —
+        // requests queued before the trip are still refused at dequeue time.
+        if (killSwitchTripped && !isHalfOpenProbe) {
             return { ok: false, error: 'kill_switch_tripped' };
         }
         const url = buildDetailUrl(payload);
@@ -410,6 +431,23 @@
             lastResult = result;
             if (result.ok) {
                 consecutiveFails = 0;
+                // M1: half-open probe succeeded — close the breaker fully and
+                // broadcast tripped:false so the UI banner clears (B2-4 parity
+                // with the console reset hook).
+                if (isHalfOpenProbe) {
+                    halfOpenProbeInflight = false;
+                    killSwitchTripped = false;
+                    killSwitchTrippedAt = 0;
+                    try { console.info('[GhostMap detail-fetcher] kill switch reset (half-open probe succeeded)'); } catch { /* ignore */ }
+                    try {
+                        window.postMessage({
+                            type: KILL_SWITCH_CHANNEL,
+                            tripped: false,
+                            consecutiveFails: 0,
+                            timestamp: Date.now()
+                        }, location.origin);
+                    } catch { /* ignore */ }
+                }
                 stats.succeeded++;
                 stats.latencyMs.push(result.latencyMs);
                 if (stats.latencyMs.length > 200) stats.latencyMs.shift();
@@ -433,7 +471,13 @@
         consecutiveFails++;
         stats.failed++;
         if (consecutiveFails >= CONFIG.killSwitchAfterFails) {
+            // M1: (re-)trip. While tripped, consecutiveFails never drops below
+            // the threshold (only success or the reset hook clear it), so a
+            // FAILED half-open probe always lands here: release the probe slot
+            // and re-anchor the cooldown so the next window starts fresh.
             killSwitchTripped = true;
+            killSwitchTrippedAt = Date.now();
+            halfOpenProbeInflight = false;
             try { console.warn('[GhostMap detail-fetcher] kill switch tripped after', consecutiveFails, 'consecutive failures'); } catch { /* ignore */ }
 
             // B2-4 FIX (2026-05-10): broadcast kill-switch state to ISOLATED
@@ -588,7 +632,17 @@
             }, location.origin);
             return;
         }
-        if (killSwitchTripped) {
+        // M1 FIX (2026-08-18): temporal half-open. A tripped switch refuses
+        // requests only until `killSwitchCooldownMs` has elapsed since the
+        // trip; then exactly ONE request per window proceeds as a probe
+        // (claimed after payload validation below, so garbage can never
+        // consume the slot). Success closes the breaker; failure re-trips
+        // with a fresh cooldown. No new page-forgeable channel: a hostile
+        // page spamming forged requests gets at most 1 probe per window
+        // instead of 0 — the rate-limiting purpose of the switch survives.
+        if (killSwitchTripped
+            && (halfOpenProbeInflight
+                || Date.now() - killSwitchTrippedAt < CONFIG.killSwitchCooldownMs)) {
             window.postMessage({
                 type: RESPONSE_CHANNEL,
                 id,
@@ -608,7 +662,11 @@
             return;
         }
         stats.requested++;
-        dispatch(() => fetchPlaceDetail(payload)).then((result) => {
+        // M1: claim the single half-open probe slot (still tripped here means
+        // the cooldown has elapsed — the guard above already returned otherwise).
+        const isHalfOpenProbe = killSwitchTripped;
+        if (isHalfOpenProbe) halfOpenProbeInflight = true;
+        dispatch(() => fetchPlaceDetail(payload, isHalfOpenProbe)).then((result) => {
             window.postMessage({
                 type: RESPONSE_CHANNEL,
                 id,
@@ -644,6 +702,8 @@
     window.__ghostMapDetailFetcherReset = function () {
         killSwitchTripped = false;
         consecutiveFails = 0;
+        killSwitchTrippedAt = 0;        // M1: clear half-open state too
+        halfOpenProbeInflight = false;
         try { console.info('[GhostMap detail-fetcher] kill switch reset'); } catch { /* ignore */ }
 
         // B2-4 FIX (2026-05-10): broadcast reset event so UI can clear the

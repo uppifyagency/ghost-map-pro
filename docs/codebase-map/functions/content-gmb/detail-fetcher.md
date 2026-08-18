@@ -35,12 +35,17 @@ flips to `true` on first run; subsequent re-injection is a no-op.
     of kill-switch state to ISOLATED → SW → sidepanel
 - **CONFIG** (L62–L70) — `concurrency: 3`, jitter `50–150 ms`,
   `timeoutMs: 10000`, `maxRetries: 2`, `backoffBaseMs: 2000`
-  (2 s / 4 s / 8 s), `killSwitchAfterFails: 3`.
+  (2 s / 4 s / 8 s), `killSwitchAfterFails: 3`,
+  `killSwitchCooldownMs: 120000` (M1 half-open probe cadence).
 - **queue** `[]` and **inflight** `0` (L78–L79) — concurrency limiter.
 - **killSwitchTripped** (L82) — `boolean`, in-memory only (NOT
   `chrome.storage.session` — per-page-load).
 - **consecutiveFails** (L83) — counter, reset to 0 on any success
   (L353).
+- **killSwitchTrippedAt** + **halfOpenProbeInflight** (M1 FIX
+  2026-08-18) — closure-private half-open state: the trip timestamp
+  anchoring the cooldown, and a boolean guaranteeing at most ONE
+  half-open probe per window even under racing requests.
 - **extensionConfigEnabled** (S2 FIX 2026-08-18) — closure-latched
   boolean mirror of the ISOLATED-side enablement, deny-by-default until
   the `gmp:detail:config-state` push arrives.
@@ -187,17 +192,28 @@ None as exports (IIFE, no module system). Surface is:
   - 400 with HTML body → `rateLimited: false`, non-retryable
 
 ### Retry + kill-switch (L341–L392)
-- `fetchPlaceDetail(payload)` (L341–L392) — top-level retry loop.
+- `fetchPlaceDetail(payload, isHalfOpenProbe = false)` (L341–L392) —
+  top-level retry loop.
   - Short-circuits with `{ok:false, error:'kill_switch_tripped'}` if
-    killSwitchTripped is set (L342–L344).
+    killSwitchTripped is set AND the call is not the designated M1
+    half-open probe — requests queued before the trip are still refused
+    at dequeue time.
   - Retries up to `CONFIG.maxRetries = 2` (so 3 total attempts).
     Exponential backoff `backoffBaseMs * 2^(attempt-1)` → 2 s, 4 s, 8 s
     (L369).
   - Non-retryable: `status === 400 && !rateLimited` (L360).
-  - On success: `consecutiveFails = 0`, push latency (L353–L357).
+  - On success: `consecutiveFails = 0`, push latency (L353–L357). If the
+    call was a half-open probe (M1): breaker fully closed —
+    `killSwitchTripped = false`, `killSwitchTrippedAt = 0`, probe slot
+    released, and a `tripped:false` KILL_SWITCH_CHANNEL broadcast so the
+    UI banner clears (B2-4 parity with the console reset hook).
   - On terminal failure: `consecutiveFails++`, when it hits
-    `killSwitchAfterFails = 3` → set `killSwitchTripped = true` and
-    broadcast `KILL_SWITCH_CHANNEL` postMessage (L374–L389, B2-4).
+    `killSwitchAfterFails = 3` → set `killSwitchTripped = true`,
+    re-anchor `killSwitchTrippedAt = Date.now()`, release the probe slot,
+    and broadcast `KILL_SWITCH_CHANNEL` postMessage (B2-4). Invariant:
+    while tripped `consecutiveFails` never drops below the threshold, so
+    a FAILED half-open probe always re-enters this block → immediate
+    re-trip with a fresh cooldown (constant, no growing backoff).
 
 ### Concurrency limiter (L395–L418)
 - `dispatch(task)` (L395–L407) — enqueues `task` (with resolve
@@ -242,9 +258,14 @@ None as exports (IIFE, no module system). Surface is:
     replies `{ok:false, error:'feature_disabled'}`, ZERO fetch. Pre-fix the
     flag only gated the ISOLATED sender, so any well-formed forged page
     message drove an authenticated fetch even with the feature disabled.
-  - kill-switch — if `killSwitchTripped`, replies
+  - kill-switch — if `killSwitchTripped` AND (a probe is already in
+    flight OR the M1 cooldown has not elapsed), replies
     `{ok:false, error:'kill_switch_tripped'}` at the handler (previously
-    only inside `fetchPlaceDetail`).
+    only inside `fetchPlaceDetail`). If the cooldown HAS elapsed, the
+    request proceeds and — after SEC-01 validation, so garbage can never
+    consume the slot — is claimed as the single half-open probe
+    (`halfOpenProbeInflight = true`, passed to
+    `fetchPlaceDetail(payload, true)`).
   Honest threat model (documented inline): a page script that knows the
   extension internals can still re-open the gate (window flag,
   localStorage, or forging the config-state push) — the documented console
@@ -267,6 +288,19 @@ None as exports (IIFE, no module system). Surface is:
   **Not persisted** to `chrome.storage.session` — a content-script
   reload (page navigation, extension reload) resets it implicitly.
   Manual reset via `window.__ghostMapDetailFetcherReset()` (L505).
+- **Recovery (M1 FIX 2026-08-18, temporal half-open):** after
+  `killSwitchCooldownMs = 120 s` from the trip, the next legitimate
+  (validated) request is attempted as a single probe: success ⇒ full
+  reset + `tripped:false` broadcast; failure ⇒ immediate re-trip with a
+  fresh cooldown. Constant cooldown, no growing backoff. Deliberately NO
+  ISOLATED-side reset channel (page-forgeable ⇒ would defeat the
+  rate-limit); anti-abuse budget: a hostile page spamming forged
+  requests at a tripped switch gets at most 1 probe (≤3 HTTP attempts
+  with retries) per 120 s window instead of 0 — negligible vs the
+  3-concurrent continuous traffic available while untripped. The header
+  comment previously claimed a nonexistent "reset() called from
+  ISOLATED"; corrected. Test:
+  `tests/run-m1-killswitch-halfopen-node.mjs` (23 assert).
 - **Broadcast:** B2-4 fix (L378–L389, 2026-05-10). Pre-fix the trip
   was silent — sidepanel kept showing "scraping in progress" while
   all enrichments returned `kill_switch_tripped`.
@@ -282,6 +316,13 @@ None as exports (IIFE, no module system). Surface is:
   `chrome.runtime` access).
 
 ## Fixes referenced
+- **M1** (2026-08-18, reliability): temporal half-open recovery for the
+  kill-switch — closure-private `killSwitchTrippedAt` +
+  `halfOpenProbeInflight`, `CONFIG.killSwitchCooldownMs = 120000`; one
+  validated probe per window, success ⇒ reset + `tripped:false`
+  broadcast, failure ⇒ re-trip with fresh cooldown; console reset hook
+  unchanged; lying header comment ("reset() from ISOLATED") corrected.
+  Pinned by `tests/run-m1-killswitch-halfopen-node.mjs`.
 - **S2** (2026-08-18, security): request handler re-checks feature flag +
   kill-switch on every `gmp:detail:request` (defence in depth vs forged
   same-page messages); new `gmp:detail:config-state` ISOLATED→MAIN bridge
