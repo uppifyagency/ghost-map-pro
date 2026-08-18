@@ -101,6 +101,38 @@ const PENDING_BUSINESSES_KEY = 'gmp:pending_businesses';
 const PENDING_BUSINESSES_CAP = 100;
 let _flushingPendingBusinesses = false;
 
+// ─── S4 FIX (2026-08-18): cross-tab lock for every queue RMW ──────────────
+// The single-flight flag above is PER-TAB. With 2 Maps tabs on the same
+// origin, tab A's flush (read → send → rewrite) raced tab B's append
+// (read-modify-write): whichever wrote last erased the other's entries.
+// Fix: every read-modify-write of the key — append AND the flush's final
+// write — runs under an exclusive, origin-scoped Web Lock (navigator.locks:
+// cross-tab, FIFO grant order, auto-released if the holding tab dies).
+// The lock is held ONLY around the synchronous localStorage sections, never
+// across the sendMessage awaits — otherwise a concurrent tab's append would
+// block for minutes during a drain (and be lost if that tab closed while
+// waiting). Data format is unchanged (compatible with queues already
+// persisted by older versions).
+// Fallback: if navigator.locks is unavailable (very old Chrome / exotic
+// context), run the section directly — exactly the pre-S4 per-tab behavior.
+const PENDING_BUSINESSES_LOCK = 'gmp:pending_businesses:lock';
+async function _withQueueLock(fn) {
+    const locks = globalThis.navigator?.locks;
+    if (!locks || typeof locks.request !== 'function') return fn();
+    let started = false;
+    try {
+        return await locks.request(PENDING_BUSINESSES_LOCK, () => {
+            started = true;
+            return fn();
+        });
+    } catch (err) {
+        if (started) throw err; // fn itself threw — propagate
+        // Lock machinery failed before running fn (e.g. document not fully
+        // active) — degrade to the per-tab behavior rather than lose data.
+        return fn();
+    }
+}
+
 function _readPendingBusinesses() {
     try {
         const raw = localStorage.getItem(PENDING_BUSINESSES_KEY);
@@ -130,12 +162,19 @@ function _writePendingBusinesses(arr) {
 }
 
 function _appendPendingBusiness(business) {
-    const pending = _readPendingBusinesses();
-    pending.push({ business, ts: Date.now() });
-    _writePendingBusinesses(pending);
-    if (pending.length >= PENDING_BUSINESSES_CAP) {
-        logger.warn(`[B2-7] Pending businesses queue at cap (${PENDING_BUSINESSES_CAP}); oldest entries will be dropped`);
-    }
+    // S4 FIX: the read-modify-write runs under the cross-tab lock so a
+    // concurrent flush rewrite (or append) in another tab can't erase it.
+    // Returns a promise that never rejects (fn is fully try/catch'd inside
+    // read/write; lock failures degrade to a direct run) — callers may
+    // stay fire-and-forget.
+    return _withQueueLock(() => {
+        const pending = _readPendingBusinesses();
+        pending.push({ business, ts: Date.now() });
+        _writePendingBusinesses(pending);
+        if (pending.length >= PENDING_BUSINESSES_CAP) {
+            logger.warn(`[B2-7] Pending businesses queue at cap (${PENDING_BUSINESSES_CAP}); oldest entries will be dropped`);
+        }
+    });
 }
 
 // ─── S3 FIX (2026-08-18): response-status taxonomy ────────────────────────
@@ -206,7 +245,28 @@ async function flushPendingBusinesses() {
                 remaining.push(item);
             }
         }
-        _writePendingBusinesses(remaining);
+        // S4 FIX: the final write is a lock-protected MERGE, not a blind
+        // rewrite. Between our snapshot read above and this point, another
+        // tab (or this tab's own append path) may have appended entries to
+        // the shared key; a blind rewrite with `remaining` would erase them.
+        // Under the lock: re-read the key, keep every entry that was NOT in
+        // our flushed snapshot (identity by JSON — entries are {business,ts}
+        // and ts is ms-precision, so collisions are negligible; a false
+        // positive only drops an exact byte-identical duplicate, which is
+        // benign because business_found is an idempotent upsert), then write
+        // remaining (old, FIFO order preserved) followed by those new
+        // appends (newer, so last). _writePendingBusinesses re-applies the
+        // cap-100 (drops oldest first). Entries stayed persisted throughout
+        // the send phase — a tab killed mid-drain loses nothing (re-sends
+        // self-heal as 'duplicate'). Web Locks auto-release if the holding
+        // tab dies inside the critical section.
+        await _withQueueLock(() => {
+            const current = _readPendingBusinesses();
+            const flushedSnapshot = new Set(pending.map((e) => JSON.stringify(e)));
+            const appendedMeanwhile = current.filter((e) => !flushedSnapshot.has(JSON.stringify(e)));
+            remaining.push(...appendedMeanwhile);
+            _writePendingBusinesses(remaining);
+        });
         if (remaining.length === 0) {
             logger.info('[B2-7] Pending queue drained successfully');
         } else {

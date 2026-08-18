@@ -23,7 +23,12 @@ durable queue, and tears down on unload.
 - `PENDING_BUSINESSES_CAP = 100` (L118) — FIFO cap on queue length
   (~100 KB JSON, well below the 5 MB localStorage quota).
 - `_flushingPendingBusinesses` (L119) — single-flight guard for the queue
-  drainer.
+  drainer. **Per-tab only** — cross-tab exclusion is provided by the S4
+  Web Lock below.
+- `PENDING_BUSINESSES_LOCK = 'gmp:pending_businesses:lock'` (S4 FIX
+  2026-08-18) — name of the exclusive, origin-scoped Web Lock
+  (`navigator.locks`) that serializes every read-modify-write of the
+  queue key across tabs.
 - `_pendingBusinessesFlushInterval` (L275) — handle for the 60 s periodic
   drain timer; cleared by `_teardownFlushInterval` on `pagehide` /
   `beforeunload` (CO-5 fix, L288–L296).
@@ -67,8 +72,17 @@ and side-effects of module evaluation.
 - `_writePendingBusinesses(arr)` (L134–L147) — FIFO-caps the array to
   `PENDING_BUSINESSES_CAP` (keeps the **newest** entries on overflow,
   L138–L140), JSON-serializes, swallows quota-exceeded errors.
-- `_appendPendingBusiness(business)` (L149–L156) — RMW pattern. Logs a
-  warning when cap is hit.
+- `_withQueueLock(fn)` (S4 FIX 2026-08-18) — runs `fn` under the
+  exclusive cross-tab Web Lock `PENDING_BUSINESSES_LOCK`. Falls back to
+  a direct `fn()` call (pre-S4 per-tab behavior) when `navigator.locks`
+  is unavailable or the lock request itself fails before `fn` ran;
+  exceptions thrown BY `fn` still propagate. Web Locks auto-release if
+  the holding tab dies. The lock is held only around synchronous
+  localStorage sections, never across `sendMessage` awaits.
+- `_appendPendingBusiness(business)` — RMW pattern, now wrapped in
+  `_withQueueLock` (S4 FIX) so a concurrent flush rewrite or append in
+  another tab can't erase the entry. Returns a never-rejecting promise;
+  callers stay fire-and-forget. Logs a warning when cap is hit.
 - `_isDeliveredResponse(response)` + `DELIVERED_STATUSES` (S3 FIX
   2026-08-18) — response-status taxonomy for `business_found` replies.
   DELIVERED (dequeue): `saved`, `duplicate`, `rejected` (M2-SEC1
@@ -85,6 +99,18 @@ and side-effects of module evaluation.
   short-circuits: re-queues all remaining entries untouched and stops
   (each init-gated send blocks ~10 s in the SW's `_waitForInit`, so a
   full drain would hold the single-flight lock for minutes).
+  **S4 FIX (2026-08-18): the final write is a lock-protected MERGE, not
+  a blind rewrite.** The snapshot read at the top is a plain (atomic)
+  read; sends happen OUTSIDE the lock; then, under `_withQueueLock`, the
+  key is re-read and every entry not in the flushed snapshot (identity
+  by `JSON.stringify` of the `{business, ts}` record) is appended after
+  `remaining` — so appends landed cross-tab (or same-tab) during the
+  send phase survive, FIFO is preserved (old remaining first, new
+  appends last) and `_writePendingBusinesses` re-applies the cap-100.
+  Entries stay persisted for the whole send phase (no clear-then-send),
+  so a tab killed mid-drain loses nothing; re-sends self-heal as
+  `duplicate`. Pre-fix, tab A's rewrite erased tab B's concurrent
+  append (per-tab single-flight gave no cross-tab exclusion).
   Logs `drained successfully` or `Partial drain: N pending`.
 
 ### Send-with-retry (L194–L258)
@@ -149,6 +175,20 @@ multi-hour Maps sessions.
   only `saved` / `duplicate` / `rejected` dequeue. Flush short-circuits
   on `init_pending`. Test: `tests/run-s3-pending-queue-status-node.mjs`
   (16 checks, real-module import under mocked chrome/localStorage/DOM).
+- **S4** (2026-08-18): cross-tab localStorage race on the durable queue.
+  The per-tab single-flight flag gave no exclusion across tabs: tab A's
+  flush rewrote the whole key with `remaining`, erasing tab B's
+  concurrent `_appendPendingBusiness` (or vice versa). Fix: every queue
+  RMW (append + flush final write) runs under the exclusive cross-tab
+  Web Lock `gmp:pending_businesses:lock` via `_withQueueLock`; the
+  flush's final write became a merge (`remaining ++ (current −
+  flushed-snapshot)`) computed under the lock. The lock never spans the
+  `sendMessage` I/O. Data format unchanged; graceful fallback to per-tab
+  behavior when `navigator.locks` is absent. Test:
+  `tests/run-s4-cross-tab-queue-lock-node.mjs` (17 checks: interleaved
+  cross-tab append survives, FIFO after merge, init_pending
+  short-circuit non-regression, cap-100 after merge, both RMWs take the
+  lock, deadlock watchdog for lock-across-I/O, no-locks fallback).
 
 ## Dead code / unused exports
 - `force_collect_all`, `get_status`, `reset` message actions + `getStatus()` /
