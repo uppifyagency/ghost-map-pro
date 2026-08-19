@@ -343,7 +343,7 @@ const _TURBO_DEFAULTS = Object.freeze({
     searches: [],
     startTime: null,
     consecutiveLowYield: 0,
-    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
+    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0 },
     config: {}
 });
 
@@ -361,7 +361,7 @@ const _turboInMemory = {
     searches: [],
     startTime: null,
     consecutiveLowYield: 0,
-    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
+    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0 },
     config: {},
     openTabs: new Set()
 };
@@ -750,11 +750,18 @@ function resetTurboState() {
     _turboInMemory.isPaused = false;
     _turboInMemory.startTime = null;
     _turboInMemory.consecutiveLowYield = 0;
+    // Census 2026-08-19 (§5.11): the phantom email counter (`with…Email: 0`)
+    // was removed from this stats shape — initialized/reset but never
+    // incremented (_applyBatchStatsToTurbo omits it: emails arrive in the
+    // LATER enrichment phase, not during area search) and never read
+    // (area-search-modal shows withWebsite/withPhone; the sidepanel's email
+    // stat is the separate DB aggregate from lib/db.js getStats). Deliberately
+    // NOT spelled out here: tests/run-census-dead-code-node.mjs greps this
+    // file for the bare identifier to prevent resurrection.
     _turboInMemory.stats = {
         businessesFound: 0,
         withWebsite: 0,
-        withPhone: 0,
-        withEmail: 0
+        withPhone: 0
     };
     _turboInMemory.config = {};
     _turboInMemory.openTabs = new Set();

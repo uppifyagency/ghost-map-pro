@@ -149,19 +149,11 @@
         );
     }
 
-    /**
-     * Strip XSSI prefix `)]}'\n` and parse JSON.
-     * Returns null on parse failure (caller treats as rate-limit / shape change).
-     */
-    function parseXssiJson(text) {
-        if (typeof text !== 'string') return null;
-        if (!text.startsWith(")]}'")) return null;
-        try {
-            return JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
-        } catch {
-            return null;
-        }
-    }
+    // Census 2026-08-19 (§5.2): parseXssiJson removed — zero call sites.
+    // The detail flow never parses the XSSI-JSON body structurally; it uses
+    // regex extraction on the raw text (extractFieldsFromBody below), which
+    // is deliberate: the JSPB shape drifts between place types.
+    // Pinned by tests/run-census-dead-code-node.mjs.
 
     /**
      * Extract fields from the place-detail response. Uses regex on the

@@ -412,3 +412,11 @@ il post-loop è l'unica sede di counting. Test:
 `tests/run-ct1-detail-fetcher-killswitch-double-increment-node.mjs`
 (12/12). Test di kill-switch signal pre-esistente (53 assert) ancora
 verde. Vedi `docs/codebase-map/FINDINGS.md` Appendix C.
+
+## Census §5.2 (2026-08-19)
+
+`parseXssiJson` rimossa (zero call site, warning eslint `no-unused-vars`): il
+flusso detail non ha mai parsato il body XSSI-JSON strutturalmente — usa regex
+su testo raw (`extractFieldsFromBody`), scelta deliberata per la fragilità
+dello shape JSPB. Tombstone comment lasciato in sede (~riga 152). Pin
+anti-resurrezione: `tests/run-census-dead-code-node.mjs`.

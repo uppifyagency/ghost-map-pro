@@ -28,7 +28,6 @@ import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
 // CURRENT record inside one readwrite tx and applies only this job's `updates`.
 import { updateBusinessMerge } from '../lib/db.js';
 import { buildBusinessUpdates, mergeSocialLinks, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js'; // PIVA-01, BUG-3, S8
-import { setupOffscreenDocument } from './offscreen-manager.js'; // HIGH FIX #5
 // B4-1: SessionPool no longer eager-imported — resolved lazily via _getPool()
 // from ServiceContainer to preserve restoreFromStorage semantics. The unused
 // getSessionPool/initializeSessionPool/setSessionPoolForStats imports are
@@ -1429,60 +1428,14 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
     }
 }
 
-/**
- * Parse HTML in offscreen document with guaranteed initialization (HIGH FIX #5)
- * @param {string} html - Raw HTML content to parse
- * @param {string} url - Source URL of the HTML (for context)
- * @param {(html: string, url: string) => {emails: string[], socialLinks: Object, contactLinks?: string[], title?: string}} parseHTMLDirect - Fallback parser function if offscreen fails
- * @returns {Promise<{emails: string[], socialLinks: Object, contactLinks?: string[], title?: string}>} Parsed result containing emails and social links
- * @throws {Error} If both offscreen and direct parsing fail
- */
-export async function parseHTMLInOffscreen(html, url, parseHTMLDirect) {
-    // HIGH FIX #5: Ensure offscreen document exists before sending message
-    try {
-        await setupOffscreenDocument();
-    } catch (setupError) {
-        logger.warn('[OFFSCREEN] Setup failed, using direct parsing:', setupError.message);
-        return parseHTMLDirect(html, url);
-    }
-
-    // B4-5 fix: clear the race-timer on the success path so we don't leak
-    // a 10 s closure for every successful parse. On 200+ concurrent parses
-    // this previously added ~2 MB peak memory + a wasted CPU tick when the
-    // already-resolved race timer fired uselessly.
-    let parseTimeoutId;
-    const timeoutPromise = new Promise((_, reject) => {
-        parseTimeoutId = setTimeout(
-            () => reject(new Error('Offscreen timeout after 10s')),
-            10000
-        );
-    });
-
-    try {
-        // HIGH FIX #5: Add timeout to prevent hanging
-        const response = await Promise.race([
-            chrome.runtime.sendMessage({
-                action: 'parse_html',
-                target: 'offscreen',
-                payload: { html, url }
-            }),
-            timeoutPromise
-        ]);
-
-        if (response && response.success && response.source === 'offscreen') {
-            return response.data;
-        } else {
-            logger.warn('[OFFSCREEN] Invalid response, using direct parsing fallback');
-            return parseHTMLDirect(html, url);
-        }
-    } catch (error) {
-        logger.warn('[OFFSCREEN] Error, using direct parsing fallback:', error.message);
-        return parseHTMLDirect(html, url);
-    } finally {
-        // Always clear — success and error paths both pass through.
-        if (parseTimeoutId) clearTimeout(parseTimeoutId);
-    }
-}
+// Census 2026-08-19 (§5.8): the exported `parseHTMLInOffscreen` duplicate that
+// lived here was removed. Its only importer was an alias in background/index.js
+// that was never called; the parser actually used at runtime is the local
+// `parseHTMLInOffscreen` in background/index.js (15s timeout, requestId
+// correlation) — this copy had drifted to a 10s timeout and no correlation,
+// a latent behavior fork had anyone wired it in. Offscreen parsing enters this
+// module only via the `parseHTMLInOffscreenWrapper` parameter of
+// scrapeEmailForBusiness. Pinned by tests/run-census-dead-code-node.mjs.
 
 /**
  * Scrape emails from a business website using SEQUENTIAL page visiting strategy
@@ -1631,12 +1584,16 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
             anyPageFetchedClean = true;   // R5-2: la homepage è stata fetchata (policy-permessa)
             logger.info(`[P0 OPTIMIZATION] ⚡ Homepage fetched in ${homepageFetchTime}ms, parsing while sitemap resolves...`);
 
-            // Check for Cloudflare on homepage
-            if (isCloudflareChallenge(homepageHtml)) {
-                logger.warn(`⚠ [CLOUDFLARE] Challenge detected on homepage`);
-                throw new Error('CLOUDFLARE_PROTECTED');
-            }
-
+            // Census 2026-08-19 (§5.7): the Cloudflare re-check that lived here
+            // was removed as UNREACHABLE. homepageHtml comes exclusively from
+            // fetchWebsiteHTML(), whose single `return html` is preceded by the
+            // same isCloudflareChallenge(html) guard — a challenge page always
+            // THROWS the accounted CLOUDFLARE_PROTECTED (circuit failure +
+            // stats + 5min band) before reaching this caller. Had this branch
+            // ever fired, its raw `throw new Error('CLOUDFLARE_PROTECTED')`
+            // would have bypassed that accounting (no _accountedFetchError tag),
+            // double-counting in the catch below with the wrong DEFAULT band.
+            // Pinned by tests/run-census-dead-code-node.mjs.
             const homepageResult = await parseHTMLInOffscreenWrapper(homepageHtml, homepageUrl);
 
             // Capture Italian tax codes from homepage
@@ -2312,7 +2269,6 @@ export default {
     getSessionHeaders,
     isCloudflareChallenge,
     fetchWebsiteHTML,
-    parseHTMLInOffscreen,
     scrapeEmailForBusiness,
     // Crawlee-inspired exports
     getCrawlerStats,

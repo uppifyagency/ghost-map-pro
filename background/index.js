@@ -61,8 +61,7 @@ import { PerformanceMonitor } from './PerformanceMonitor.js';
 import {
     isValidScrapableUrl,
     scrapeEmailForBusiness as scrapeEmailForBusinessModule,
-    fetchWebsiteHTML,
-    parseHTMLInOffscreen as parseHTMLInOffscreenModule
+    fetchWebsiteHTML
 } from './email-scraper-v2.js';
 import {
     exportData as exportDataModule,
@@ -243,8 +242,10 @@ jobQueue.registerJobType('email_scrape', (params) => async () => {
     return await scrapeEmailForBusiness(fresh);
 });
 
-// Track offscreen document state
-let offscreenCreating = null;
+// Census 2026-08-19 (§5.6): the `offscreenCreating` shadow that lived here was
+// removed — it was declared and never used. The REAL single-flight creation
+// lock is background/offscreen-manager.js's module-scoped `offscreenCreating`.
+// Pinned by tests/run-census-dead-code-node.mjs.
 
 // PHASE 3 FIX #24: Progress tracking
 //
@@ -1075,6 +1076,8 @@ async function handleMessage(message, sender) {
                 };
             }
 
+            // @api-surface (census 2026-08-19): no UI caller — console/recovery
+            // endpoint, kept deliberately (see run-census-dead-code-node.mjs §5.5).
             // SAVE-DLQ (2026-05-28): drain the save dead-letter queue on demand.
             // Single-attempt (retry:false), budgeted inside drainDeadLetter so a
             // large queue can't stall. Mirrors retry_failed_businesses below.
@@ -1429,6 +1432,9 @@ async function handleMessage(message, sender) {
                 }
             }
 
+            // @deprecated 2026-08-19 (census): no UI caller — the storage modal
+            // moved to the ID-batch flow (get_old_business_ids +
+            // delete_business_batch). Kept as console/API surface.
             case 'get_all_businesses':
                 // AUDIT FIX: Added error handling and consistent response format
                 try {
@@ -1501,11 +1507,14 @@ async function handleMessage(message, sender) {
             case API_MESSAGE_TYPES.API_HEALTH_CHECK:
                 return ExportAPI.handleApiMessage(message, sender);
 
+            // @api-surface (census 2026-08-19): no UI caller — external-integration
+            // key management, reachable from console/tooling. Kept deliberately.
             case 'api_get_key':
                 // Get or create API key for external integrations
                 const apiKey = await ExportAPI.getOrCreateApiKey();
                 return { success: true, apiKey };
 
+            // @api-surface (census 2026-08-19): no UI caller — see api_get_key.
             case 'api_regenerate_key':
                 // Regenerate API key (invalidates old key)
                 const newApiKey = await ExportAPI.regenerateApiKey();

@@ -1727,7 +1727,14 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             }
             break;
 
-        case 'newBusiness':
+        // Census 2026-08-19 (§5.4): orphan aliases removed from this dispatcher —
+        // no sender anywhere in the repo emitted: newBusiness, emailFound,
+        // emailScrapeProgress, email_scrape_progress, websiteProgress,
+        // website_progress, websiteExtractionComplete, website_extraction_complete,
+        // scrapingFailed, scraping_failed, statsUpdate, stats_update.
+        // Live equivalents kept below: business_found, email_found,
+        // scraping_progress, website_extraction_progress/finished.
+        // Pinned by tests/run-census-dead-code-node.mjs.
         case 'business_found':
 
             addActivity({
@@ -1738,7 +1745,6 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             loadStats();
             break;
 
-        case 'emailFound':
         case 'email_found':
             // UI-03 FIX (2026-06-09): the SW broadcasts the address under
             // payload.email (background/index.js:1914); read that first so the
@@ -1751,8 +1757,6 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             loadStats();
             break;
 
-        case 'emailScrapeProgress':
-        case 'email_scrape_progress':
         case 'scraping_progress':  // FIX: This is what background actually sends
             // Handle both flat and nested payload formats
             const progressData = message.payload || message;
@@ -1813,37 +1817,6 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             state._lastCircuitOpen = nowCircuitOpen;
             break;
         }
-
-        case 'websiteProgress':
-        case 'website_progress':
-            updateWebsiteProgress({
-                current: message.current || 0,
-                total: message.total || 0,
-                percent: message.percent || 0,
-                message: message.message
-            });
-            break;
-
-        case 'websiteExtractionComplete':
-        case 'website_extraction_complete':
-            state.isExtractingWebsites = false;
-            showToast(`✓ Website extraction complete`, 'success');
-            loadStats();
-            break;
-
-        case 'scrapingFailed':
-        case 'scraping_failed':
-            addActivity({
-                name: message.url || message.business?.title || 'Unknown',
-                status: 'error',
-                detail: message.error || 'failed'
-            });
-            break;
-
-        case 'statsUpdate':
-        case 'stats_update':
-            updateStats(message.stats || message);
-            break;
 
         // ============================================
         // CRITICAL FIX: 8 Missing Message Handlers

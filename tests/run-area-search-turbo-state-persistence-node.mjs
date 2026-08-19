@@ -50,7 +50,7 @@ const _TURBO_DEFAULTS = Object.freeze({
     searches: [],
     startTime: null,
     consecutiveLowYield: 0,
-    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
+    stats: { businessesFound: 0, withWebsite: 0, withPhone: 0 },
     config: {}
 });
 
@@ -68,7 +68,7 @@ function makeTurboState() {
         searches: [],
         startTime: null,
         consecutiveLowYield: 0,
-        stats: { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 },
+        stats: { businessesFound: 0, withWebsite: 0, withPhone: 0 },
         config: {},
         openTabs: new Set()
     };
@@ -265,7 +265,7 @@ console.log('\nGroup 5: Type validation (NSA threat model)');
     check('totalBatches=42 accepted (valid number)', mem.totalBatches, 42);
     check('searches=string rejected, default used', mem.searches, []);
     checkTrue('openTabs falls back to empty Set', mem.openTabs instanceof Set && mem.openTabs.size === 0);
-    check('stats=null rejected, default used', mem.stats, { businessesFound: 0, withWebsite: 0, withPhone: 0, withEmail: 0 });
+    check('stats=null rejected, default used', mem.stats, { businessesFound: 0, withWebsite: 0, withPhone: 0 });
 }
 
 // Group 6: Array round-trip for openTabs
