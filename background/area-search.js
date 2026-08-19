@@ -334,6 +334,9 @@ const _TURBO_DEFAULTS = Object.freeze({
     isRunning: false,
     isPaused: false,
     currentBatch: 0,
+    // M17-3: batches sliced away by the H-002 memory cleanup (which resets
+    // the currentBatch cursor). Display counter = currentBatch + batchesTrimmed.
+    batchesTrimmed: 0,
     totalBatches: 0,
     completedSearches: 0,
     totalSearches: 0,
@@ -351,6 +354,7 @@ const _turboInMemory = {
     isRunning: false,
     isPaused: false,
     currentBatch: 0,
+    batchesTrimmed: 0, // M17-3: see _TURBO_DEFAULTS
     totalBatches: 0,
     completedSearches: 0,
     totalSearches: 0,
@@ -728,6 +732,7 @@ function _makeRunLoopSentinel() {
 function resetTurboState() {
     _turboInMemory.searches = [];
     _turboInMemory.currentBatch = 0;
+    _turboInMemory.batchesTrimmed = 0; // M17-3: no carry-over between runs
     _turboInMemory.totalBatches = 0;
     _turboInMemory.completedSearches = 0;
     _turboInMemory.totalSearches = 0;
@@ -1022,8 +1027,30 @@ async function startTurboV3(config) {
         return { status: 'error', message: `Location not found: ${city}` };
     }
 
+    // M17-2 FIX (2026-08-19): 6.9 km (= GOOGLE_EFFECTIVE_RADIUS_KM 4 × √3,
+    // hex-packing minimum for Maps' ~4 km effective result radius) is the real
+    // minimum the grid can honor. Pre-fix, validation accepted spacing >= 5
+    // and generateGrid raised anything lower IN SILENCE — a user asking 5 km
+    // got 6.9 km cells with zero signal. Clamp HERE, visibly: console warn +
+    // area_search_warning broadcast (generic {message} shape already rendered
+    // by the modal banner and the sidepanel toast/Activity Feed).
+    // generateGrid keeps its own Math.max as defense-in-depth.
+    const effectiveSpacingKm = Math.max(spacingKm, GRID_OPTIMIZER.MIN_OPTIMAL_SPACING);
+    if (effectiveSpacingKm > spacingKm) {
+        console.warn(`[GRID_OPTIMIZER] Requested spacing ${spacingKm}km is below the effective minimum ${GRID_OPTIMIZER.MIN_OPTIMAL_SPACING}km (each Maps search covers ~${GRID_OPTIMIZER.GOOGLE_EFFECTIVE_RADIUS_KM}km) — using ${effectiveSpacingKm}km`);
+        chrome.runtime.sendMessage({
+            action: 'area_search_warning',
+            payload: {
+                type: 'spacing_clamped',
+                requestedKm: spacingKm,
+                effectiveKm: effectiveSpacingKm,
+                message: `Grid spacing ${spacingKm} km è sotto il minimo effettivo ${GRID_OPTIMIZER.MIN_OPTIMAL_SPACING} km (ogni ricerca Maps copre ~${GRID_OPTIMIZER.GOOGLE_EFFECTIVE_RADIUS_KM} km): la griglia userà ${effectiveSpacingKm} km`
+            }
+        }).catch(() => { });
+    }
+
     // Generate grid
-    const points = generateGrid(coords.lat, coords.lon, radiusKm, spacingKm);
+    const points = generateGrid(coords.lat, coords.lon, radiusKm, effectiveSpacingKm);
     console.log(`📐 ${points.length} grid points`);
 
     // Generate searches
@@ -1049,6 +1076,7 @@ async function startTurboV3(config) {
         isRunning: true,
         isPaused: false,
         currentBatch: 0,
+        batchesTrimmed: 0, // M17-3: fresh monotonic display offset per run
         totalBatches,
         completedSearches: 0,
         totalSearches: searches.length,
@@ -2207,7 +2235,14 @@ async function runTurboV3() {
                 if (processedCount < TURBO_STATE.searches.length) {
                     // Only keep remaining searches, clear processed ones
                     TURBO_STATE.searches = TURBO_STATE.searches.slice(processedCount);
-                    TURBO_STATE.currentBatch = 0;  // Reset batch counter
+                    // M17-3 FIX (2026-08-19): currentBatch is BOTH the run-loop
+                    // cursor into `searches` and the value the progress UI shows.
+                    // Resetting the cursor made the batch counter jump BACKWARDS
+                    // every 5 batches (e.g. 5/20 → 0/15). Accumulate the trimmed
+                    // batches so broadcastProgress can keep the display monotonic
+                    // (cursor + batchesTrimmed). The cleanup itself is unchanged.
+                    TURBO_STATE.batchesTrimmed = (TURBO_STATE.batchesTrimmed || 0) + TURBO_STATE.currentBatch;
+                    TURBO_STATE.currentBatch = 0;  // Reset batch cursor (loop-internal)
                     TURBO_STATE.totalBatches = Math.ceil(TURBO_STATE.searches.length / parallelTabs);
                     console.log(`[MEMORY] 🧹 Cleared processed searches, ${TURBO_STATE.searches.length} remaining`);
                 }
@@ -3274,6 +3309,13 @@ function broadcastProgress() {
     const avgTime = current > 0 ? elapsed / current : 2000;
     const remaining = (total - current) * avgTime;
 
+    // M17-3 FIX (2026-08-19): the H-002 memory cleanup slices processed
+    // searches and resets the currentBatch CURSOR to 0. The display counters
+    // add back the trimmed batches so the UI batch number never regresses
+    // (and totalBatches stays the original run total — trims happen at exact
+    // batch boundaries, so remaining + trimmed == original).
+    const batchesTrimmed = TURBO_STATE.batchesTrimmed || 0;
+
     chrome.runtime.sendMessage({
         action: 'area_search_progress',
         payload: {
@@ -3282,8 +3324,8 @@ function broadcastProgress() {
             current,
             total,
             percent,
-            currentBatch: TURBO_STATE.currentBatch,
-            totalBatches: TURBO_STATE.totalBatches,
+            currentBatch: TURBO_STATE.currentBatch + batchesTrimmed,
+            totalBatches: TURBO_STATE.totalBatches + batchesTrimmed,
             elapsed: formatDuration(elapsed),
             remaining: formatDuration(remaining),
             stats: TURBO_STATE.stats,

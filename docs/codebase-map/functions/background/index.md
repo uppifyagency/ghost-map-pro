@@ -588,7 +588,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `broadcastMessage(message)` — line 2550
 - **Visibility:** module-private.
 - **Side effects:** Gate via `BROADCAST_LIMITER.shouldSend(action)`; checks `MAX_MESSAGE_SIZE=64KB` and truncates `payload.businesses` if too large; `chrome.runtime.sendMessage(message)`; classifies errors (benign no-listener, context-invalidated, message-too-large, unknown) and calls `recordSuccess`/`recordFailure`.
-- **Notes:** ARCH-004, BUG-003.
+- **Notes:** ARCH-004, BUG-003. **M17-1 (2026-08-19):** truncation is no longer silent data loss — pre-fix, `payload.businesses` was halved ONCE with no in-band signal (and one halving did not guarantee the message fit). Now the halving loops until the message is ≤ 64KB and the payload is annotated with `truncated: true` + `totalCount` (real pre-truncation length) so the UI can react; `logger.warn` reports kept/total. Small payloads keep the exact same shape (annotation only on the truncation path); oversized payloads WITHOUT a `businesses` array keep the pre-fix behavior (error log, message sent as-is, Chrome-side failure classified in the catch). Test: `tests/run-m17-honesty-quartet-node.mjs` (M17-1).
 
 ### `_isAnyFlowObservablyActive()` — line 3032
 - **Visibility:** module-private.
@@ -706,7 +706,7 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 - **BG-6** (lines 2676-2737) — `onSuspend` shutdown race against 4s budget (Chrome doesn't await async listener).
 - **BG-13** (line 1948-1961) — Extended `validTLDs` list in `parseHTMLDirect`.
 - **BG-15** (lines 1295-1339) — Deterministic FNV-1a URL hash for synthetic import keys (replaced nondeterministic Date.now()+random).
-- **BUG-003** (line 2546, 2558-2598) — `broadcastMessage` size check (64KB) + error classification.
+- **BUG-003** (line 2546, 2558-2598) — `broadcastMessage` size check (64KB) + error classification. **M17-1 (2026-08-19):** truncation now loops until fit and flags the payload (`truncated: true` + `totalCount`).
 - **BUG-016** (lines 71-75, 2306-2319) — Factory-reset resets Statistics + SessionPool + AutoScaler singletons.
 - **C3-002** (line 2244-2262) — `factoryReset` awaits `jobQueue.stop()`.
 - **ARCH-002** (lines 2321-2339) — Factory-reset resets AutoScaler + clears SystemMonitor history.

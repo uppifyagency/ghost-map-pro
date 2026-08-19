@@ -3001,16 +3001,29 @@ function broadcastMessage(message) {
     }
 
     // BUG-003 FIX: Check message size before sending to prevent silent data loss
+    // M17-1 FIX (2026-08-19): truncation is no longer SILENT data loss. Pre-fix
+    // the businesses array was halved ONCE with no in-band signal — the UI had
+    // no way to know items were dropped, and a single halving did not even
+    // guarantee the message fit. Now: halve until it fits, and annotate the
+    // payload with `truncated: true` + `totalCount` (real pre-truncation
+    // length) so the UI can react. Small payloads keep the exact same shape
+    // (annotation only happens on the truncation path).
     const MAX_MESSAGE_SIZE = 64 * 1024; // 64KB safe limit
     try {
-        const messageSize = JSON.stringify(message).length;
+        let messageSize = JSON.stringify(message).length;
         if (messageSize > MAX_MESSAGE_SIZE) {
             logger.error(`[BROADCAST] Message too large (${messageSize} bytes > ${MAX_MESSAGE_SIZE}). Data may be lost.`);
-            // Truncate payload if possible
+            // Truncate payload if possible — and say so in the payload itself.
             if (message.payload && Array.isArray(message.payload.businesses)) {
-                const truncatedCount = Math.floor(message.payload.businesses.length / 2);
-                message.payload.businesses = message.payload.businesses.slice(0, truncatedCount);
-                logger.warn(`[BROADCAST] Truncated businesses to ${truncatedCount} items`);
+                const totalCount = message.payload.businesses.length;
+                message.payload.truncated = true;
+                message.payload.totalCount = totalCount;
+                while (messageSize > MAX_MESSAGE_SIZE && message.payload.businesses.length > 0) {
+                    message.payload.businesses = message.payload.businesses
+                        .slice(0, Math.floor(message.payload.businesses.length / 2));
+                    messageSize = JSON.stringify(message).length;
+                }
+                logger.warn(`[BROADCAST] Truncated businesses to ${message.payload.businesses.length}/${totalCount} items (payload flagged truncated:true)`);
             }
         }
     } catch (sizeError) {

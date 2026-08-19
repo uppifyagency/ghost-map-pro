@@ -42,7 +42,7 @@
 |---|---|---|---|
 | ~~`sessionPool`~~ | — | — | REMOVED (S9, 2026-08-18): area-search no longer touches SessionPool at all (the Forensic #11 lazy accessor `_getSessionPool()` is gone with it). |
 | `statistics` | ~66 | Statistics singleton | `logIntervalSecs:120, persistIntervalMs:60000`. Initialized but not directly referenced after init in this file. |
-| `_turboInMemory` | 310–323 | plain object | Backing store for `TURBO_STATE` Proxy. Holds `isRunning, isPaused, currentBatch, totalBatches, completedSearches, totalSearches, searches[], startTime, consecutiveLowYield, stats{}, config{}, openTabs:Set`. |
+| `_turboInMemory` | 310–323 | plain object | Backing store for `TURBO_STATE` Proxy. Holds `isRunning, isPaused, currentBatch, batchesTrimmed (M17-3: batches sliced away by the H-002 cleanup — display counter = currentBatch + batchesTrimmed), totalBatches, completedSearches, totalSearches, searches[], startTime, consecutiveLowYield, stats{}, config{}, openTabs:Set`. |
 | `_persistDebounceTimer` | 328 | Timeout handle\|null | Trailing-edge debounce for persistence. |
 | `_persistLeadingInFlight` | 329 | boolean | Leading-edge guard (BG-9). |
 | `TURBO_STATE` | 469–475 | `Proxy<_turboInMemory>` | Set trap auto-calls `_schedulePersist()`. Nested mutations don't trigger — caller must use replacement pattern or call `_schedulePersist()` explicitly. |
@@ -170,7 +170,7 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 - **Called by:** module bootstrap (line 489) — fire-and-forget; on success and `isRunning && searches.length > 0`, schedules a `queueMicrotask` (guarded by `_runLoopActive`) that runs `_closeOrphanWindows('TURBO_STATE respawn')` then `runTurboV3()` (AS-01 — orphan sweep BEFORE relaunch).
 
 ### `resetTurboState()` — line 670
-- Resets all `_turboInMemory` fields to defaults. Calls `_schedulePersist()` once. Replaces `openTabs` with fresh `Set`.
+- Resets all `_turboInMemory` fields to defaults (including `batchesTrimmed=0`, M17-3). Calls `_schedulePersist()` once. Replaces `openTabs` with fresh `Set`.
 - **Called by:** `startTurboV3`, `runTurboV3` on abort, `finishTurbo` (line 3195 — AFTER the AS-01 orphan sweep), `stopTurbo` (line 3462).
 
 ---
@@ -249,9 +249,10 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 - **Async:** yes. **Params:** `{city, radiusKm, keywords[], spacingKm?, parallelTabs?}`.
 - **Returns:** `{status: 'already_running' | 'error' | 'started', ...}`.
 - **Side effects:** `resetTurboState`, geocode fetch via `getCoords`, sets `TURBO_STATE.isRunning=true` etc., **fire-and-forget** `runTurboV3()` (line 918 — no await).
-- **State mutations:** `TURBO_STATE.{isRunning, isPaused, currentBatch=0, totalBatches, completedSearches=0, totalSearches, searches, startTime, stats, config}` via `Object.assign`. **`config` now also carries `centerLat`/`centerLon` (from `getCoords`) and `radiusKm`** (2026-05-28) so `runTurboV3` Step 5 can stamp each business for the export radius columns. Stored inside `config` (already a persisted object) rather than as new top-level keys — avoids a `_TURBO_SCHEMA_VERSION` bump and survives SW-eviction restore.
+- **State mutations:** `TURBO_STATE.{isRunning, isPaused, currentBatch=0, batchesTrimmed=0 (M17-3), totalBatches, completedSearches=0, totalSearches, searches, startTime, stats, config}` via `Object.assign`. **`config` now also carries `centerLat`/`centerLon` (from `getCoords`) and `radiusKm`** (2026-05-28) so `runTurboV3` Step 5 can stamp each business for the export radius columns. Stored inside `config` (already a persisted object) rather than as new top-level keys — avoids a `_TURBO_SCHEMA_VERSION` bump and survives SW-eviction restore.
 - **Calls:** `resetTurboState`, `validateAreaSearchConfig`, `getCoords`, `generateGrid`, `runTurboV3`.
 - **Notes:** If validation throws, returns `{status:'error', message, errorType:'validation_failed'}`. Builds URLs of form `https://www.google.com/maps/search/{kw}/@{lat},{lon},14z` with 6-dp precision.
+- **M17-2 (2026-08-19) — visible spacing clamp:** validation accepts `spacingKm >= SECURITY_LIMITS.MIN_SPACING_KM` (5), but the hex grid cannot honor anything below `GRID_OPTIMIZER.MIN_OPTIMAL_SPACING` (6.9 = `GOOGLE_EFFECTIVE_RADIUS_KM` 4 × √3). Pre-fix the raw value reached `generateGrid`, which raised it IN SILENCE — a user asking 5 km got 6.9 km cells with zero signal. Now `startTurboV3` computes `effectiveSpacingKm = max(spacingKm, MIN_OPTIMAL_SPACING)` BEFORE `generateGrid`; when it clamps, it console-warns and broadcasts `area_search_warning {type:'spacing_clamped', requestedKm, effectiveKm, message}` (generic `{message}` shape already rendered by the modal banner + sidepanel toast/Activity Feed). `generateGrid` keeps its internal `Math.max` as defense-in-depth for other callers. Test: `tests/run-m17-honesty-quartet-node.mjs` (M17-2).
 
 ### `pauseTurbo()` — line 3359
 - **Sync.** **AS-02 (2026-06-10):** early-returns `{status:'idle'}` when `!TURBO_STATE.isRunning` (pre-fix: pausing at idle mutated `isPaused` and fired a spurious NaN-percent progress broadcast). Otherwise sets `TURBO_STATE.isPaused = true`, calls `broadcastProgress()`, returns `{status:'paused'}`. The only UI consumer (area-search-modal `handlePause`) ignores the response shape — the early-return is contract-safe.
@@ -292,7 +293,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
      - Applies `_applyBatchStatsToTurbo`, resets `batchErrors` to 0 via replacement.
      - **Early-termination tracking:** If `batchStats.saved < LOW_YIELD_THRESHOLD`, increments `consecutiveLowYield`; else resets. If `>= MAX_CONSECUTIVE_LOW_YIELD`, sets `isRunning=false`.
   5. **Catch block** (line 1769): Increments `stats.batchErrors`. If `>= MAX_CONSECUTIVE_BATCH_ERRORS`, sets `isRunning=false`, `resetTurboState()`, breaks.
-  6. **Finally block** (line 1786): Snapshots `isStillRunning`. If `useDetailFetch`, awaits `_waitForDetailFetcherIdle(createdTabs, drainTimeoutMs || 15_000)`; logs result (clean / degraded / timeout). If `isStillRunning`, batch-replaces `stats.detailFetch` with aggregated counters (requested/succeeded/killSwitchTrips/tabsDiedDuringDrain/drainTimeouts) — B3-1 single-write pattern. **Cleanup**: `tabCleanupMutex.runExclusive(() => cleanupTabs(createdTabs))`. If `isStillRunning`, increments `completedSearches += batch.length` and `currentBatch++`. **Memory cleanup** (H-002): every 5 batches, slices off processed searches and resets `currentBatch=0`. Calls `broadcastProgress()`. Sleeps `batchDelay` before next iteration.
+  6. **Finally block** (line 1786): Snapshots `isStillRunning`. If `useDetailFetch`, awaits `_waitForDetailFetcherIdle(createdTabs, drainTimeoutMs || 15_000)`; logs result (clean / degraded / timeout). If `isStillRunning`, batch-replaces `stats.detailFetch` with aggregated counters (requested/succeeded/killSwitchTrips/tabsDiedDuringDrain/drainTimeouts) — B3-1 single-write pattern. **Cleanup**: `tabCleanupMutex.runExclusive(() => cleanupTabs(createdTabs))`. If `isStillRunning`, increments `completedSearches += batch.length` and `currentBatch++`. **Memory cleanup** (H-002): every 5 batches, slices off processed searches and resets `currentBatch=0`; **M17-3 (2026-08-19):** before the reset, the cursor value is accumulated into `TURBO_STATE.batchesTrimmed` so the progress display stays monotonic (see `broadcastProgress`). Calls `broadcastProgress()`. Sleeps `batchDelay` before next iteration.
   7. After loop: `await finishTurbo()`.
   8. Outer finally (line 1899): signals `_runLoopSentinel?.signal()`, nulls it.
 - **State mutations:** all of `TURBO_STATE` (via Proxy + replacement patterns).
@@ -310,6 +311,7 @@ Defends `stopTurbo` emergency fallback from closing user-owned Maps tabs.
 ### `broadcastProgress()` — line 3012
 - **Sync.** Computes `percent`, ETA = `(total-current)*avgTime`. **AS-02 (2026-06-10) idle guards:** `percent = total > 0 ? round(current/total*100) : 0` (pre-fix: `(current/0)*100` → `NaN`, serialized to `null` over sendMessage → UI showed "null%") and `elapsed = startTime ? Date.now() - startTime : 0` (pre-fix: `Date.now() - null` → epoch-sized elapsed). Both were reachable via pause/resume at idle.
 - **Broadcasts:** `chrome.runtime.sendMessage({action:'area_search_progress', payload:{isRunning, isPaused, current, total, percent, currentBatch, totalBatches, elapsed (formatted), remaining (formatted), stats, turboMode:true}}).catch(()=>{})`.
+- **M17-3 (2026-08-19) — monotonic batch display:** `currentBatch` in TURBO_STATE is the run-loop CURSOR into `searches`; the H-002 memory cleanup (every 5 batches) slices processed searches and resets the cursor to 0, which made the UI batch counter jump backwards (e.g. 5/20 → 0/15). The payload now reports `currentBatch + batchesTrimmed` and `totalBatches + batchesTrimmed` (`batchesTrimmed` accumulates the cursor value right before each cleanup reset; trims happen at exact batch boundaries, so remaining + trimmed == original total). The cleanup itself is unchanged. Test: `tests/run-m17-honesty-quartet-node.mjs` (M17-3).
 - **Called by:** `pauseTurbo`, `resumeTurbo`, run-loop finally per batch, `finishTurbo`.
 
 ---

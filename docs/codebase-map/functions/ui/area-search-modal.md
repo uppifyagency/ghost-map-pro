@@ -127,7 +127,7 @@ None (classic script).
 
 ### `handleComplete(result)` — line 701
 - Closes modal first (so main UI is visible).
-- Triggers `get_stats` immediately for faster-than-5s refresh (line 709).
+- **M17-4 (2026-08-19):** triggers a REAL sidepanel stats refresh via `window.GhostMapUI?.loadStats?.()` (the modal shares the page with `sidepanel.js`, which exports it; `loadStats` catches its own errors). Pre-fix this sent `{action:'get_stats'}` to the SW and discarded the response — a ghost round-trip that refreshed nothing (`get_stats` is request/response to the SENDER; the sidepanel never saw it), justified by a comment claiming a 5-second sidepanel auto-refresh (the fallback poll is actually every 3s — `sidepanel.js` `statsRefreshInterval`). Test: `tests/run-m17-honesty-quartet-node.mjs` (M17-4).
 - **OBS-4 (2026-05-17):** stats are now DB-truth post-reconciliation in `background/area-search.js finishTurbo`. Display total + this-run breakdown: `"Businesses found: N (newThisRun new, duplicates already in DB)"`. Pre-fix showed `"Businesses found: 0"` because the counter was newly-saved-only.
 - **SAVE-DLQ (2026-05-28):** appends `saveHealthText` so save loss is no longer silent — distinct, non-conflated lines built from `result.stats`: `recoveredFromQueue` (♻️ recuperati da ricerche precedenti), `failedSaveEvents` (⚠️ salvataggi falliti in questa ricerca — diagnostic), `pendingInQueue` (📥 in coda di recupero), `quotaFailures` (🛑 spazio pieno — per-run counter, no stale flag). Each line shown only when its count > 0.
 - Final `alert(...)` with stats + saveHealthText + duration + a "Tip" line.
@@ -145,7 +145,7 @@ None (classic script).
 | `resume_area_search` | 657 | |
 | `pause_area_search` | 660 | |
 | `stop_area_search` | 668 | |
-| `get_stats` | 709 | `handleComplete` post-finish refresh |
+| ~~`get_stats`~~ | — | REMOVED (M17-4, 2026-08-19): was a ghost round-trip — `handleComplete` now calls `window.GhostMapUI.loadStats()` directly |
 
 **Gap:** these are not wrapped with `sendMessageWithTimeout`. The UI-5 fix only added try/catch + undefined guard to `get_area_search_status`. `start_area_search` and the others can still hang indefinitely on SW eviction. **Migration candidate.**
 
