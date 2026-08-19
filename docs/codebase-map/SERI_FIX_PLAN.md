@@ -51,6 +51,8 @@ grafo graphify non aggiornato (CLI assente su questa macchina).
 
 | 26 | R6 | Regressione introdotta dal fix S4: `_appendPendingBusiness` scriveva solo DOPO il grant del lock e tutti i chiamanti sono fire-and-forget → tab ucciso mentre un altro tab tiene il lock perdeva il business (pre-S4 era già su disco) | ✅ scrittura sincrona + reconcile sotto lock; `run-r6-append-sync-durability-node.mjs` (12 check) |
 
+| 27 | S10-bis | Breaker CAPTCHA inarrivabile: `reportSuccess()` (creazione finestre riuscita) azzerava lo stesso contatore su cui S10 accumulava gli hit CAPTCHA → con `parallelTabs ≤ 2` la soglia 3 non era raggiungibile nemmeno al 100% di celle bloccate | ✅ contatore `consecutiveCaptchaHits` separato + reset solo su celle con risultati; `run-s10bis-captcha-evidence-sticky-node.mjs` (11 check) |
+
 ## Esito fase 2 (2026-08-19)
 Tutti i 17 MEDI chiusi (M14 refutato → riscopato come M14-bis), più: remediation review
 avversariale R1-R5 (2 HIGH su M1/M11 chiusi con RED-on-revert verificato dai revisori

@@ -117,27 +117,44 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 ## Namespace object: `CaptchaDetector` (lines 118–202)
 
 ### Properties
-- `consecutiveFailures: number` — local counter (also synced with unified breaker).
-- `isCircuitOpen` (getter, line 195) → `isCircuitOpenForDomain(CAPTCHA_DOMAIN)`.
-- `cooldownMs` (getter, line 199) → `getRemainingCooldown(CAPTCHA_DOMAIN)`.
+- `consecutiveFailures: number` — window-CREATION failures (also synced with unified breaker).
+- `consecutiveCaptchaHits: number` (S10-bis, 2026-08-19) — CAPTCHA-blocked cells, on a
+  SEPARATE counter. The two signals are independent: "Chrome opened a window" says nothing
+  about whether Google is serving an interstitial, so `reportSuccess()` must not clear
+  CAPTCHA evidence. Sharing one counter (as S10 did) made the threshold unreachable —
+  `reportSuccess()` runs once per batch that opened ≥1 window, before the next batch's
+  audit loop, so with `parallelTabs ≤ 2` at most 2 hits could ever accumulate.
+- `isCircuitOpen` (getter) → `isCircuitOpenForDomain(CAPTCHA_DOMAIN)`.
+- `cooldownMs` (getter) → `getRemainingCooldown(CAPTCHA_DOMAIN)`.
 
 ### `checkForCaptcha(tabId)` — line 126
 - **Async:** yes. Runs `chrome.scripting.executeScript` in page context.
 - Detects 7 signals (HTML markers, `iframe[src*=recaptcha]`, `#captcha`, title). Returns boolean; internal try/catch → `false` on dead/closed tab.
 - **Called by:** `_auditZeroResultCell` (S10, 2026-08-18) — pre-S10 this was dead code (defined, never invoked; the breaker only fed on window-CREATION failures, so an in-window CAPTCHA page ground empty cells with zero signal).
 
-### `reportFailure()` — line 185
-- Increments `consecutiveFailures`. On `>=3`, calls `recordCircuitFailure(CAPTCHA_DOMAIN, 'CAPTCHA')` and broadcasts `area_search_captcha_detected` (action) with `{cooldownMs, resumeAt}`.
-- **Broadcasts:** `chrome.runtime.sendMessage({action: 'area_search_captcha_detected', payload})` (B12-2 UI integration).
-- **Called by:** `createTabsWithRecovery` on tab-creation error; `_auditZeroResultCell` (S10) on a confirmed in-window CAPTCHA — same path, same threshold, no new breaker semantics.
+### `_tripBreaker()` — S10-bis (2026-08-19)
+- Extracted from `reportFailure`: calls `recordCircuitFailure(CAPTCHA_DOMAIN, 'CAPTCHA')` and broadcasts `area_search_captcha_detected` with `{cooldownMs, resumeAt}` (B12-2 UI integration).
+- **Called by:** `reportFailure` and `reportCaptchaHit` at their respective thresholds — both evidence channels keep identical downstream semantics.
 
-### `reportSuccess()` — line 173
-- Resets counter, calls `recordCircuitSuccess(CAPTCHA_DOMAIN)`.
-- **Called by:** `createTabsWithRecovery` (line 1085) when `successCount > 0` after batch creation.
+### `reportFailure()`
+- Increments `consecutiveFailures`. On `>=3`, `_tripBreaker()`.
+- **Called by:** `createTabsWithRecovery` on tab-creation error.
 
-### `canProceed()` — line 179
-- Reads `isCircuitOpenForDomain`. Reconciles local counter if circuit recovered. Returns `!isOpen`.
-- **Called by:** `createTabsWithRecovery` (line 954) inside the per-search loop — controls retry-wait behavior.
+### `reportCaptchaHit()` — S10-bis (2026-08-19)
+- Increments `consecutiveCaptchaHits`. On `>=3`, `_tripBreaker()` — same threshold, same breaker, same broadcast as the creation-failure channel.
+- **Called by:** `_auditZeroResultCell` on a confirmed in-window CAPTCHA.
+
+### `reportCleanCell()` — S10-bis (2026-08-19)
+- Resets `consecutiveCaptchaHits` only. A cell that actually returned businesses is the only real counter-evidence that the session is being served, which is what keeps the counter CONSECUTIVE.
+- **Called by:** `runTurboV3` Step 5 when `businesses.length > 0`. A 0-result cell with no markers stays ambiguous and resets nothing.
+
+### `reportSuccess()`
+- Resets `consecutiveFailures` (NOT the captcha counter — S10-bis), calls `recordCircuitSuccess(CAPTCHA_DOMAIN)`.
+- **Called by:** `createTabsWithRecovery` when `successCount > 0` after batch creation.
+
+### `canProceed()`
+- Reads `isCircuitOpenForDomain`. Reconciles BOTH local counters if the circuit recovered. Returns `!isOpen`.
+- **Called by:** `createTabsWithRecovery` inside the per-search loop — controls retry-wait behavior.
 
 ### `getRemainingCooldown()` — line 190
 - Delegates to unified breaker.

@@ -72,9 +72,14 @@ ok('audit call is guarded by businesses.length === 0',
 ok('captcha cells accumulate into cellsNotSearched (existing mechanism)',
     /cellsNotSearched: \(TURBO_STATE\.stats\.cellsNotSearched \|\| 0\) \+ captchaCells/.test(src));
 
-// 4. Breaker fed through the SAME path as window-creation failures.
-ok('_auditZeroResultCell feeds CaptchaDetector.reportFailure()',
-    /_auditZeroResultCell[\s\S]{0,600}?CaptchaDetector\.reportFailure\(\)/.test(src));
+// 4. Breaker fed through the same unified CircuitBreaker at the same
+//    threshold. S10-bis (2026-08-19) moved the evidence off reportFailure()'s
+//    counter — reportSuccess() zeroed it once per batch, so the threshold was
+//    unreachable — onto the CAPTCHA-specific reportCaptchaHit(). The breaker
+//    and its broadcast are unchanged; see
+//    tests/run-s10bis-captcha-evidence-sticky-node.mjs.
+ok('_auditZeroResultCell feeds CaptchaDetector.reportCaptchaHit()',
+    /_auditZeroResultCell[\s\S]{0,600}?CaptchaDetector\.reportCaptchaHit\(\)/.test(src));
 
 // 5. UI warned on the existing area_search_warning channel with a {message}
 //    payload (the shape both sidepanel.js and area-search-modal.js compose).
