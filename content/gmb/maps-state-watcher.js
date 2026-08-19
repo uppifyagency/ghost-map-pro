@@ -102,7 +102,9 @@
  * SECURITY POSTURE
  * ──────────────────────────────────────────────────────────────────────────
  * - Read-only; never mutates Maps internals.
- * - Posts only the derived business map (no raw state, no telemetry blobs).
+ * - Posts only the derived business map plus the aggregate drift counters
+ *   (`payload.drift` — M2/R3 2026-08-18: canaryFailures/fallbackRecoveries/
+ *   recordsChecked, numeri aggregati, MAI contenuto). No raw state blobs.
  * - `targetOrigin: location.origin` blocks cross-frame leaks.
  * - Idempotent install guard.
  */

@@ -446,6 +446,61 @@ console.log('\nTest 3 (guard): robots blocca solo la homepage, /contact consenti
     check('export: success', deriveScrapeStatus(row || {}, EMAIL), 'success');
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// Test 4 — R5-2 (peer review 2026-08-19): partial-disallow SENZA email trovate
+// ═════════════════════════════════════════════════════════════════════════════
+console.log('\nTest 4 (R5-2): homepage disallowed ma /contact PERMESSA e fetchata pulita senza email → no_email onesto, NON robots_disallowed');
+{
+    const DOMAIN = 'robots-partial-noemail-r4.example';
+    domainBehaviors.set(DOMAIN, (u) => {
+        if (u.pathname === '/robots.txt') {
+            // Blocca ESATTAMENTE la homepage; tutto il resto consentito.
+            return textResponse('User-agent: *\nDisallow: /$\n');
+        }
+        // Pagina permessa, fetchata PULITA, ma senza alcuna email.
+        // (>100 char: sotto quella soglia fetchWebsiteHTML lancia EMPTY_HTML.)
+        return textResponse(`<html><body><main>${'Nessun contatto in questa pagina. '.repeat(10)}</main></body></html>`, 200);
+    });
+    const business = mkBusiness(DOMAIN);
+    const key = getCanonicalDbKey(business.googleMapsUrl);
+
+    // Il sitemap propone una pagina PERMESSA: il prefetch homepage semina il
+    // lastError robots (swallow R4/M14-bis), poi il loop fetcha /contact con
+    // successo. Il claim del marker robots_disallowed è "non abbiamo potuto
+    // fetchare" — FALSO qui: una pagina policy-permessa è stata fetchata.
+    const realDiscover = sitemapDiscovery.discover.bind(sitemapDiscovery);
+    sitemapDiscovery.discover = async () => [`https://${DOMAIN}/contact`];
+
+    fetchLog.length = 0;
+    let threw = null;
+    try { await runScrape(business); } catch (e) { threw = e; }
+    sitemapDiscovery.discover = realDiscover;
+
+    checkTrue('scrapeEmailForBusiness risolve', threw === null, threw ? `threw ${threw.message}` : '');
+
+    // Guardia di setup: /contact è stata DAVVERO fetchata (policy-permessa).
+    const contactFetches = fetchLog.filter(u => u === `https://${DOMAIN}/contact`);
+    checkTrue('setup: la pagina permessa è stata fetchata', contactFetches.length >= 1,
+        `fetchLog=${JSON.stringify(fetchLog)}`);
+
+    const row = await db.getBusiness(key);
+    checkTrue('business salvato', !!row);
+    // RED oggi: il lastError robots seminato dal prefetch homepage non viene
+    // mai azzerato dal fetch pulito → la riga mente 'robots_disallowed'.
+    // Esito onesto: abbiamo scrapato una pagina permessa e non c'erano email
+    // → nessun marker robots, deriveScrapeStatus = 'no_email'.
+    checkTrue('R5-2 CORE: nessun marker robots su una riga con fetch pulito riuscito',
+        row?.scrapeError !== 'robots_disallowed', `got scrapeError=${row?.scrapeError}`);
+    check('export: no_email onesto (abbiamo davvero scrapato e non c\'erano email)',
+        deriveScrapeStatus(row || {}, ''), 'no_email');
+
+    // Fetch pulito senza errori né email = dominio sano per il breaker (il
+    // ramo recordCircuitSuccess): nessun failure count residuo dal robots.
+    const st = (await circuitState.get())[DOMAIN];
+    checkTrue('breaker: nessun failure count (il robots homepage non è un guasto)',
+        !st || !st.failures, `got failures=${st?.failures}`);
+}
+
 // ─── SUMMARY ─────────────────────────────────────────────────────────────────
 console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
 console.log(`Results: ${passed} passed, ${failed} failed`);

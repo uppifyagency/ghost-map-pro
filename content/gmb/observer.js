@@ -624,7 +624,23 @@ export class DOMObserver {
                 || lsEnabled
                 || this._detailFetchFlagFromMain === true
                 || (typeof window !== 'undefined' && window.__gmpEnableDetailFetch === true);
-            if (!flagOn) return;
+            if (!flagOn) {
+                // R5-1 FIX (2026-08-19, peer review): se il flag viene SPENTO
+                // mentre questo URL ha un marker retry APERTO, stampare
+                // lastAttemptAt qui — senza questo, il cooldown di
+                // _isDetailFetchRetryable non riparte mai e il retry-pass
+                // R3-C3a ri-estrae la card ad OGNI mutation batch finché
+                // stop/reset (CPU churn illimitato a flag spento). Il bump
+                // bounded (1 estrazione/URL per cooldown) è preferito alla
+                // chiusura del marker: done=true perderebbe il retry budget
+                // alla riaccensione del flag. attempts NON viene toccato —
+                // nessuna richiesta è partita.
+                const m = business && business.googleMapsUrl && this._detailFetchAttempted
+                    ? this._detailFetchAttempted.get(business.googleMapsUrl)
+                    : null;
+                if (m && !m.done && !m.inflight) m.lastAttemptAt = Date.now();
+                return;
+            }
             if (!business || !business.googleMapsUrl) return;
             if (business.phone) {
                 // Common path, no log noise. R3-C3a (2026-08-18): if this URL
@@ -1159,7 +1175,7 @@ export class DOMObserver {
      * loss, so storage is deliberately not used.
      * @private
      */
-    _flushSelectorTelemetry() {
+    _flushSelectorTelemetry(isFinal = false) {
         try {
             if (!this.selectorEngine || typeof this.selectorEngine.getTelemetry !== 'function') return;
             if (!this._pendingTelemetryBatch) {
@@ -1177,6 +1193,28 @@ export class DOMObserver {
                 };
                 // Reset-on-snapshot: from here on, new hits belong to the NEXT batch.
                 this.selectorEngine.resetTelemetry?.();
+            } else if (isFinal) {
+                // R5-5c FIX (2026-08-19, peer review): final flush (stop) with a
+                // retransmit still pending. The single-pending invariant means the
+                // deltas accumulated in the engine SINCE that batch was created
+                // (up to ~60s, the flush interval) were never snapshotted — and
+                // at teardown there is no next flush to pick them up. Ship them
+                // as ONE extra batch (own batchId, SW-side dedup untouched). The
+                // invariant is relaxed only here, where no further retransmit
+                // can ever happen; both sends stay best-effort (ack loss at
+                // teardown was already accepted loss).
+                const extra = this.selectorEngine.getTelemetry();
+                if (extra && extra.length > 0) {
+                    this.selectorEngine.resetTelemetry?.();
+                    const extraBatch = {
+                        batchId: `${this._telemetrySenderId}:${++this._telemetryBatchSeq}`,
+                        snapshot: extra,
+                    };
+                    chrome.runtime.sendMessage(
+                        { action: 'selector_telemetry', payload: extraBatch },
+                        () => { void chrome.runtime.lastError; }
+                    );
+                }
             }
             const batch = this._pendingTelemetryBatch;
             chrome.runtime.sendMessage(
@@ -1225,7 +1263,9 @@ export class DOMObserver {
             clearInterval(this._telemetryFlushInterval);
             this._telemetryFlushInterval = null;
         }
-        try { this._flushSelectorTelemetry(); } catch { /* best-effort */ }
+        // R5-5c: isFinal=true — if a retransmit is pending, also ship the
+        // deltas accumulated behind it (they would otherwise die with the tab).
+        try { this._flushSelectorTelemetry(true); } catch { /* best-effort */ }
 
         // R-DETAIL: detach detail-panel watcher.
         this._teardownDetailWatcher();

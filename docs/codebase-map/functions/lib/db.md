@@ -97,7 +97,7 @@
 - **B8-3 FIX:** uses `hasWebsite` index when present (`IDBKeyRange.only(false)` cursor) — O(log N) instead of O(N) full-scan (0.5–2 s → 5–50 ms on 10K+ DB). Defensive fallback to original cursor full-scan for v1/v2 databases that haven't completed migration.
 
 #### `async getFailedBusinesses(limit = null)` — line 886
-- Cursor scan filtering "has website AND (scrapeError OR (emailScraped && !email))".
+- Cursor scan filtering "has website AND (scrapeError OR (emailScraped && !email))". **BUG-7 #7.1:** rows with `scrapedFrom === skipped_invalid_url` are excluded (never fetched, can never succeed). **R5-5b nota conscia (deciso in R4, documentato 2026-08-19):** rows marked `robots_disallowed` REMAIN in the retry set — deliberate asymmetry: a structurally invalid URL can never succeed, while robots.txt is a site policy that CAN change, and the retry cost is one robots.txt fetch (24h-TTL cache) before stopping again, not a full crawl.
 
 #### `async getOldEmailedBusinessIds(cutoffMs)` — line 941 (B10-3 FIX, 2026-05-10)
 - Server-side filter returning only `googleMapsUrl` strings for entries with `scrapedAt||timestamp < cutoffMs && email`. Pre-fix UI fetched all businesses then filtered client-side — 8 MB+ IPC payload risk (Chrome MV3 silent truncation at ~10 MB).

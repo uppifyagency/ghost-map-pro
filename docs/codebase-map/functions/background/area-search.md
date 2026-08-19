@@ -57,7 +57,7 @@
 ### Singletons / classes instantiated at load time
 - `sessionPool` (line 53), `statistics` (line 61).
 - `tabCleanupMutex = new Mutex()` (line 514).
-- Bottom of state section: fire-and-forget call to `_restoreTurboState()` (line 489) to recover state across SW eviction; `.then()` re-attaches the run loop if `_turboInMemory.isRunning && searches.length > 0` — **AS-01 (2026-06-10):** the respawn now awaits `_closeOrphanWindows('TURBO_STATE respawn')` BEFORE relaunching `runTurboV3()` (the interrupted batch's popups are orphans — their owner loop died with the SW — and are closed before the redo creates new windows).
+- Bottom of state section: fire-and-forget call to `_restoreTurboState()` (line 489) to recover state across SW eviction; `.then()` re-attaches the run loop if `_turboInMemory.isRunning && searches.length > 0` — **AS-01 (2026-06-10):** the respawn now awaits `_closeOrphanWindows('TURBO_STATE respawn')` BEFORE relaunching `runTurboV3()` (the interrupted batch's popups are orphans — their owner loop died with the SW — and are closed before the redo creates new windows). **R5-F5 (2026-08-19):** the respawn first invokes the `_onRunResumed` hook (`setOnRunResumed`, registered by background/index.js → `startKeepAlive('area-search')`) — chi riprende un flusso arma il keepalive (pattern R2-F2); idempotent when the persisted alarm survived, lifesaving in the F8 window where the tick self-heal cleared it while this restore was still pending. Test: `tests/run-r5-residuals-node.mjs`.
 
 ---
 
@@ -70,10 +70,12 @@ Named exports (line 3494):
 - `stopTurbo` — `stop_area_search` handler (async).
 - `getTurboStatus` — `get_area_search_status` handler.
 - `setSaveHandler` — DI hook called once by background to register direct-call save path.
+- `setOnRunFinished` — DI hook (Forensic #5): background/index.js registers `stopKeepAlive('area-search')`, invoked by `finishTurbo` on EVERY run end.
+- `setOnRunResumed` — DI hook (**R5-F5, 2026-08-19**): background/index.js registers `startKeepAlive('area-search')`, invoked by the eviction-recovery respawn (chi riprende un flusso arma il keepalive — pattern R2-F2; closes the F8 self-heal window). Test: `tests/run-r5-residuals-node.mjs`.
 
 Test-only named exports (lines 3497, 3500): `_wakeObserversInTabs`, `_waitForDetailFetcherIdle`, `_collectDetailFetcherStats`; **`_closeOrphanWindows`** (AS-01, 2026-06-10 — exported for `tests/run-area-search-orphan-cleanup-as01-node.mjs`, NOT public API); **`extractEnhanced`** (M15, 2026-08-18 — exported for `tests/run-m15-crashed-cell-accounting-node.mjs`, NOT public API).
 
-Default export (line 3504): same surface as object with method aliases `{start, pause, resume, stop, status, setSaveHandler}`.
+Default export (line 3504): same surface as object with method aliases `{start, pause, resume, stop, status, setSaveHandler, setOnRunFinished, setOnRunResumed}`.
 
 Dispatcher actions handled (per inline comment lines 3471–3488):
 - `start_area_search` → `startTurboV3`
@@ -167,7 +169,7 @@ A second `HumanBehavior` exists scoped inside `injectHumanScroll`'s page-context
 - **Async:** yes. Reads `_TURBO_STORAGE_KEY`. Schema-version-checks; if mismatch, removes key and returns false.
 - Iterates `_TURBO_DEFAULTS` keys, copies type-valid fields into `_turboInMemory`. Reconstructs `openTabs` Set from Array.
 - Logs restored field count.
-- **Called by:** module bootstrap (line 489) — fire-and-forget; on success and `isRunning && searches.length > 0`, schedules a `queueMicrotask` (guarded by `_runLoopActive`) that runs `_closeOrphanWindows('TURBO_STATE respawn')` then `runTurboV3()` (AS-01 — orphan sweep BEFORE relaunch).
+- **Called by:** module bootstrap (line 489) — fire-and-forget; on success and `isRunning && searches.length > 0`, schedules a `queueMicrotask` (guarded by `_runLoopActive`) that invokes `_onRunResumed('eviction_respawn')` (R5-F5 — keepalive re-arm hook, try/catch-guarded), then runs `_closeOrphanWindows('TURBO_STATE respawn')` then `runTurboV3()` (AS-01 — orphan sweep BEFORE relaunch).
 
 ### `resetTurboState()` — line 670
 - Resets all `_turboInMemory` fields to defaults (including `batchesTrimmed=0`, M17-3). Calls `_schedulePersist()` once. Replaces `openTabs` with fresh `Set`.

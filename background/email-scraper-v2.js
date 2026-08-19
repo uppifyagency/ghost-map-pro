@@ -1579,6 +1579,12 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     let successfulPage = null;
     let lastError = null;
     let blockingErrorOccurred = false; // Track if we hit any CAPTCHA/Cloudflare even if 404s follow
+    // R5-2 FIX (2026-08-19, residuo R4): true quando ALMENO una pagina è stata
+    // fetchata con successo (policy-permessa). Il marker robots_disallowed
+    // afferma "non abbiamo potuto fetchare per policy" — se questa flag è
+    // true, quel claim è falso e il lastError robots va azzerato prima
+    // dell'accounting finale (vedi il clear sopra isRobotsOutcome).
+    let anyPageFetchedClean = false;
 
     try {
         const homepageUrl = business.website;
@@ -1622,6 +1628,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // Parse homepage IMMEDIATELY while sitemap may still be resolving
         let homepageEmailsFound = false;
         if (homepageHtml) {
+            anyPageFetchedClean = true;   // R5-2: la homepage è stata fetchata (policy-permessa)
             logger.info(`[P0 OPTIMIZATION] ⚡ Homepage fetched in ${homepageFetchTime}ms, parsing while sitemap resolves...`);
 
             // Check for Cloudflare on homepage
@@ -1824,6 +1831,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 // Fetch HTML
                 logger.info(`[FETCH] Downloading HTML...`);
                 const html = await fetchWebsiteHTML(currentPage);
+                anyPageFetchedClean = true;   // R5-2: fetch riuscito = policy-permesso
                 const pageSize = html.length;
                 logger.info(`[HTML] Downloaded ${(pageSize / 1024).toFixed(1)} KB`);
 
@@ -2133,6 +2141,20 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     // raw internal constant + generic 'failed'. The job still completes
     // (S8 taxonomy: PERMANENT-LEGITIMATE — retrying a policy is futile), but
     // the outcome is visible: deriveScrapeStatus → 'scrape_failed'.
+    // R5-2 FIX (2026-08-19, residuo R4 dalla peer review): il marker robots
+    // afferma "la policy ci ha impedito di fetchare". Se almeno una pagina
+    // policy-permessa È stata fetchata con successo, quel claim è falso: un
+    // esito email-less qui è un onesto no_email (abbiamo scrapato e non
+    // c'erano email), non robots_disallowed. Pre-fix il lastError robots
+    // seminato dal prefetch homepage (o da una pagina disallowed successiva)
+    // non veniva mai azzerato dalle pagine fetchate pulite → riga mislabeled
+    // scrape_failed/robots_disallowed. Il clear è order-independent (flag, non
+    // posizione nel loop) e limitato al SOLO errore robots: gli altri lastError
+    // (404, timeout, Cloudflare…) restano il comportamento pre-esistente.
+    if (anyPageFetchedClean && lastError?.message === ROBOTS_TXT_DISALLOWED) {
+        logger.debug(`[ROBOTS] lastError robots azzerato: almeno una pagina policy-permessa è stata fetchata (claim "non fetchabile" falso)`);
+        lastError = null;
+    }
     const isRobotsOutcome = emailList.length === 0 &&
         lastError?.message === ROBOTS_TXT_DISALLOWED;
     if (isRobotsOutcome) {

@@ -463,6 +463,18 @@ async function initialize() {
             try {
                 logger.info(`[JobQueue] 🔁 Auto-resuming ${_restoredJobCount} restored job(s) after SW boot`);
                 jobQueue.start();
+                // R5-F6 FIX (2026-08-19, review M9-M11): chi riprende un flusso
+                // arma il keepalive (pattern R2-F2, resume_email_scraping).
+                // Dopo una semplice eviction l'alarm persistito di solito
+                // sopravvive e questo create è un'idempotente sovrascrittura;
+                // ma dopo un riavvio del BROWSER la coda (storage.local)
+                // sopravvive mentre l'alarm no — pre-fix la ripresa correva
+                // senza protezione da eviction e moriva al primo gap idle di
+                // 30s, con il recupero S7 rinviato a un boot successivo che
+                // senza interazione utente può non arrivare mai. Dentro il try
+                // DI PROPOSITO: se start() lancia, nessun flusso è ripartito e
+                // un alarm nuovo sarebbe solo un fantasma.
+                startKeepAlive('email-scraping');
             } catch (resumeErr) {
                 logger.warn('[JobQueue] auto-resume failed:', resumeErr?.message || resumeErr);
             }
@@ -601,6 +613,18 @@ AreaSearch.setSaveHandler(handleBusinessBatch);
 AreaSearch.setOnRunFinished((reason) => {
     logger.info(`[AREA SEARCH] Run finished (${reason}) — releasing keepalive holder`);
     stopKeepAlive('area-search');
+});
+// R5-F5 FIX (2026-08-19, review M9-M11): il respawn del run loop TURBO dopo
+// un'eviction (area-search.js, _restoreTurboState().then) riprende un flusso
+// e quindi RI-ARMA il keepalive — pattern R2-F2 (resume_email_scraping).
+// Normalmente l'alarm persistito è sopravvissuto all'eviction e il create è
+// un'idempotente sovrascrittura; nella finestra F8 (tick self-heal con
+// `_initialized=true` mentre il restore TURBO, fire-and-forget e non
+// sequenziato con initialize(), è ancora pendente → derivazione cieca →
+// alarm cancellato) questo re-arm è ciò che tiene vivo il respawn.
+AreaSearch.setOnRunResumed((reason) => {
+    logger.info(`[AREA SEARCH] Run resumed (${reason}) — re-arming keepalive`);
+    startKeepAlive('area-search');
 });
 
 // M9 FIX (2026-08-18): single source of truth for user-settings bounds,

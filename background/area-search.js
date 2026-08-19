@@ -534,6 +534,16 @@ _restoreTurboState()
             queueMicrotask(() => {
                 if (!_runLoopActive) {
                     _runLoopActive = true;
+                    // R5-F5 FIX (2026-08-19): chi riprende un flusso arma il
+                    // keepalive (pattern R2-F2). index.js wira questo hook a
+                    // startKeepAlive('area-search') — idempotente quando
+                    // l'alarm persistito è sopravvissuto, salvavita quando la
+                    // finestra F8 (self-heal pre-restore) l'ha cancellato.
+                    try {
+                        if (_onRunResumed) _onRunResumed('eviction_respawn');
+                    } catch (err) {
+                        console.warn('[TURBO_STATE] onRunResumed hook failed:', err?.message || err);
+                    }
                     // AS-01 FIX (2026-06-10): the interrupted batch's popups are
                     // orphans (their owner loop died with the SW). Close them
                     // BEFORE the respawned loop redoes the batch and creates new
@@ -3351,6 +3361,16 @@ let _finishReason = null;
 let _onRunFinished = null;
 function setOnRunFinished(cb) { _onRunFinished = cb; }
 
+// R5-F5 (2026-08-19, review M9-M11): hook simmetrico, registrato da
+// background/index.js per RI-ARMARE il keepalive quando il run loop riparte
+// dopo un'eviction (respawn in _restoreTurboState().then — vedi lì). Senza,
+// il respawn contava solo sull'alarm persistito pre-eviction, che la finestra
+// F8 (self-heal del tick con `_initialized=true` mentre questo restore —
+// fire-and-forget, non sequenziato con initialize() — è ancora pendente) può
+// aver appena cancellato.
+let _onRunResumed = null;
+function setOnRunResumed(cb) { _onRunResumed = cb; }
+
 async function finishTurbo() {
     TURBO_STATE.isRunning = false;
     const reason = _finishReason || 'completed';
@@ -3832,7 +3852,7 @@ Add to background/index.js:
 // EXPORTS
 // =====================================================
 
-export { startTurboV3, pauseTurbo, resumeTurbo, stopTurbo, getTurboStatus, setSaveHandler, setOnRunFinished };
+export { startTurboV3, pauseTurbo, resumeTurbo, stopTurbo, getTurboStatus, setSaveHandler, setOnRunFinished, setOnRunResumed };
 // v9.11: Exported for unit tests in tests/area_search_detail_drain.test.js.
 // These are NOT part of the public API — internal helpers used by runTurboV3.
 export { _wakeObserversInTabs, _waitForDetailFetcherIdle, _collectDetailFetcherStats };
@@ -3856,4 +3876,4 @@ export { _auditZeroResultCell };
 // Internal Step-5 extractor — NOT public API. Failure contract: null = cell
 // NOT searched (tab crashed/closed, frame destroyed); [] = legit empty cell.
 export { extractEnhanced };
-export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler, setOnRunFinished };
+export default { start: startTurboV3, pause: pauseTurbo, resume: resumeTurbo, stop: stopTurbo, status: getTurboStatus, setSaveHandler, setOnRunFinished, setOnRunResumed };

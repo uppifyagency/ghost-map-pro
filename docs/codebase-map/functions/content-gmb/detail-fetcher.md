@@ -33,7 +33,7 @@ flips to `true` on first run; subsequent re-injection is a no-op.
     closure var `extensionConfigEnabled`
   - `gmp:detail:kill-switch` (KILL_SWITCH_CHANNEL, L96) — B2-4 broadcast
     of kill-switch state to ISOLATED → SW → sidepanel
-- **CONFIG** (L78–L95) — `concurrency: 3`, jitter `50–150 ms`,
+- **CONFIG** (L78–L91) — `concurrency: 3`, jitter `50–150 ms`,
   `timeoutMs: 10000`, `maxRetries: 2`, `backoffBaseMs: 2000`
   (2 s / 4 s / 8 s), `killSwitchAfterFails: 3`,
   `killSwitchCooldownMs: 120000` (M1 half-open probe cadence).

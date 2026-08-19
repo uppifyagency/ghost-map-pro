@@ -827,6 +827,16 @@ export class JobQueue {
             logger.debug(`Job ${job.id} completed successfully`);
 
             // PHASE 2: Record success for AutoScaler adaptive concurrency
+            // R5-5a NOTA CONSCIA (2026-08-19, peer review): anche un job
+            // robots-disallowed arriva qui (post-R4 risolve normalmente —
+            // tassonomia S8 PERMANENTE-LEGITTIMO) e viene contato success.
+            // Deliberato: il success-rate dell'AutoScaler misura la salute
+            // dell'INFRASTRUTTURA (possiamo sostenere più concorrenza?), e un
+            // disallow è un fetch di robots.txt riuscito + zero segnali di
+            // stress (niente 429/timeout/blocchi) — non è un guasto. Escluderlo
+            // richiederebbe di ispezionare il result shape di esv2 qui
+            // (accoppiamento) per correggere un bias di costo trascurabile;
+            // il breaker di dominio resta comunque NEUTRO (vedi esv2 R4).
             this.autoScaler.recordResult(true, { domain: job.domain });
 
             if (this.onJobComplete) {
