@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "lint:strict": "eslint . --max-warnings 0",
     "test": "node tests/run-all-node.mjs",
+    "check:doc-anchors": "node scripts/check-doc-anchors.mjs",
     "test:runtime": "node tests/run-all-node.mjs tests/runtime",
     "test:e2e": "node tests/e2e/walking-skeleton-e2e.mjs",
     "test:e2e:headful": "E2E_HEADLESS=0 node tests/e2e/walking-skeleton-e2e.mjs",

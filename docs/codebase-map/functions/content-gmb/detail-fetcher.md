@@ -97,13 +97,8 @@ None as exports (IIFE, no module system). Surface is:
 - `querySafe` is regex-sanitized to `[a-zA-Z0-9_-]` (L135) to prevent
   injection into the pb position.
 
-### Response parsing (L156–L362)
-- `parseXssiJson(text)` (L156–L171) — strips the Google XSSI prefix
-  `)]}'\n` and `JSON.parse`. Returns `null` on shape mismatch — caller
-  treats as soft rate-limit. **Defined but not invoked from the hot
-  path** — `extractFieldsFromBody` regex-mines the raw string directly.
-  May be dead code, kept for diagnostic use.
-- `extractFieldsFromBody(text)` (L172–L362) — regex-based field
+### Response parsing (L164–L353)
+- `extractFieldsFromBody(text)` (L164–L353) — regex-based field
   extraction over the raw response text. Five fields:
   1. **phone** (L174–L182): E.164 first (`+CC ...`), then IT national
      format (leading `0`, 4+ digits).
@@ -154,7 +149,7 @@ None as exports (IIFE, no module system). Surface is:
      `tests/run-reviews-count-bug2-node.mjs` (§c),
      `tests/run-atp-medium-x1-x2-node.mjs` (§x2) and
      `tests/run-detail-fields-parser-node.mjs` (§D, LAST-SYNCED).
-  5. **hoursRaw** + **hoursDaysFound** (L305–L362): cluster-detection
+  5. **hoursRaw** + **hoursDaysFound** (L297–L353): cluster-detection
      algorithm. Finds the 600-char window containing the maximum
      number of distinct day-name keys (mon/tue/.../sun). Required
      because day names also appear in reviews ("siamo stati un
@@ -191,8 +186,8 @@ None as exports (IIFE, no module system). Surface is:
     `rateLimited: true` (soft rate-limit / CAPTCHA), unless 400
   - 400 with HTML body → `rateLimited: false`, non-retryable
 
-### Retry + kill-switch (L416–L513)
-- `fetchPlaceDetail(payload, isHalfOpenProbe = false)` (L446–L513) —
+### Retry + kill-switch (L408–L505)
+- `fetchPlaceDetail(payload, isHalfOpenProbe = false)` (L438–L505) —
   top-level retry loop.
   - Short-circuits with `{ok:false, error:'kill_switch_tripped'}` if
     killSwitchTripped is set AND the call is not the designated M1
@@ -385,12 +380,9 @@ None as exports (IIFE, no module system). Surface is:
   `window.__ghostMapValidateDetailPayload` for diagnostics/tests.
 
 ## Dead code / unused exports
-- `parseXssiJson` (L156–L171) — defined but the hot path
-  (`extractFieldsFromBody`) operates on the raw response text via
-  regex, never invoking the JSON parser. Likely retained for
-  diagnostic / future structured-extraction work. **Candidate for
-  archive or wiring into a future `subjectSubTree` extractor** (TODO
-  at L300–L306 mentions exactly this Wave 2 direction).
+Nessuno. `parseXssiJson` è stata rimossa dal census del 2026-08-19
+(tombstone nel codice a L152); vedi l'appendice in fondo a questo
+documento.
 
 ## Cross-references
 - Counterpart in ISOLATED world: `content/gmb/observer.js` (the
@@ -402,7 +394,7 @@ None as exports (IIFE, no module system). Surface is:
 
 ## Bug-Hunter supplementary pass (2026-05-27) — CT-1
 
-`fetchPlaceDetail` (L446–L513) double-increment del kill-switch fixato.
+`fetchPlaceDetail` (L438–L505) double-increment del kill-switch fixato.
 Pre-fix il branch non-retryable (status 400 && !rateLimited) eseguiva
 `stats.failed++` + `consecutiveFails++` PRIMA del break, e il post-loop
 ripeteva le stesse increment — risultato: ogni status-400 contava come

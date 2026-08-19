@@ -1,0 +1,10 @@
+# Cosa NON deve entrare nel knowledge graph.
+#
+# Il grafo serve a rispondere su come funziona il codice che gira OGGI.
+# Indicizzare copie archiviate produce risposte confidenti su moduli morti:
+# prima di questa esclusione il grafo conteneva 53 riferimenti a
+# TurboStateMachine, cancellato dalla produzione (MUTEX-01) ma ancora presente
+# come copia sotto docs/archive/proposta/.
+
+# Proposte e copie archiviate: storia, non runtime.
+docs/archive/

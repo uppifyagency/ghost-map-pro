@@ -5,6 +5,15 @@
 > **Metodo:** ogni claim ha `file:line`; i sei report di segmento integrali sono in Parte II.
 > **Nota:** questo documento è ANALISI, nessun fix applicato.
 
+> ## ⚠️ Validità delle ancore — leggere prima di usare la Parte II
+> Le ancore `file:line` di questo documento sono **esatte all'albero `fd44375~1`** (pre-wave di fix),
+> verificato per campione il 2026-08-19. I 25 commit `fd44375..9af26cd` hanno spostato quasi tutto:
+> su 43 ancore ricontrollate, **~12% risolve ancora, ~37% è drifted, ~51% descrive codice che non esiste più**
+> (drift monotono per inserzioni a monte: `background/index.js` +114 righe a L724, +249 a L2893).
+> Le ancore obsolete **non sono errori documentali**: sono i finding risolti.
+> Per orientarsi nel codice ATTUALE usare i nomi dei simboli, non i numeri di riga.
+> Stato per-finding: vedi §3 (colonna Stato, verificata a HEAD `9af26cd`).
+
 ---
 
 # Parte I — Sintesi
@@ -57,7 +66,34 @@ Il MAIN world è page-forgeable by design: flag install page-osservabili (msw:11
 
 ## 3. Findings consolidati — SERI (12)
 
-> **Stato fix:** vedi `SERI_FIX_PLAN.md` — molti finding qui descritti sono stati risolti dopo la stesura (2026-08-18); questo documento fotografa il pre-fix.
+> **Stato fix:** tutti e 12 sono stati affrontati nella wave `fd44375..9af26cd` (piano: `SERI_FIX_PLAN.md`).
+> La tabella qui sotto riporta l'esito di una **verifica avversariale indipendente a HEAD `9af26cd`**
+> (2026-08-19): codice attuale letto per semantica, ricerca attiva di percorsi residui, esecuzione dei
+> 12 test di regressione (tutti verdi). La descrizione originale del finding resta nella tabella successiva.
+
+| # | Stato verificato | Residuo aperto (se presente) |
+|---|---|---|
+| S1 | ✅ CHIUSO | contatore `accumulatorVersion` + dirty-check O(1); resta uno `JSON.stringify(state)` solo sul ramo diagnostico 0-business (rate-limit 30s) |
+| S2 | ⚠️ **CHIUSO-PARZIALE** | il gate esiste ma è **aperto nella configurazione di default**: `lib/config.js` `detailFetch.enabled: true` → `observer` posta `{enabled:true}` in `start()` → il latch `extensionConfigEnabled` non viene **mai** rimesso a false (nessun push `{enabled:false}`, nemmeno in `stop()`). Dopo l'avvio di una scrape lo scenario originale è di nuovo possibile. Vedi nota architetturale sotto. |
+| S3 | ✅ CHIUSO | `_isDeliveredResponse` + tassonomia allineata al dispatcher; test comportamentale |
+| S4 | ✅ CHIUSO (R6, `429f1d5`) | Web Lock + merge non distruttivo eliminano la sovrascrittura cross-tab. Il percorso di perdita segnalato dalla review (`setItem` solo dopo il grant del lock, chiamanti fire-and-forget) era reale ed è stato riprodotto: R6 riporta la scrittura **sincrona** in testa e tiene il lock solo per il reconcile (re-append se un altro tab l'ha cancellata). Copertura: `tests/run-r6-append-sync-durability-node.mjs`, 12 check incl. "tab ucciso mentre un altro tab tiene il lock" e pin sull'ordine sorgente |
+| S5 | ✅ CHIUSO | `onblocked` + grace 3s, `onversionchange`, settle-once, reset di `initPromise` |
+| S6 | ✅ CHIUSO | single-flight + primo batch accodato in-tick, con la rete di dedup M12 a valle |
+| S7 | ✅ CHIUSO | persist **prima** del timer di retry + scrub su clear (no resurrezione) |
+| S8 | ✅ CHIUSO | `circuit_open` ora lancia un errore retry-eligible invece di risolvere come successo |
+| S9 | ✅ CHIUSO per rimozione | test solo source-grep (difendibile: il fix È una rimozione). Da registrare: l'area search non ha più alcun segnale di rotazione sessione — scelta consapevole, le finestre portano il fingerprint reale del browser |
+| S10 | ⚠️ **CHIUSO-PARZIALE** | il segnale c'è (warning per batch + `cellsNotSearched`), ma il **breaker resta praticamente inarrivabile**: `CaptchaDetector.reportSuccess()` è invocato a ogni batch in cui si crea ≥1 finestra e azzera `consecutiveFailures` **prima** del loop di audit → i hit CAPTCHA non si accumulano tra batch; con `parallelTabs ≤ 2` la soglia 3 è irraggiungibile anche al 100% di celle in CAPTCHA |
+| S11 | ✅ CHIUSO | predicato condiviso lato SW + payload slim + wrapper con timeout |
+| S12 | ✅ CHIUSO | `exportAsCSV` delega a `generateCSV` (parità byte-identica verificata dal test, BOM e scarto raggio inclusi). Resta un terzo generatore diagnostico a 6 colonne in `ui/failed-modal.js`, fuori scope |
+
+**Nota architetturale su S2 (perché non è patchabile dove è stato patchato).** Il commento nel codice
+è onesto: il canale `gmp:detail:config-state` è page-forgeable, ma forgiarlo non concede nulla che la
+pagina non possa già fare impostando `window.__gmpEnableDetailFetch = true` — stesso dominio di fiducia.
+Il punto è che **nessun gate posto nel MAIN world può chiudere S2**, e per la stessa ragione un "nonce
+condiviso ISOLATED→MAIN" non aiuta (arriverebbe via postMessage, che la pagina può ascoltare).
+È l'intreccio I8: il perimetro MAIN non è difendibile. L'unica chiusura reale è architetturale —
+spostare la fetch autenticata fuori dal mondo della pagina (SW/offscreen, con l'ISOLATED che detiene
+la capability) — quindi va trattata come decisione di prodotto, non come bug aperto.
 
 | # | Segmento | Finding | Evidenza |
 |---|---|---|---|
