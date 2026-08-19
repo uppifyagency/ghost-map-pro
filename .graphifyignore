@@ -8,3 +8,21 @@
 
 # Proposte e copie archiviate: storia, non runtime.
 docs/archive/
+
+# Report di review chiusi e proposte non implementate: descrivono bug risolti
+# e disegni scartati, quindi generano risposte sicure su codice inesistente.
+docs/forensic-review-2026-06-10/
+docs/improvements/
+docs/ui-redesign/
+
+# Log di sessione degli agent: cronaca, non architettura.
+memlog/
+.bug-hunter/
+
+# PoC isolati, fuori dal runtime dell'estensione.
+opportuni-poc/
+scrapling-poc/
+autoresearch-poc/
+
+# Icone binarie: nessun contenuto semantico da estrarre.
+icons/
