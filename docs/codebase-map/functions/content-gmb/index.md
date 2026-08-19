@@ -79,10 +79,23 @@ and side-effects of module evaluation.
   exceptions thrown BY `fn` still propagate. Web Locks auto-release if
   the holding tab dies. The lock is held only around synchronous
   localStorage sections, never across `sendMessage` awaits.
-- `_appendPendingBusiness(business)` — RMW pattern, now wrapped in
-  `_withQueueLock` (S4 FIX) so a concurrent flush rewrite or append in
-  another tab can't erase the entry. Returns a never-rejecting promise;
-  callers stay fire-and-forget. Logs a warning when cap is hit.
+- `_appendPendingBusiness(business)` — two-phase: **synchronous write
+  first, lock-protected reconcile second** (R6 FIX 2026-08-19). Phase 1 is
+  the plain RMW: the record `{business, ts}` hits localStorage in the
+  calling tick, so a navigation/close/crash right after the call cannot
+  lose it. Phase 2 re-reads under `_withQueueLock` and re-appends the
+  record only if a concurrent tab's rewrite erased it, which keeps the S4
+  cross-tab guarantee. Record identity is the JSON of `{business, ts}`.
+  S4 alone had moved the whole RMW inside the lock, so the write happened
+  only after the lock was GRANTED — with every caller fire-and-forget,
+  a tab killed while another tab held the lock lost the business that
+  pre-S4 was already persisted. Accepted trade-off: a record legitimately
+  delivered and dequeued inside the window gets re-appended and may be
+  sent twice — benign, `business_found` is an idempotent upsert that
+  answers `duplicate` and self-dequeues. Returns a never-rejecting
+  promise; callers stay fire-and-forget. Logs a warning when cap is hit.
+  Covered by `tests/run-r6-append-sync-durability-node.mjs` (12 checks,
+  including a source-order pin that the write precedes the lock).
 - `_isDeliveredResponse(response)` + `DELIVERED_STATUSES` (S3 FIX
   2026-08-18) — response-status taxonomy for `business_found` replies.
   DELIVERED (dequeue): `saved`, `duplicate`, `rejected` (M2-SEC1

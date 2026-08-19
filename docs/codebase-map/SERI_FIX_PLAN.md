@@ -49,6 +49,8 @@ grafo graphify non aggiornato (CLI assente su questa macchina).
 | 24 | NEW-1 | Settings orfani: `loadSettings` legge `userSettings` ma la UI persiste `ghostMapSettings` → settaggi persi a ogni riavvio SW (scoperto in M9) | ✅ deee93c |
 | 25 | R5 | Residui peer-review 2026-08-19: cooldown starvation flag-off (observer); partial-disallow mislabel (esv2); respawn TURBO/auto-resume/race startup keepalive (F5/F6/F8); doc-debt header watcher + anchor df; NIT AutoScaler-robots/RetryFailed-robots/final-flush telemetria | ✅ 7052fec |
 
+| 26 | R6 | Regressione introdotta dal fix S4: `_appendPendingBusiness` scriveva solo DOPO il grant del lock e tutti i chiamanti sono fire-and-forget → tab ucciso mentre un altro tab tiene il lock perdeva il business (pre-S4 era già su disco) | ✅ scrittura sincrona + reconcile sotto lock; `run-r6-append-sync-durability-node.mjs` (12 check) |
+
 ## Esito fase 2 (2026-08-19)
 Tutti i 17 MEDI chiusi (M14 refutato → riscopato come M14-bis), più: remediation review
 avversariale R1-R5 (2 HIGH su M1/M11 chiusi con RED-on-revert verificato dai revisori
