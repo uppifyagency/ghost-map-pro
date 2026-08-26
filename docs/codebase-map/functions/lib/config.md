@@ -1,6 +1,6 @@
 # lib/config.js (476 LOC)
 
-> **Role:** Central, frozen-in-spirit configuration object `CONFIG` plus dynamic environment detection (development vs production), three feature flags, the IndexedDB schema (v3), rate-limit numbers, selector fallback chains for Google Maps, email blacklist + validTLD sort policy, phone regex set, robots.txt mode, Opportuni cloud-sync defaults, and a `loadConfig()` chrome.storage merger for user overrides (selectors only). Also exports two helpers `getElement` / `getElements` that consume the selector arrays with fallback semantics.
+> **Role:** Central, frozen-in-spirit configuration object `CONFIG` plus dynamic environment detection (development vs production), three feature flags, the IndexedDB schema (v3), rate-limit numbers, selector fallback chains for Google Maps, email blacklist + validTLD sort policy, phone regex set, Opportuni cloud-sync defaults, and a `loadConfig()` chrome.storage merger for user overrides (selectors only). Also exports two helpers `getElement` / `getElements` that consume the selector arrays with fallback semantics.
 > **Hotspot:** central tuning surface — almost every other module imports CONFIG. The 2026-05-15 ENV detection fix (lines 12–41) was a P0 — previously every install detected as `production`, silencing all `logger.debug()` and the sidepanel activity feed.
 
 ## Module-level
@@ -148,11 +148,6 @@ Three flags only:
 - `useDetailFetch: true`, `drainTimeoutMs: 15_000`.
 - Independent from `detailFetch.enabled` because Area Search runs N popup tabs (default 8) → 8×3 = 24 concurrent `/maps/preview/place` fetches; larger anti-detection blast radius.
 
-## robotsCompliance — lines 409–416 (R3+R12 Tier A)
-- `strictMode: false` (default fail-open: robots.txt 404/timeout/parse → request proceeds).
-- `cacheTTLms: 86400000` (24h).
-- `fetchTimeoutMs: 5000`.
-- `fallbackUserAgent: 'GhostMapProBot'` — used only when caller supplies no headers.
 
 ## opportuni — lines 421–429
 - `enabled: false` (opt-in via sidepanel toggle).

@@ -1,7 +1,7 @@
-# background/email-scraper-v2.js (2034 LOC)
+# background/email-scraper-v2.js (2194 LOC)
 
 > **Role:** Core email-scraping engine for the GhostMap Pro MV3 extension. Owns the per-business scrape pipeline — speculative parallel homepage+sitemap prefetch, prioritized contact-page traversal, content-hash duplicate detection, an SW-eviction-safe adaptive circuit breaker (per-domain, persisted via `chrome.storage.session`), lazy DI-resolved SessionPool/Statistics singletons, navigation hook integration (pre/post/error), and Tab fallback routing for JS-rendered or blocked sites. Also exposes URL/email utilities (`isValidScrapableUrl`, `generatePageUrls`, `normalizeEmail`, `isCloudflareChallenge`) and an HTML parser bridge (`parseHTMLInOffscreen`) with race-timer cleanup. Circuit breaker mutations are serialized by a module-scope `Mutex` (BG-2, BG-14) to defeat AutoScaler-induced concurrent read-modify-write races.
-> **Hotspot:** 11 commits / 2034 LOC.
+> **Hotspot:** 11 commits / 2194 LOC.
 
 ## Module-level
 
@@ -17,7 +17,6 @@
 - `getSystemMonitor` (LC-1, ATP 2026-07-17) — NOW LAZY via `_getSystemMonitor()` (was eager, won the first-config-wins race).
 - `scrapeWithTab`, `shouldRetryWithTab` (`./TabScraperFallback.js`) — Tab-based JS-rendering fallback.
 - `container` (`../lib/ServiceContainer.js`) — DI surface; SessionPool/Statistics resolved through it.
-- `robotsCompliance` (`../lib/RobotsCompliance.js`) — robots.txt gate.
 - `createSessionState` (`../lib/swState.js`) — eviction-safe storage wrapper around `chrome.storage.session`.
 - `Mutex` (`../lib/mutex.js`) — module-scope mutual exclusion for circuit-breaker state mutations.
 - **Removed (intentionally, per B4-1 / M3-MISS1 comments):** eager `getSessionPool`, `initializeSessionPool`, `setSessionPoolForStats`, `createBusinessContext`, `createPageContext`, `getContextPool`.
@@ -59,7 +58,7 @@ No classes are declared. The module is a flat collection of pure helpers + one o
 - **SessionPool** (lazy, via `_getPool()` — throws if not yet registered).
 - **Statistics** (lazy, via `_getStats()` — falls back to `getStatistics({logIntervalSecs:120})` if container miss).
 - **NavigationHooks / AutoScaler / SystemMonitor** (eager — no storage-restore semantics, safe at module load).
-- `container.register('navigationHooks', …)` and `container.register('robotsCompliance', …)` happen at module load (lines 70-75) if not already present.
+- `container.register('navigationHooks', …)` happens at module load if not already present.
 
 ## Public surface
 Named exports:
@@ -75,7 +74,6 @@ Named exports:
 - `scrapeEmailForBusiness` (line 1325) — **the primary entry point** for the job dispatcher
 - `isCircuitOpen` (line 240)
 - `getCircuitRetryAfterMs` (S8, 2026-08-18) — residual breaker cooldown as retry-delay hint
-- `ROBOTS_TXT_DISALLOWED` / `ROBOTS_DISALLOWED_MARKER` (R4 / M14-bis, 2026-08-18) — SSOT for the robots gate's per-page error message and the lowercase honesty marker (`robots_disallowed`) stamped on the business row for a robots-blocked, email-less outcome
 - Stats helpers: `getCrawlerStats`, `getCompactStats`, `getSessionStats`, `startStatistics`, `stopStatistics`, `resetStatistics` (lines 1952-1991)
 - State helpers: `persistState`, `restoreState` (lines 1997-2009)
 
@@ -214,7 +212,7 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 - **Async:** yes.
 - **Returns:** `Promise<{headers, sessionId}>`.
 - **Calls:** `_getPool().getSession()`.
-- **Notes:** R12 — robots.txt probe and page fetch share one identity (single call site in `fetchWebsiteHTML`).
+- **Notes:** Session identity is shared by all page-fetch hooks through `getSessionHeaders()`.
 
 ### `isCloudflareChallenge(html)` — line 951
 - **Visibility:** **exported**.
@@ -227,7 +225,6 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
 - **Async:** yes.
 - **Returns:** `Promise<string>` — raw HTML body.
 - **Side effects:**
-  - Robots.txt gate via `robotsCompliance.isAllowed` (M8-MISS2 + R12 — same UA as page fetch).
   - `AbortController` with `FETCH_TIMEOUT` (default 8 s) — abort reason is a named `AbortError` `DOMException` (OBS-1 preserves `error.name === 'AbortError'`).
   - Runs `navigationHooks.executePreHooks` → may skip / mutate URL / mutate headers.
   - Calls `_getPool().handleStatusCode(sessionId, status, domain)` — retires session on configured codes.
@@ -236,9 +233,9 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
   - Empty-HTML check (`<100` chars) → `markBad` + throw `EMPTY_HTML:…`.
   - Success path: `_getPool().markGood`, `_getStats().recordRequest({success:true,…})`, `autoScaler.recordResult(true,…)`.
   - Error path: classifies (`isNotFoundError`, `isBlockingError`), `markBad` (unless 404 — P1-001), `recordCircuitFailure(domain)` for blocking errors (P1-002, line 1223) **— DEBT-2 (Step 2 deferred):** still passes single-arg → falls back to DEFAULT 3min. Step 2 will add `classifyErrorForCircuit(errorMsg)` helper to propagate the band for HTTP_429/HTTP_403/HTTP_503/TIMEOUT/EMPTY_HTML/CONNECTION_ERROR (require feature flag rollout per RCA). Records request to Statistics, AutoScaler only counts true system failures (excludes blocking + 404 + `session retired`).
-- **Calls:** `getSessionHeaders`, `robotsCompliance.isAllowed`, `navigationHooks.executePreHooks/executePostHooks/executeErrorHooks`, `fetch`, `_getPool().handleStatusCode/markBad/markGood`, `_getStats().recordRequest`, `autoScaler.recordResult`, `isCloudflareChallenge`, `recordCircuitFailure`.
-- **Called by:** `scrapeEmailForBusiness` (homepage at line 1390, per-page at line 1587).
-- **Throws:** `ROBOTS_TXT_DISALLOWED`, `HOOK_SKIP_REQUESTED`, `HOOK_RETRY_${ms}`, `Session retired due to …`, `HTTP ${status}: …`, `CLOUDFLARE_PROTECTED`, `EMPTY_HTML: …`, `Timeout after ${ms}ms` (re-mapped from `AbortError`), or pass-through.
+- **Calls:** `getSessionHeaders`, `navigationHooks.executePreHooks/executePostHooks/executeErrorHooks`, `fetch`, `_getPool().handleStatusCode/markBad/markGood`, `_getStats().recordRequest`, `autoScaler.recordResult`, `isCloudflareChallenge`, `recordCircuitFailure`.
+- **Called by:** `scrapeEmailForBusiness` (homepage and per-page fetches).
+- **Throws:** `HOOK_SKIP_REQUESTED`, `HOOK_RETRY_${ms}`, `Session retired due to …`, `HTTP ${status}: …`, `CLOUDFLARE_PROTECTED`, `EMPTY_HTML: …`, `Timeout after ${ms}ms` (re-mapped from `AbortError`), or pass-through.
 
 ### `parseHTMLInOffscreen(html, url, parseHTMLDirect)` — line 1263
 - **Visibility:** **exported**.
@@ -270,7 +267,6 @@ Default export (lines 2011-2034) re-exports the above plus internal `recordCircu
   - **Terminal persistence (~lines 1998-2040)** — single `updateBusinessMerge(business.googleMapsUrl, updates, business)` at end (BUG-4: was a `updateBusiness` full put of `{...business, ...updates}`). The `updates` object is built by `buildBusinessUpdates({emailList, socialLinks, italianTaxCodes, scrapedFrom: successfulPage, lastError, existingSocial: business.social})`: it merges `email`, `emailScraped:true`, `scrapedAt`, `scrapedFrom`, and includes `partitaIva`/`codiceFiscale`/`social` **only when found this run** (so an empty/failed re-scrape can't erase prior values — the sparse patch composes with the atomic merge), merging found socials per-key with `existingSocial` (BUG-3), and sets `scrapeError` when no email was found this run. **PIVA-01:** the old inline `if (allEmails.size===0 && lastError) updates.scrapeError=…` block was removed — that logic now lives inside the helper. Then breaker bookkeeping: success → `recordCircuitSuccess`; failure → `recordCircuitFailure` (or `recordCircuitSuccess` for "healthy site with no emails" — CRIT-002).
   - **Cloudflare path (lines 1773-1796)** — on `CLOUDFLARE_PROTECTED` (AUDIT FIX #9), saves a `cloudflare_protected` marker (`email:''`, `emailScraped:true`, `scrapedAt`, `scrapedFrom`, `scrapeError`) and returns cleanly. **PIVA-01:** this branch no longer writes `social: {}` (nor the P.IVA/C.F. keys), so a Cloudflare hit on a re-scrape preserves enrichment from a previous run instead of wiping it.
   - **Italian B2B** — P.IVA/C.F. captured before any `break` to survive early exits (note at lines 1716-1718; CRIT-001 also surfaces them in the return value).
-  - **Robots outcome (R4 / M14-bis, 2026-08-18)** — `ROBOTS_TXT_DISALLOWED` is thrown by the robots gate in `fetchWebsiteHTML` BEFORE its try block, so it never reaches the fetch catch (no markBad / circuit / AutoScaler accounting — the original M14 "counted as system-failure" finding was REFUTED by this layout). End-to-end it lands: (a) per-page → swallowed into `lastError` by the page-loop catch; (b) homepage → the speculative-prefetch `.catch` now SEEDS `lastError` with it (pre-fix it vanished via `return null`; with an empty page loop — e.g. sitemap proposing only the homepage — the row was saved with NO marker → export lied `no_email` and the breaker recorded success). At the terminal save, an email-less run whose final `lastError` is the robots error is stamped `scrapedFrom`/`scrapeError = 'robots_disallowed'` (honesty convention, like `cloudflare_protected`/`circuit_open`/`skipped_invalid_url`) → export `scrape_failed`; the domain breaker stays NEUTRAL (neither failure — no policy→breaker self-feeding — nor success-reset). Taxonomy: PERMANENT-LEGITIMATE (job completes non-throw; retrying a policy is futile). The tab fallback still runs and does NOT consult robots (product decision #13, forensic 2026-06-10 — deliberately not pinned). **R5-2 FIX (2026-08-19, residuo R4):** the robots marker claims "policy prevented fetching" — when at least one policy-ALLOWED page WAS fetched cleanly (flag `anyPageFetchedClean`, set on homepage-prefetch success and on every page-loop fetch success), a robots-typed final `lastError` is cleared before the terminal accounting, so an email-less partial-disallow row is honestly `no_email` instead of `robots_disallowed`/`scrape_failed`. Order-independent (flag, not loop position); ONLY the robots error is cleared — other lastErrors (404/timeout/Cloudflare) keep pre-existing semantics. Test: `tests/run-r4-robots-outcome-node.mjs` (Test 4).
 
 ### `getCrawlerStats()` — line 1952
 - Exported, sync. Returns `_getStats().getStats()`.
@@ -331,8 +327,6 @@ Three primary operations on the `_circuitBreakerState` table (keyed by hostname)
 - Business-level results are persisted via `updateBusinessMerge(business.googleMapsUrl, updates, business)` (lib/db.js): ~lines 1580 (speculative-win), 1893 (Cloudflare path), 2017 (terminal). The speculative-win and terminal `updates` objects are built by `buildBusinessUpdates` (`../lib/businessUpdates.js`, PIVA-01 + BUG-3) so empty P.IVA/C.F./social keys are omitted and found socials are merged per-key with the snapshot's `business.social` (`existingSocial` arg) — the atomic merge preserves fields absent from `updates` from the CURRENT record (not the snapshot), so omitted keys survive a failed re-scrape AND concurrent enrichment is not regressed (BUG-4). Statistics is persisted by `_getStats()` internals (out of scope for this file).
 
 ## Recent fixes referenced
-- **R4 / M14-bis** (2026-08-18; consts near `_accountedFetchError`, homepage prefetch `.catch`, terminal save + breaker block in `scrapeEmailForBusiness`) — robots-disallow outcome made honest: homepage robots error no longer swallowed silently; email-less robots outcome stamped `robots_disallowed` (scrapedFrom + scrapeError) instead of raw `ROBOTS_TXT_DISALLOWED` + generic `failed`; breaker neutral for robots (pre-fix `recordCircuitFailure` DEFAULT band fed the breaker with a permanent policy outcome). M14 original (AutoScaler system-failure) refuted and pinned. Test: `tests/run-r4-robots-outcome-node.mjs`.
-- **R5-2** (2026-08-19; `anyPageFetchedClean` flag in `scrapeEmailForBusiness` + clear-site above `isRobotsOutcome`) — partial-disallow mislabel closed: a clean policy-permitted page fetch falsifies the robots marker's claim, so the seeded robots `lastError` is cleared and the email-less row reads `no_email`. Test: `tests/run-r4-robots-outcome-node.mjs` (Test 4).
 - **BUG-4** (2026-07-07; line 24 import, save sites ~1580 speculative / ~1893 cloudflare / ~2017 terminal) — full-put race with a stale snapshot closed. The three saves held the job-start snapshot and full-put `{...business, ...updates}` via `updateBusiness`, regressing any detail-fetch enrichment (placeId, coordinates, reviewCount, hoursRaw, claimStatus, reviewThemes…) that landed in the DB during the (seconds-to-minutes) scrape. All three now call `updateBusinessMerge(business.googleMapsUrl, updates, business)` — an atomic get+put in one readwrite tx that merges the sparse `updates` onto the CURRENT record. Composes with `buildBusinessUpdates` (BUG-3/PIVA-01 unaffected). Pinned by `tests/run-fullput-race-bug4-node.mjs`.
 - **BUG-3** (2026-07-07; line 25 import, capture sites 1539/1744/1957, save sites 1574-1578/2010-2014) — social null-clobbering closed. The offscreen parser always returns a 6-key social object with `null` for unfound platforms; the plain assignments/raw spread at the capture sites propagated those nulls (and let a later page wipe socials found earlier in the same job), and `buildBusinessUpdates`' key-count guard then wrote the null-filled object over the stored social on every successful re-scrape (full put). Now: all captures go through `mergeSocialLinks` (null-safe, accumulates found values across pages — the page-loop `length === 0` gate and the redundant overwrite in the email-found branch are gone), and both save sites pass `existingSocial: business.social` so `buildBusinessUpdates` emits `social` only when found and merged per-key with the snapshot. Pinned by `tests/run-business-updates-social-bug3-node.mjs`.
 - **PIVA-01** (2026-06-09; line 25 import, speculative save, Cloudflare branch, terminal save — line refs updated by BUG-3, see above) — `scrapeEmailForBusiness` now imports `buildBusinessUpdates` from `lib/businessUpdates.js` and uses it at BOTH save sites (speculative high-confidence early-exit and final save), replacing inline `updates` objects that unconditionally wrote `partitaIva: …||null` / `codiceFiscale: …||null` / `social: socialLinks` (which clobbered prior enrichment on a failed re-scrape, since `updateBusiness` is a full put). The inline `if (allEmails.size===0 && lastError) updates.scrapeError=…` block was removed — that logic now lives in the helper. The `CLOUDFLARE_PROTECTED` branch no longer writes `social: {}`, preserving existing social on a re-scrape.
@@ -354,8 +348,6 @@ Three primary operations on the `_circuitBreakerState` table (keyed by hostname)
 - **CRIT-002** (lines 1922-1929) — record breaker outcome even when 0 emails found.
 - **BGW-M1** (lines 480-490) — log VALID page count, not raw sitemap count.
 - **C5** (lines 654-893) — European language detection system for contact-page guessing.
-- **R3 / R12** (lines 1038-1050) — robots.txt probe shares User-Agent with page fetch; strictMode from CONFIG.
-- **M8-MISS1/2** (lines 66-76, 1045-1050) — register `navigationHooks` + `robotsCompliance` in ServiceContainer for cross-module resolution.
 - **M3-MISS1** (line 32) — removed unused context-pool imports.
 - **BLOCK-M3** (lines 110-115) — `CONFIG.limits.*` constants instead of hardcoded magic numbers.
 - **PATCH #7** (lines 617-628) — social-media + marketplace + shortener block list.

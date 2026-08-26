@@ -95,19 +95,13 @@ Two complementary caps:
 3. **Output cap (line 67):** the discover-level `maxPages` (default 50) caps the post-filter URL list — covers the case where a single sitemap legitimately holds thousands of contact-relevant pages.
 
 ### UA rotation gap
-`fetchWithTimeout` uses its own UA list (Chrome 120 / Firefox 121) instead of `FingerprintGenerator`. The comment at line 248 (`// Use rotating realistic User-Agents (same as background worker)`) is stale — these versions are >6 majors behind the fingerprint pool. Not a security issue but a small anti-correlation tell: robots.txt is fetched as session-UA via `RobotsCompliance`, sitemap is fetched as a different UA via this module. Not flagged as a numbered audit item; logged here for completeness.
+`fetchWithTimeout` uses its own UA list (Chrome 120 / Firefox 121) instead of `FingerprintGenerator`. The comment at line 248 (`// Use rotating realistic User-Agents (same as background worker)`) is stale — these versions are >6 majors behind the fingerprint pool. Not a security issue but a small anti-correlation tell: sitemap requests use a different UA from page requests. Not flagged as a numbered audit item; logged here for completeness.
 
 ### Why discover-pipeline is fire-and-forget
 At `background/email-scraper-v2.js` line 1395 the call is `sitemapDiscovery.discover(homepageUrl).catch(err => ...)` — kicked off in parallel with the main email scrape and awaited at line 1493. The module's "never throw, return `[]`" contract (line 75–78) is what makes that pattern safe.
 
 ## Cross-module knowledge
 
-### Overlap with `RobotsCompliance`
-Both modules independently fetch `/robots.txt` for different reasons:
-- `RobotsCompliance._fetchRobotsTxt` (line 176 there) parses `User-agent:` / `Allow:` / `Disallow:` / `Crawl-delay:` directives.
-- `SitemapDiscovery.detectSitemap` (line 86 here) only regex-matches `Sitemap:` directives.
-
-There is **no shared cache between them** — same robots.txt may be fetched twice per origin per scrape session. Not flagged as a bug; the fetches are cheap and the responsibilities are clean.
 
 ### NavigationHooks / SessionPool
 No direct integration. The fetches here intentionally **bypass** the session pool and the navigation hooks because:

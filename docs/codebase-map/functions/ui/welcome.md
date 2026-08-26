@@ -21,7 +21,7 @@ None.
 **There is no state machine.** The welcome flow is a single screen:
 
 1. Extension installs → `background/index.js:643–646` opens `ui/welcome.html` in a new tab.
-2. User reads the static feature list (`ui/welcome.html:47–90`) and quick-start steps (`ui/welcome.html:93–102`).
+2. User reads the static feature list (`ui/welcome.html:47–90`), including the email-extraction feature copy, and quick-start steps (`ui/welcome.html:93–102`).
 3. User clicks `#getStartedBtn` → `getStarted()` runs.
 4. New tab opens at `https://www.google.com/maps` → welcome tab closes.
 

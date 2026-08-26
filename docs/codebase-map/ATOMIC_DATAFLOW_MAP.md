@@ -129,7 +129,7 @@ la capability) — quindi va trattata come decisione di prodotto, non come bug a
 11. **Refcount keepalive in-memory**: post-eviction il primo stop cancella l'alarm del flusso concorrente ancora attivo (index.js:2893).
 12. **Nessuna dedup per canonicalUrl in coda job**: doppio start accoda lo stesso business N volte (jobQueue:1140-1182).
 13. **Recovery ri-esegue job già completati**: la factory non controlla `fresh.emailScraped` (index.js:216-228).
-14. **`ROBOTS_TXT_DISALLOWED` conteggiato come system-failure** per AutoScaler (esv2:1351-1355).
+14. **Robots permission gate removed**: page fetches proceed regardless of the host policy file; sitemap discovery still uses its own `Sitemap:` lookup.
 15. **Cella fallita in estrazione invisibile**: tab crashata = completata con 0 risultati, non entra in `cellsNotSearched` (AS:1869-1872, 2492).
 16. **Run-state UI non ripristinato** alla riapertura sidepanel: "Idle" e Start abilitato durante run attivo (sidepanel:213-247); area-search-modal invece si risincronizza.
 17. **Troncamento silenzioso broadcast >64KB** (index.js:2805-2811) + spacing utente >6.9 km non onorato coerentemente in validazione (AS:905 vs 3456) + progress `currentBatch` che salta indietro ogni 5 batch per il cleanup H-002 (AS:2094) + refresh fantasma post-area-search (modal:716-724).
@@ -290,7 +290,7 @@ Sul fronte "codice non commentato": non è un problema di questa codebase (densi
 UI start → index:961/1951 addEmailJob → jobQueue.addTypedJob('email_scrape',{canonicalUrl,url})
   → _processQueue (jq:499) → _executeJob:702 → factory (index:216-228) → getBusiness fresco
     → scrapeEmailForBusinessModule (esv2:1439)
-      → fetchWebsiteHTML:1104 (robots + hooks + SessionPool + CF-heuristics)
+      → fetchWebsiteHTML:1104 (hooks + SessionPool + CF-heuristics)
       → parseWrapper = index:2011 parseHTMLInOffscreen → offscreen/parser:90
       → [0 email] → scrapeWithTab (TSF:589)
       → updateBusinessMerge(googleMapsUrl, buildBusinessUpdates(...)) (esv2:2062)
@@ -303,7 +303,7 @@ UI start → index:961/1951 addEmailJob → jobQueue.addTypedJob('email_scrape',
 - Backoff exp 1s·2^n max 30s ±25% (1009). CB globale JobQueue: consecutiveFailures → open (801-805), persistito session `jobqueue_circuit.v1` (29-33), cooldown → auto-restart gated `_stoppedByCircuit` (550-567). Rate-limit dominio: token bucket 5/min (909), retry-budget (846), sameDomainDelay 2s (973), delay gaussiano 500-5000ms (460).
 
 ### Fetch e guardie (esv2)
-- `fetchWebsiteHTML` :1104 — timeout 8s; RobotsCompliance con stesso UA (R12, 1127-1134); NavigationHooks; SessionPool markGood/markBad/handleStatusCode; CF-challenge ≥2 indicatori (1016-1079). Accounting singolo `_fetchAccounted` (1091, Forensic #15).
+- `fetchWebsiteHTML` :1104 — timeout 8s; NavigationHooks; SessionPool markGood/markBad/handleStatusCode; CF-challenge ≥2 indicatori (1016-1079). Accounting singolo `_fetchAccounted` (1091, Forensic #15).
 - CB per-dominio (session `email_circuit_breaker.v1`, mutex BG-2 :190): soglia 5 → open (410); cooldown adattivo per errore (CF/CAPTCHA 5min … TIMEOUT 15s) × multiplier exp max 16 (401); half-open 2 tentativi (314). Check pre-scrape :1468 → `{skipped:true, skipReason:'circuit_open'}`.
 - Strategia pagine: prefetch homepage∥sitemap (1512-1517), priorità homepage→contact→about (515), path per lingua da TLD (927), early-exit high-confidence (1579), dedup SPA content-hash (1734), sentry-gate homepage (1899).
 
@@ -324,7 +324,7 @@ UI start → index:961/1951 addEmailJob → jobQueue.addTypedJob('email_scrape',
 
 ### Problemi rilevati (II.4)
 - **SERIO** — S7 (backoff window, jq:762-778, 818-821). **SERIO** — S8 (circuit_open = successo, esv2:1468-1486).
-- **MEDIO** — no dedup canonicalUrl in coda (jq:1140-1182); recovery ri-esegue completati (index:216-228); ROBOTS_DISALLOWED = system-failure per AutoScaler (esv2:1351-1355).
+- **MEDIO** — no dedup canonicalUrl in coda (jq:1140-1182); recovery ri-esegue completati (index:216-228).
 - **MINORE** — ramo CF irraggiungibile (esv2:1532-1534); social persi multi-pagina (TSF:752-754); doppio consumo half-open (esv2:314-322 + TSF:603); failedJobs solo in-memory (jq:791).
 
 ## II.5 — Area search + concorrenza/anti-detection

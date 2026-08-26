@@ -49,8 +49,6 @@
 ### ~~`lib/TimerRegistry.js`~~ — RIMOSSO (FASE-1 PURGE 2026-06-11)
 Unico consumer era il drain-teatro in `area-search.stopTurbo` (bucket sempre vuoto, nessun registrante).
 
-### `lib/RobotsCompliance.js` (~385 LOC)
-**Purpose:** Validazione URL contro robots.txt; R12 user-agent alignment; BUG-RC: regex '?' escaping.
 
 ### `lib/SitemapDiscovery.js` (~275 LOC)
 **Purpose:** Sitemap parse + sub-sitemap recursion. **SSRF defense:** rootHost pinning (fix LIB-16) — restringe recursion all'origin root.

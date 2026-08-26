@@ -41,13 +41,13 @@ grafo graphify non aggiornato (CLI assente su questa macchina).
 | 19a | R1 | Remediation review avversariale: M1 probe leak (HIGH) + commento bugiardo df:474-477 | ✅ 72125de |
 | 19b | R2 | Remediation: M11-F1 backoff invisibile al keepalive (HIGH) + M11-F2 resume non ri-arma keepalive + update_config clamp | ✅ ce175dd |
 | 19c | R3 | Remediation: M2 drift senza consumer + contatori gonfiati; M5 residui (dead re-arm, parse gate); M6 retry irraggiungibile + 5xx permanenti; commenti stale | ✅ 10d8982 |
-| 19 | M14-bis | RISCOPATO (M14 refutato): job ROBOTS_TXT_DISALLOWED contati come SUCCESSI (throw prima del try → mai nel catch recordResult) | ✅ a87a041 (marker robots_disallowed, breaker neutro, draft map cancellato) |
+| 19 | M14-bis | Robots permission gate removal: page scraping no longer produces policy-denied outcomes | ✅ current branch removal |
 | 20 | M15 | Cella crashata = completata con 0 risultati, non entra in `cellsNotSearched` | ✅ b5dd67c |
 | 21 | M16 | Run-state UI non ripristinato alla riapertura sidepanel durante run attivo | ✅ cb5e9b0 |
 | 22 | M17 | Troncamento silenzioso broadcast >64KB; spacing utente in [5, 6.9) alzato in silenzio a 6.9 (wording corretto post-review); `currentBatch` salta indietro; refresh fantasma post-area-search | ✅ ef7e9d2 |
 | 23 | Census | Codice morto §5 (sidepanel-reset.js, parseXssiJson, case orfani…) + 2 commenti bugiardi residui | ✅ a8bebfd (-387 righe; 13 handler API tenuti+annotati) |
 | 24 | NEW-1 | Settings orfani: `loadSettings` legge `userSettings` ma la UI persiste `ghostMapSettings` → settaggi persi a ogni riavvio SW (scoperto in M9) | ✅ deee93c |
-| 25 | R5 | Residui peer-review 2026-08-19: cooldown starvation flag-off (observer); partial-disallow mislabel (esv2); respawn TURBO/auto-resume/race startup keepalive (F5/F6/F8); doc-debt header watcher + anchor df; NIT AutoScaler-robots/RetryFailed-robots/final-flush telemetria | ✅ 7052fec |
+| 25 | R5 | Residual peer-review cleanup: cooldown starvation flag-off (observer); respawn TURBO/auto-resume/race startup keepalive (F5/F6/F8); doc-debt header watcher + anchor df; final-flush telemetria | ✅ 7052fec |
 
 | 26 | R6 | Regressione introdotta dal fix S4: `_appendPendingBusiness` scriveva solo DOPO il grant del lock e tutti i chiamanti sono fire-and-forget → tab ucciso mentre un altro tab tiene il lock perdeva il business (pre-S4 era già su disco) | ✅ scrittura sincrona + reconcile sotto lock; `run-r6-append-sync-durability-node.mjs` (12 check) |
 
@@ -59,5 +59,4 @@ avversariale R1-R5 (2 HIGH su M1/M11 chiusi con RED-on-revert verificato dai rev
 originali), NEW-1, census codice morto (-387 righe). Suite finale: 166/166, probe 28/28.
 Commit fase 2: a716518..a8bebfd. Decisione prodotto aperta: 13 handler API/console
 (elenco nel report census, annotati @deprecated/@api-surface) — tenere o rimuovere.
-Restano dalle review precedenti: forensic #12 (UI selettori finti) e #13 (robots bypass
-tab-fallback), decisioni prodotto dell'utente. Smoke live manuale consigliato sull'intera wave.
+Restano dalle review precedenti: forensic #12 (UI selettori finti), decisione prodotto QW-15 e smoke live manuale consigliato sull'intera wave.

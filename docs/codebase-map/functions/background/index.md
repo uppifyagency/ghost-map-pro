@@ -28,7 +28,6 @@
 - `initializeSystemMonitor, stopSystemMonitor, getSystemMonitor, configureSystemMonitor` from `../lib/SystemMonitor.js` (LC-1, ATP 2026-07-17: `initializeSystemMonitor` routes through authoritative `configureSystemMonitor`).
 - `getAutoScaler` from `../lib/AutoScaler.js`.
 - `container` from `../lib/ServiceContainer.js` — DI registry.
-- `robotsCompliance` from `../lib/RobotsCompliance.js`.
 - `validateMessageSender` from `./message-validator.js` — defense-in-depth M2-SEC1 origin check.
 - `safeMerge`, `fillHolesPatch` from `../lib/sanitize.js` — prototype-pollution-safe merge (Step 03-03); `fillHolesPatch` is the SPARSE-patch de-dup back-fill fed to `db.updateBusinessMerge` by `handleBusinessFound` (BUG-4 inverse, 2026-07-07 — was `fillHolesMerge` + `saveBusiness`).
 - `computeEnrichmentPatch` from `../lib/enrichmentMerge.js` — enrichment per-field merge policy, applied atomically inside `db.updateBusinessMerge` by `_doEnrichmentMerge` (BUG-4 inverse, 2026-07-07).
@@ -371,7 +370,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 ### `initialize()` — line 303
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Side effects:** `initDB`, `loadSettings`, `initializeSessionPool` (DI register), `getStatistics` + `setSessionPoolForStats` (DI register), `initializeSystemMonitor`, `getAutoScaler`, `jobQueue.initialize`, auto-resume restored jobs, `setupQueueCallbacks`, container registers (jobQueue, performanceMonitor, autoScaler, systemMonitor, robotsCompliance).
+- **Side effects:** `initDB`, `loadSettings`, `initializeSessionPool` (DI register), `getStatistics` + `setSessionPoolForStats` (DI register), `initializeSystemMonitor`, `getAutoScaler`, `jobQueue.initialize`, auto-resume restored jobs, `setupQueueCallbacks`, container registers (jobQueue, performanceMonitor, autoScaler, systemMonitor).
 - **Calls:** `loadSettings`, `setupQueueCallbacks`.
 - **Called by:** module-load `_initializePromise = initialize()`; alarm `gmp-init-retry`.
 - **Throws:** caught internally; on failure schedules `chrome.alarms.create('gmp-init-retry')` (B1-3) with `setTimeout` fallback.
@@ -658,7 +657,7 @@ On SW wake (module load):
    - `jobQueue.initialize({autoSaveIntervalMs:10000, loadFromStorage:true})` → returns `_restoredJobCount`.
    - If `_restoredJobCount > 0`: `jobQueue.start()` auto-resume (2026-05-15 fix) + `startKeepAlive('email-scraping')` (**R5-F6**, 2026-08-19 — chi riprende un flusso arma il keepalive, pattern R2-F2: after a BROWSER restart the persisted queue survives but the alarm does not; pre-fix the resumed run had no eviction protection and died at the first 30 s idle gap. Inside the try on purpose: if `start()` throws, no flow resumed and a fresh alarm would be a ghost).
    - `setupQueueCallbacks()`
-   - `container.register` for jobQueue, performanceMonitor, autoScaler, systemMonitor, robotsCompliance.
+   - `container.register` for jobQueue, performanceMonitor, autoScaler, systemMonitor.
 9. `_initialized = true` set in `.then` of `_initializePromise`; failure logs error but doesn't reject (modulo must still load).
 10. `AreaSearch.setSaveHandler(handleBusinessBatch)` (line 530) — sync DI injection AFTER `_initializePromise` fired-and-forgot.
 11. On init failure: `chrome.alarms.create('gmp-init-retry', {delayInMinutes:0.5})` (B1-3) — eviction-safe retry alarm.

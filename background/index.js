@@ -107,7 +107,6 @@ export function getEnrichmentTelemetry() {
 import { initializeSystemMonitor, stopSystemMonitor, getSystemMonitor } from '../lib/SystemMonitor.js';
 import { getAutoScaler, configureAutoScaler } from '../lib/AutoScaler.js';
 import { container } from '../lib/ServiceContainer.js';
-import { robotsCompliance } from '../lib/RobotsCompliance.js';
 import { validateMessageSender } from './message-validator.js';
 // Step 03-03: Safe merge to prevent prototype pollution on selector config
 import { safeMerge, fillHolesPatch } from '../lib/sanitize.js';
@@ -490,7 +489,6 @@ async function initialize() {
         container.register('performanceMonitor', performanceMonitor);
         container.register('autoScaler', autoScaler);
         container.register('systemMonitor', getSystemMonitor());
-        container.register('robotsCompliance', robotsCompliance);
 
         logger.info('All core services registered in ServiceContainer');
 

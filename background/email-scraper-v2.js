@@ -39,7 +39,6 @@ import { getAutoScaler } from '../lib/AutoScaler.js';
 import { getSystemMonitor } from '../lib/SystemMonitor.js';
 import { scrapeWithTab, shouldRetryWithTab, setCircuitHooks } from './TabScraperFallback.js';
 import { container } from '../lib/ServiceContainer.js';
-import { robotsCompliance } from '../lib/RobotsCompliance.js';
 
 // §3.D.3 CYCLE BREAK (2026-06-11): inject the per-domain circuit-breaker
 // hooks into TabScraperFallback instead of letting it import this module
@@ -101,9 +100,6 @@ logger.info(`[EmailScraper] Navigation Hooks enabled with ${navigationHooks.post
 // — NOT here, to preserve restoreFromStorage semantics (B4-1 fix).
 if (!container.has('navigationHooks')) {
     container.register('navigationHooks', navigationHooks);
-}
-if (!container.has('robotsCompliance')) {
-    container.register('robotsCompliance', robotsCompliance);
 }
 logger.info('[EmailScraper] Dependencies registered in ServiceContainer');
 
@@ -1134,27 +1130,6 @@ function _accountedFetchError(message) {
     return err;
 }
 
-/**
- * R4 / M14-bis (2026-08-18): robots outcome SSOT.
- *
- * ROBOTS_TXT_DISALLOWED is the message of the per-page error the robots gate
- * in fetchWebsiteHTML throws BEFORE the try block — so it never reaches the
- * fetch catch (no markBad / recordCircuitFailure / AutoScaler accounting; the
- * original M14 "counted as system-failure" finding is REFUTED by this layout).
- *
- * ROBOTS_DISALLOWED_MARKER is the scrapedFrom/scrapeError value stamped on the
- * business row when a scrape ends email-less with a robots disallow as its
- * final error — same lowercase honesty convention as 'cloudflare_protected',
- * 'circuit_open' (S8) and 'skipped_invalid_url' (BUG-7). deriveScrapeStatus
- * surfaces it as 'scrape_failed' (visible, never success/no_email). robots
- * disallow is a PERMANENT-LEGITIMATE outcome in the S8 taxonomy: the job
- * completes (retrying a policy is futile), but NEVER silently — the marker is
- * mandatory — and the domain circuit breaker stays NEUTRAL (a disallow is not
- * evidence the domain is failing, nor a "success" that should reset real
- * failure counts).
- */
-export const ROBOTS_TXT_DISALLOWED = 'ROBOTS_TXT_DISALLOWED';
-export const ROBOTS_DISALLOWED_MARKER = 'robots_disallowed';
 
 /**
  * Fetch website HTML with timeout, session tracking, and statistics
@@ -1177,24 +1152,9 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
         FETCH_TIMEOUT
     );
 
-    // R12 (TIER A): obtain session headers FIRST so the robots.txt fetch and the
-    // page fetch share one identity. Previously robots.txt was probed as
-    // 'GhostMapProBot' while the page was fetched as Chrome — two faces to one
-    // origin, a trivial anti-correlation signal for any defensive site.
     const { headers, sessionId } = await getSessionHeaders();
     const domain = new URL(url).hostname;
 
-    // M8-MISS2 + R12: robots.txt check uses the SAME User-Agent as the page fetch.
-    // R3: strictMode behavior is governed by CONFIG.robotsCompliance.strictMode.
-    const robotsChecker = container.has('robotsCompliance')
-        ? container.get('robotsCompliance')
-        : robotsCompliance;
-    const isAllowed = await robotsChecker.isAllowed(url, { headers });
-    if (!isAllowed) {
-        clearTimeout(timeoutId);
-        logger.info(`[ROBOTS] Blocked by robots.txt: ${url}`);
-        throw new Error(ROBOTS_TXT_DISALLOWED);
-    }
 
     // Build hook context
     const hookContext = {
@@ -1532,12 +1492,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     let successfulPage = null;
     let lastError = null;
     let blockingErrorOccurred = false; // Track if we hit any CAPTCHA/Cloudflare even if 404s follow
-    // R5-2 FIX (2026-08-19, residuo R4): true quando ALMENO una pagina è stata
-    // fetchata con successo (policy-permessa). Il marker robots_disallowed
-    // afferma "non abbiamo potuto fetchare per policy" — se questa flag è
-    // true, quel claim è falso e il lastError robots va azzerato prima
-    // dell'accounting finale (vedi il clear sopra isRobotsOutcome).
-    let anyPageFetchedClean = false;
 
     try {
         const homepageUrl = business.website;
@@ -1556,16 +1510,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // Start both operations simultaneously
         const homepageFetchPromise = fetchWebsiteHTML(homepageUrl).catch(err => {
             logger.warn(`[P0 OPTIMIZATION] Homepage fetch failed: ${err.message}`);
-            // R4 / M14-bis: a robots disallow on the homepage MUST survive this
-            // swallow. Pre-fix it vanished here (return null, lastError never
-            // set); when the page loop then had nothing to visit (e.g. the
-            // sitemap only proposed the homepage), the business was saved with
-            // NO marker → export lied 'no_email' and the breaker even recorded
-            // success — a silent dishonest outcome. Seed lastError now; later
-            // page errors legitimately overwrite it, an email found clears it.
-            if (err?.message === ROBOTS_TXT_DISALLOWED) {
-                lastError = err;
-            }
             return null; // Don't fail the whole operation
         });
 
@@ -1581,7 +1525,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         // Parse homepage IMMEDIATELY while sitemap may still be resolving
         let homepageEmailsFound = false;
         if (homepageHtml) {
-            anyPageFetchedClean = true;   // R5-2: la homepage è stata fetchata (policy-permessa)
             logger.info(`[P0 OPTIMIZATION] ⚡ Homepage fetched in ${homepageFetchTime}ms, parsing while sitemap resolves...`);
 
             // Census 2026-08-19 (§5.7): the Cloudflare re-check that lived here
@@ -1788,7 +1731,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 // Fetch HTML
                 logger.info(`[FETCH] Downloading HTML...`);
                 const html = await fetchWebsiteHTML(currentPage);
-                anyPageFetchedClean = true;   // R5-2: fetch riuscito = policy-permesso
                 const pageSize = html.length;
                 logger.info(`[HTML] Downloaded ${(pageSize / 1024).toFixed(1)} KB`);
 
@@ -1837,7 +1779,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                         logger.info(`[ITALIAN B2B] ✓ Found C.F.: ${italianTaxCodes.codiceFiscale}`);
                     }
                 }
-
                 // Store social links early too (BUG-3: accumulate found values
                 // across pages; the old `length === 0` guard was defeated by the
                 // parser's null-filled homepage object and dropped later finds,
@@ -2091,34 +2032,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     const emailList = Array.from(allEmails);
     const duration = Date.now() - startTime;
 
-    // R4 / M14-bis (2026-08-18): robots disallow is a PERMANENT policy outcome.
-    // When the scrape ends email-less and the final error is the robots gate's,
-    // stamp the row with the honesty-convention marker (lowercase, like
-    // cloudflare_protected / circuit_open / skipped_invalid_url) instead of the
-    // raw internal constant + generic 'failed'. The job still completes
-    // (S8 taxonomy: PERMANENT-LEGITIMATE — retrying a policy is futile), but
-    // the outcome is visible: deriveScrapeStatus → 'scrape_failed'.
-    // R5-2 FIX (2026-08-19, residuo R4 dalla peer review): il marker robots
-    // afferma "la policy ci ha impedito di fetchare". Se almeno una pagina
-    // policy-permessa È stata fetchata con successo, quel claim è falso: un
-    // esito email-less qui è un onesto no_email (abbiamo scrapato e non
-    // c'erano email), non robots_disallowed. Pre-fix il lastError robots
-    // seminato dal prefetch homepage (o da una pagina disallowed successiva)
-    // non veniva mai azzerato dalle pagine fetchate pulite → riga mislabeled
-    // scrape_failed/robots_disallowed. Il clear è order-independent (flag, non
-    // posizione nel loop) e limitato al SOLO errore robots: gli altri lastError
-    // (404, timeout, Cloudflare…) restano il comportamento pre-esistente.
-    if (anyPageFetchedClean && lastError?.message === ROBOTS_TXT_DISALLOWED) {
-        logger.debug(`[ROBOTS] lastError robots azzerato: almeno una pagina policy-permessa è stata fetchata (claim "non fetchabile" falso)`);
-        lastError = null;
-    }
-    const isRobotsOutcome = emailList.length === 0 &&
-        lastError?.message === ROBOTS_TXT_DISALLOWED;
-    if (isRobotsOutcome) {
-        logger.warn(`[ROBOTS] Outcome for "${business.title}": ${ROBOTS_DISALLOWED_MARKER} (policy, permanent — no retry value)`);
-        lastError = new Error(ROBOTS_DISALLOWED_MARKER);
-        successfulPage = successfulPage || ROBOTS_DISALLOWED_MARKER;
-    }
 
     logger.info(`\n┌────────────────────────────────────────`);
     logger.info(`│ [COMPLETE] Finished processing "${business.title}"`);
@@ -2167,14 +2080,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         logger.info(`[NEXT] Ready for next business...\n`);
     } else {
         // CRIT-002 FIX: Record circuit result even for empty sites
-        // R4 / M14-bis: robots disallow is NEUTRAL for the breaker — it is not
-        // evidence the domain is failing (pre-fix it fed recordCircuitFailure:
-        // policy → breaker open → CIRCUIT_OPEN retries → mislabeled outcome),
-        // nor a "success" that should reset REAL failures accumulated by other
-        // businesses on the same domain.
-        if (isRobotsOutcome) {
-            logger.debug(`[CIRCUIT] Neutral: robots disallow on ${domain} is policy, not domain health`);
-        } else if (lastError) {
+        if (lastError) {
             await recordCircuitFailure(domain);
         } else {
             // Clean scrape with no emails = site is healthy, reset failure count

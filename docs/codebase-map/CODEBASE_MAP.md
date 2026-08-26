@@ -102,7 +102,7 @@ Documenti in `docs/codebase-map/functions/`. **58 file documentati**, ~10.000 LO
 [`functions/lib/SelectorEngine.md`](functions/lib/SelectorEngine.md) · [`functions/lib/EmailExtractor.md`](functions/lib/EmailExtractor.md) <!-- EmailValidator.md rimosso 2026-06-11 (FASE-1 PURGE) --> · [`functions/lib/urlNormalizer.md`](functions/lib/urlNormalizer.md) · [`functions/lib/phone-normalizer.md`](functions/lib/phone-normalizer.md) · [`functions/lib/sanitize.md`](functions/lib/sanitize.md)
 
 #### Anti-detection / HTTP
-[`functions/lib/FingerprintGenerator.md`](functions/lib/FingerprintGenerator.md) · [`functions/lib/RobotsCompliance.md`](functions/lib/RobotsCompliance.md) · [`functions/lib/SitemapDiscovery.md`](functions/lib/SitemapDiscovery.md) · [`functions/lib/NavigationHooks.md`](functions/lib/NavigationHooks.md) · [`functions/lib/data-browser-versions.md`](functions/lib/data-browser-versions.md)
+[`functions/lib/FingerprintGenerator.md`](functions/lib/FingerprintGenerator.md) · [`functions/lib/SitemapDiscovery.md`](functions/lib/SitemapDiscovery.md) · [`functions/lib/NavigationHooks.md`](functions/lib/NavigationHooks.md) · [`functions/lib/data-browser-versions.md`](functions/lib/data-browser-versions.md)
 
 #### Monitoring / observability
 [`functions/lib/Statistics.md`](functions/lib/Statistics.md) · [`functions/lib/SystemMonitor.md`](functions/lib/SystemMonitor.md) · [`functions/lib/devLogger.md`](functions/lib/devLogger.md) <!-- RequestContext.md rimosso 2026-06-11 (FASE-1 PURGE) -->
