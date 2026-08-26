@@ -10,7 +10,7 @@
     "js": [
       {
         "path": "ui/sidepanel.js",
-        "loc": 2220,
+        "loc": 2267,
         "purpose": "Main sidepanel controller; 3-phase workflow (Discover/Extract/Export) with real-time stats",
         "loadOrder": "MAIN (last in sidepanel.html)",
         "publicApi": [
@@ -317,7 +317,7 @@
     "html": [
       {
         "path": "ui/sidepanel.html",
-        "loc": 723,
+        "loc": 705,
         "purpose": "Main extension sidepanel UI root",
         "scriptsLoaded": [
           "sidepanel.css (link)",

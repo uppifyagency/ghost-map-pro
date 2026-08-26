@@ -6,7 +6,7 @@
 
 ## JavaScript Files (Core UI Logic)
 
-### ui/sidepanel.js (2220 LOC)
+### ui/sidepanel.js (2267 LOC)
 
 **Purpose:** Main sidepanel controller; orchestrates 3-phase workflow (Discover → Extract → Export) with real-time stats, live monitoring of scraping jobs.
 
@@ -32,7 +32,7 @@
 - Live stats board: `#liveStatsBoard`, `#liveStatsToggle`, 18x metrics display (`#liveRuntime`, `#liveConcurrency`, etc.)
 - Activity: `#activityList`, `#activityEmpty`, `#toggleActivityBtn`
 - Storage: `#storageText`, `#storageFill`, `#storageDetailsBtn`
-- Settings modal: `#settingsModal`, `#settingRateLimit`, `#settingMaxConcurrent`, `#settingTimeout`, `#selTitle`, `#selPhone`, `#selWebsite`, `#selAddress` (selector inputs)
+- Settings modal: `#settingsModal`, `#settingRateLimit`, `#settingMaxConcurrent`, `#settingTimeout`
 - UI overlays: `#toastContainer`, `#loadingOverlay`, `#loadingMessage`
 
 **Listeners registered:**
@@ -78,7 +78,7 @@
 
 **Side effects:**
 - DOM mutation: progress bars, stats counters, activity feed rendering
-- chrome.storage.local read/write for settings (rate limit, concurrency, timeout, selectors)
+- chrome.storage.local read/write for settings (rate limit, concurrency, timeout)
 - chrome.tabs.query, chrome.tabs.sendMessage (content script messaging)
 - Toast notifications (DOM toast container)
 - Modal open/close (storage, failed, area search)
@@ -429,7 +429,7 @@
 
 ## HTML Files
 
-### ui/sidepanel.html (723 LOC)
+### ui/sidepanel.html (705 LOC)
 
 **Structure:** Main extension sidepanel UI root.
 

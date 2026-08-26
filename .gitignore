@@ -63,3 +63,6 @@ graphify-out/
 
 # Chrome for Testing downloaded by @puppeteer/browsers for the e2e gate.
 chrome/
+
+# Atomic workflow state (agent scratch)
+.atomic/

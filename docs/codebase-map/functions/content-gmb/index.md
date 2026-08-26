@@ -55,8 +55,11 @@ and side-effects of module evaluation.
 
 ### Lifecycle
 - `initialize()` (L25–L37) — constructs `new DOMObserver(CONFIG,
-  handleNewBusiness)`; idempotent guard at L26–L29. Called at module load
-  (L371) and lazily on each command.
+  handleNewBusiness)`; idempotent guard at L26–L29. Called after the module-load
+  `loadConfig()` merge and lazily on each command.
+  The content script consumes only `CONFIG.selectors.businessLink` at runtime.
+  `scrollContainer` and `businessCard` remain configuration defaults but are not
+  consumed by the current content-script runtime.
 - `startMonitoring()` (L42–L62) — `observer.start()`, sets
   `isMonitoring = true`, returns `{status: 'started' | 'already_running' |
   'error'}`.
