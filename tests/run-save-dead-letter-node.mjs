@@ -73,7 +73,17 @@ function installChromeMock({ full = false } = {}) {
     return mem;
 }
 function installNavigatorMock(usage, quota) {
-    globalThis.navigator = { storage: { estimate: async () => ({ usage, quota }) } };
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        enumerable: originalDescriptor?.enumerable ?? true,
+        writable: true,
+        value: { storage: { estimate: async () => ({ usage, quota }) } }
+    });
+    return () => {
+        if (originalDescriptor) Object.defineProperty(globalThis, 'navigator', originalDescriptor);
+        else delete globalThis.navigator;
+    };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -148,10 +158,18 @@ const dlq = await import('../lib/saveDeadLetter.js');
 
 // isStorageActuallyFull — re-verifies real pressure (kills stale "full" signal)
 {
-    installNavigatorMock(99, 100);
-    checkTrue('isStorageActuallyFull true at 99%', await dlq.isStorageActuallyFull());
-    installNavigatorMock(10, 100);
-    checkTrue('isStorageActuallyFull false at 10% (no stale alert)', !(await dlq.isStorageActuallyFull()));
+    const restoreNavigator = installNavigatorMock(99, 100);
+    try {
+        checkTrue('isStorageActuallyFull true at 99%', await dlq.isStorageActuallyFull());
+    } finally {
+        restoreNavigator();
+    }
+    const restoreNavigatorAfter = installNavigatorMock(10, 100);
+    try {
+        checkTrue('isStorageActuallyFull false at 10% (no stale alert)', !(await dlq.isStorageActuallyFull()));
+    } finally {
+        restoreNavigatorAfter();
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
