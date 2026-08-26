@@ -209,6 +209,11 @@ Two listeners are registered at the very bottom:
 ### `updateExportPreview()` — line 1142
 - **Side effects:** updates the four `previewX` counters in Phase 3.
 
+### `buildExportToastMessage(written, discarded)` — line 1163
+- **Visibility:** top-level pure helper.
+- **Description:** Formats the export success toast, including out-of-radius discarded rows when present.
+- **Called by:** `exportCSV()` calls `buildExportToastMessage` at line 1184.
+
 ### `exportCSV()` — line 1169
 - **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_data' }` (line 1172).
 - **Calls:** `showLoading`, `downloadFile`, `showToast`, `hideLoading`.
