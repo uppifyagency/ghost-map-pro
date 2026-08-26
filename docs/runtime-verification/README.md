@@ -139,12 +139,19 @@ this layer) — it does not hide them.
 
 `tests/e2e/walking-skeleton-e2e.mjs` (`npm run test:e2e`, or `npm run test:e2e:headful`) is a
 different beast from the `tests/runtime/*` replays: instead of injecting source into a `vm`, it
-launches the **system Chrome with the unpacked extension** (via `puppeteer-core`, no Chromium
-download) and walks ONE business through the live spine, reporting where it breaks:
+launches **a real Chrome with the unpacked extension** (via `puppeteer-core`) and walks ONE business
+through the live spine, reporting where it breaks:
 
 ```
 load → service-worker alive → content-script INJECTION → watcher POST → extension STORAGE
 ```
+
+**Browser requirement (2026-08-26).** Chrome stable 151+ accepts `--load-extension` and loads
+nothing, so the run needs Chrome for Testing: `npx @puppeteer/browsers install chrome@stable`. The
+test resolves the binary as `E2E_CHROME` → `./chrome` → system Chrome, and stage 1 now asserts the
+worker belongs to Ghost Map Pro by reading its manifest name. The old loose check matched Chrome's
+own Google Network Speech component worker and reported PASS on a browser where the extension had
+never loaded (see FINDINGS.md E2E-HARNESS-1).
 
 It is breadth-first (a thin slice across every seam, not a deep harness) and is **not** in `npm test`
 (it drives a real browser). Launch strategy: we spawn Chrome ourselves with the proven flags

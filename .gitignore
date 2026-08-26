@@ -60,3 +60,6 @@ tests/seam/fixtures/maps-state-pizzerie-milano-2026-05-29.json
 # / team graph queries — un-ignore it below if you want to share the graph.
 graphify-out/
 # !graphify-out/graph.json
+
+# Chrome for Testing downloaded by @puppeteer/browsers for the e2e gate.
+chrome/

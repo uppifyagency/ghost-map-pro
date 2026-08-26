@@ -13,10 +13,12 @@
  * Breadth-first on purpose: a thin slice that touches every seam and shows WHERE the
  * spine breaks — not a deep harness. NOT part of `npm test` (drives a browser).
  *
- * Launch strategy: we spawn the system Chrome ourselves with the PROVEN flags
- * (`--headless=new --load-extension=…`) and attach puppeteer via connect(). This
- * sidesteps puppeteer's headless-mode ambiguity (its `headless:true` did NOT load
- * the extension SW; raw `--headless=new` does — empirically verified).
+ * Launch strategy: we spawn a Chrome ourselves with `--load-extension` and attach
+ * puppeteer via connect(). Chrome stable 151+ ACCEPTS that flag and loads nothing,
+ * so the run needs Chrome for Testing (`npx @puppeteer/browsers install
+ * chrome@stable`, resolved from ./chrome, override with E2E_CHROME). Verified
+ * 2026-08-26 on Chrome for Testing 152: extension loads, both MAIN-world scripts
+ * install, and the watcher posts gmp:state-map on a live Maps search.
  *
  * Honest limit: a full scrape is likely UI-triggered. v1 verifies the passive spine
  * (load → inject → watcher emits) and snapshots storage on bare load.
@@ -24,12 +26,31 @@
 
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const EXT = join(__dirname, '..', '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// Browser resolution. Chrome 151 stable IGNORES --load-extension: the flag is
+// accepted, no extension is loaded, and the only chrome-extension service worker
+// left in the target list belongs to a Chrome component extension (Google Network
+// Speech). That is what made stage 1 pass while nothing of ours was running.
+// Chrome for Testing still honours the flag, so we prefer it and say so.
+// Install once: npx @puppeteer/browsers install chrome@stable
+const CHROME = process.env.E2E_CHROME || resolveChromeForTesting()
+  || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+function resolveChromeForTesting() {
+  const root = join(__dirname, '..', '..', 'chrome');
+  if (!existsSync(root)) return null;
+  for (const dir of readdirSync(root)) {
+    const bin = join(root, dir, 'chrome-mac-arm64',
+      'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
+    if (existsSync(bin)) return bin;
+  }
+  return null;
+}
 const MAPS_URL = 'https://www.google.com/maps/search/pizzerie+milano/@45.4731413,9.184397,13z';
 const PORT = 9334;
 const PROFILE = `/tmp/gmp-e2e-profile-${process.pid}`;
@@ -49,10 +70,12 @@ async function waitForEndpoint(url, attempts = 30) {
   throw new Error('debug endpoint never came up: ' + url);
 }
 
-const HEADFUL = process.env.E2E_HEADLESS === '0'; // E2E_HEADLESS=0 → headful (needed for MAIN-world CS)
+// E2E_HEADLESS=0 → headful. Not required any more: on Chrome for Testing the
+// MAIN-world scripts install in --headless=new too (verified 2026-08-26).
+const HEADFUL = process.env.E2E_HEADLESS === '0';
 let chromeProc, browser;
 try {
-  console.log(`\n[e2e] spawning system Chrome (${HEADFUL ? 'HEADFUL' : '--headless=new'}) with the unpacked extension…\n`);
+  console.log(`\n[e2e] spawning ${CHROME.includes('for Testing') ? 'Chrome for Testing' : 'system Chrome'} (${HEADFUL ? 'HEADFUL' : '--headless=new'}) with the unpacked extension…\n`);
   const args = [
     '--no-first-run', '--no-default-browser-check', '--disable-gpu',
     `--user-data-dir=${PROFILE}`, `--remote-debugging-port=${PORT}`,
@@ -66,14 +89,25 @@ try {
   browser = await puppeteer.connect({ browserURL: `http://localhost:${PORT}`, defaultViewport: null });
   console.log(`[e2e] connected: ${ver.Browser}\n`);
 
-  // ── STAGE 1: extension service worker alive (poll targets) ─────────────────
+  // ── STAGE 1: OUR extension's service worker alive ──────────────────────────
+  // Identity is asserted from the manifest, never from "some chrome-extension
+  // service worker exists". Chrome ships component extensions with their own
+  // workers, so the loose check reported PASS on a browser where Ghost Map Pro
+  // had not loaded at all.
   let extId = null, swTarget = null;
   for (let i = 0; i < 30 && !swTarget; i++) {
-    swTarget = browser.targets().find(t => t.type() === 'service_worker' && /^chrome-extension:\/\//.test(t.url()));
+    const candidates = browser.targets().filter(t => t.type() === 'service_worker' && /^chrome-extension:\/\//.test(t.url()));
+    for (const c of candidates) {
+      try {
+        const worker = await c.worker();
+        const name = await worker.evaluate(() => chrome.runtime.getManifest().name);
+        if (/ghost\s*map/i.test(name)) { swTarget = c; break; }
+      } catch { /* worker gone or not evaluable */ }
+    }
     if (!swTarget) await new Promise(r => setTimeout(r, 500));
   }
-  if (swTarget) { extId = new URL(swTarget.url()).host; stage('1. extension service-worker alive', 'PASS', `id=${extId}`); }
-  else stage('1. extension service-worker alive', 'FAIL', 'no service_worker target');
+  if (swTarget) { extId = new URL(swTarget.url()).host; stage('1. Ghost Map Pro service-worker alive', 'PASS', `id=${extId} | browser=${ver.Browser}`); }
+  else stage('1. Ghost Map Pro service-worker alive', 'FAIL', `extension not loaded by ${CHROME.includes('for Testing') ? 'Chrome for Testing' : 'this Chrome build'} — Chrome stable >=151 ignores --load-extension; run: npx @puppeteer/browsers install chrome@stable`);
 
   // ── STAGE 2: open Maps with a pre-navigation gmp:* capture listener ────────
   const page = await browser.newPage();

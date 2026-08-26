@@ -638,7 +638,14 @@ Nota positiva dallo stesso export: coordinate 56/56 (EXP-01 ✓), P.IVA estratte
 - Fallisce uguale in headless E headful; lo stadio 5 dà Protocol error (`Target.attachToTarget`) → fragilità dell'harness puppeteer, non della spine.
 - **Smoke reale dell'utente lo stesso giorno (pub a Verona, profilo Chrome reale): l'estensione produce output** → l'iniezione MAIN-world via manifest funziona nel browser reale; il problema è il Chrome lanciato da puppeteer (content_scripts `world: MAIN` + `--load-extension` su Chrome 149 è una combinazione con regressioni note).
 
-**Status:** ⏳ aperto, P3 (harness-only). Da investigare: flag di lancio del walking-skeleton vs Chrome 149; il test NON fa parte di `npm test` quindi nessun gate è compromesso. Fino al fix, la verifica live si fa col giro manuale (area search piccola → email scrape → export).
+**Status:** ☑ CHIUSO 2026-08-26. Causa radice trovata, ed era doppia.
+
+1. **Chrome stable non carica piu' l'estensione da CLI.** Chrome 151 accetta `--load-extension` e non carica nulla. Verificato provando quattro combinazioni di flag (`--disable-extensions-except`, `--enable-unsafe-extension-debugging`, `--silent-debugger-extension-api`, flag da solo): nessuna carica Ghost Map Pro. Su **Chrome for Testing 152** la stessa riga di comando funziona.
+2. **Lo stadio 1 era un falso positivo.** Cercava "un qualsiasi service worker `chrome-extension://`" e trovava **Google Network Speech**, un component extension di Chrome. Per questo il gate diceva "extension service-worker alive — id=fignfifoniblkonapihmkfakmlgkbkcf" mentre di nostro non girava niente. L'id nella diagnostica del 2026-06-11 e' quello del componente Google, non il nostro (il nostro e' `nnlfbklnldpibconimdnmjfgmgejgkcg`).
+
+Fix: il test risolve il browser in ordine `E2E_CHROME` → `./chrome` (Chrome for Testing, installato con `npx @puppeteer/browsers install chrome@stable`, cartella gitignorata) → Chrome di sistema, e lo stadio 1 verifica l'identita' leggendo `chrome.runtime.getManifest().name`. Se l'estensione non c'e', il messaggio dice come installare il browser giusto.
+
+**Esito della verifica live (2026-08-26, headless, Chrome for Testing 152):** spine passiva tutta verde. Estensione caricata (v9.13.0), entrambi gli script MAIN installati, `gmp:state-map` con **16 business** catturati da una ricerca Maps reale, SW con `chrome.storage.local` popolata e IndexedDB creata. L'iniezione MAIN-world funziona: il sospetto del 2026-06-11 sull'harness era giusto, il prodotto non era rotto.
 
 ### Nuovo residuo aperto emerso dalla review
 
