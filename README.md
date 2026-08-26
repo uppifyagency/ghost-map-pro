@@ -82,7 +82,7 @@ Output: CSV pronto per CRM/HubSpot/Salesforce con 24 colonne strutturate (vedi s
 ### Email scraping
 - **Smart fallback chain** (`lib/EmailExtractor.js`): regex pattern multipli con confidence score, scartando UUID-like locals, email troncate, blacklist domini (configurabile in `lib/config.js`).
 - **Cloudflare obfuscation decoder (R7)**: decodifica le email protette da `data-cfemail`.
-- **Robots.txt compliance (R12)**: rispetta `Disallow` lette al primo accesso al dominio.
+- **Sitemap discovery** (`lib/SitemapDiscovery.js`): legge `robots.txt` solo per trovare URL `Sitemap:` e ampliare la copertura; non lo usa come gate di permesso.
 - **Auto-scaler (`lib/AutoScaler.js`)**: regola dinamicamente la concorrenza (3-5 paralleli) in base al success rate.
 
 ### Italian B2B
@@ -467,7 +467,6 @@ ghost_map_pro/
 │   ├── SelectorEngine.js          # 32 strategy chains + R-DETAIL
 │   ├── EmailExtractor.js          # Email scraping con confidence
 │   ├── EmailValidator.js          # Validation + Cloudflare decoder
-│   ├── RobotsCompliance.js        # robots.txt parser/cache (R12)
 │   ├── CircuitBreaker.js          # General-purpose breaker (R16)
 │   ├── AutoScaler.js              # Concorrenza adattiva
 │   ├── SessionPool.js             # Browser session pooling (R1)
@@ -582,7 +581,7 @@ L'estensione implementa varie misure per evitare di essere identificata come scr
 - **Random margins / thresholds**: `IntersectionObserver` usa rootMargin random tra 50-500px e threshold 0.05-0.15 (BUG-013 fix in `observer.js`).
 - **Manual scrolling**: l'estensione **non** scrolla automaticamente — l'utente lo fa, l'estensione osserva. `lib/HumanScroller` è uno stub solo per future feature.
 - **Session pool (R1)**: ogni richiesta usa un fingerprint diverso (User-Agent, Accept-Language, viewport).
-- **Robots.txt compliance (R12)**: respinge URL Disallowed prima di toccarli.
+- **Sitemap discovery** (`lib/SitemapDiscovery.js`): legge `robots.txt` per individuare URL `Sitemap:`; non blocca le richieste in base a `Disallow`.
 - **R7 Cloudflare decode**: gestisce email obfuscation senza triggerare anti-bot.
 
 ---
@@ -593,7 +592,7 @@ L'estensione implementa varie misure per evitare di essere identificata come scr
 
 **Best practices**:
 - Usa rate limit conservativi su domini di terze parti
-- Rispetta robots.txt (l'estensione lo fa di default)
+- Nota: l'estensione non usa `robots.txt` come gate di permesso; la sua sola lettura serve a scoprire URL `Sitemap:`.
 - Non condividere i dati estratti senza basi legali GDPR (interesse legittimo / contratto)
 - Per dati personali (email di persone fisiche): conserva solo se necessario, applica retention limits, fornisci diritto di cancellazione
 - I dati B2B (ditte individuali con P.IVA, società) hanno protezione minore ma seguono comunque GDPR per i contatti email personali
