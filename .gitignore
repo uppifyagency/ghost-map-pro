@@ -66,3 +66,10 @@ chrome/
 
 # Atomic workflow state (agent scratch)
 .atomic/
+
+# Campaign outputs — real business PII (names, phones, addresses, P.IVA, owners).
+# Local-only by decision: git keeps history forever, this data must not enter it.
+icp-*.csv
+icp-*.jsonl
+province/
+docs/campaigns/evidence/*.jsonl

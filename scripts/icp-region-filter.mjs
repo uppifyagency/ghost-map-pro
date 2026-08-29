@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+/**
+ * Segment a Ghost Map Pro export by Emilia-Romagna province, and separate out
+ * what the search radius pulled in from outside the region.
+ *
+ * ─── WHY ──────────────────────────────────────────────────────────────────
+ * Area Search sweeps a hex grid over a bounding CIRCLE, so a provincial run
+ * reaches past the administrative border. Measured on Rimini: 29 of 432 rows
+ * (6.7%) were in San Marino — a different country — and the radius also
+ * reached into Forlì-Cesena. The export's own `Out Of Radius` column is about
+ * distance, not borders, so it cannot tell you this.
+ *
+ * ─── TWO FORMATS IN ONE COLUMN ────────────────────────────────────────────
+ * The `Province` column is not uniform. The JSPB capture writes the long form
+ * ("Città Metropolitana di Bologna", "Provincia di Forlì-Cesena") but some
+ * rows carry the bare two-letter code ("BO", "RN"). Both are real data; a
+ * filter that only understands one silently drops the other. So province is
+ * resolved through a chain and then normalized:
+ *
+ *   1. `Province`            long form or 2-letter code
+ *   2. `Comune`              "Bologna BO" — the trailing code
+ *   3. `Address (Formatted)` "…, 40133 Bologna BO" — the trailing code
+ *   4. `Postcode`            CAP ranges are province-specific in Italy
+ *
+ * ─── NOTHING IS SILENTLY DROPPED ──────────────────────────────────────────
+ * Excluded rows go to their own CSV with a `Exclusion Reason` column. A row
+ * whose province cannot be resolved at all is NOT treated as out-of-region —
+ * it is reported as unresolved, because "we don't know" and "it's foreign"
+ * are different answers and only one of them is safe to delete.
+ *
+ * Usage:
+ *   node scripts/icp-region-filter.mjs --in export.csv --out in-region.csv
+ *   node scripts/icp-region-filter.mjs --in export.csv --out in-region.csv --split-dir ./per-provincia
+ */
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { escapeField, isEmptyCell, parseCsv, toCsv } from './icp-geo-enrich.mjs';
+
+const USAGE = `Usage: node scripts/icp-region-filter.mjs --in <csv> --out <csv> [options]
+
+  --in <path>          source CSV                                    [required]
+  --out <path>         in-region rows                                [required]
+  --excluded <path>    out-of-region + unresolved rows, with a reason
+                                                  [default <out>.excluded.csv]
+  --split-dir <dir>    also write one CSV per province into this dir
+  --keep-unresolved <0|1>  1 = keep rows whose province cannot be resolved
+                           in the main output rather than excluding them  [default 0]`;
+
+/** The nine, with their codes and the CAP ranges that identify them. */
+export const ER_PROVINCES = [
+    { code: 'PC', name: 'Piacenza', long: 'Provincia di Piacenza', caps: [[29000, 29999]] },
+    { code: 'PR', name: 'Parma', long: 'Provincia di Parma', caps: [[43000, 43999]] },
+    { code: 'RE', name: 'Reggio Emilia', long: 'Provincia di Reggio Emilia', caps: [[42000, 42999]] },
+    { code: 'MO', name: 'Modena', long: 'Provincia di Modena', caps: [[41000, 41999]] },
+    { code: 'BO', name: 'Bologna', long: 'Città Metropolitana di Bologna', caps: [[40000, 40999]] },
+    { code: 'FE', name: 'Ferrara', long: 'Provincia di Ferrara', caps: [[44000, 44999]] },
+    { code: 'RA', name: 'Ravenna', long: 'Provincia di Ravenna', caps: [[48000, 48999]] },
+    { code: 'FC', name: 'Forlì-Cesena', long: 'Provincia di Forlì-Cesena', caps: [[47000, 47799]] },
+    { code: 'RN', name: 'Rimini', long: 'Provincia di Rimini', caps: [[47800, 47999]] }
+];
+
+const BY_CODE = new Map(ER_PROVINCES.map(p => [p.code, p]));
+
+/** Strip accents and case so "Forlì-Cesena" matches "forli-cesena". */
+function fold(s) {
+    return String(s || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const NAME_INDEX = new Map();
+for (const p of ER_PROVINCES) {
+    NAME_INDEX.set(fold(p.name), p);
+    NAME_INDEX.set(fold(p.long), p);
+    // "Reggio nell'Emilia" is the comune's official name; the province is
+    // "Reggio Emilia". Both appear in Google's strings.
+    if (p.code === 'RE') NAME_INDEX.set(fold("Reggio nell'Emilia"), p);
+}
+
+/** Trailing two-letter province code, as in "Bologna BO" or "…, 40133 Bologna BO". */
+function trailingCode(text) {
+    const m = String(text || '').trim().match(/\b([A-Z]{2})$/);
+    return m ? m[1] : null;
+}
+
+function provinceFromCap(postcode) {
+    const n = Number(String(postcode || '').trim());
+    if (!Number.isFinite(n) || n < 1000) return null;
+    // San Marino's CAPs (4789x) fall inside the Rimini band, so CAP is the
+    // LAST fallback and is only ever consulted after the Country Code check
+    // has already removed foreign rows. Resolving from a CAP alone would hand
+    // San Marino a Rimini label.
+    for (const p of ER_PROVINCES) {
+        for (const [lo, hi] of p.caps) if (n >= lo && n <= hi) return p;
+    }
+    return null;
+}
+
+/**
+ * Resolve a row's Emilia-Romagna province.
+ * @returns {{province: object|null, via: string}} `via` names the source that
+ *   answered, so the report can show how much each fallback carried.
+ */
+export function resolveProvince(row, header) {
+    const get = (col) => {
+        const i = header.indexOf(col);
+        return i === -1 ? '' : (row[i] ?? '');
+    };
+
+    const raw = String(get('Province')).trim();
+    if (raw) {
+        const byName = NAME_INDEX.get(fold(raw));
+        if (byName) return { province: byName, via: 'Province' };
+        const upper = raw.toUpperCase();
+        if (BY_CODE.has(upper)) return { province: BY_CODE.get(upper), via: 'Province (code)' };
+        // A non-empty province that is not one of the nine is a real answer:
+        // the row is outside the region. Signalled with an explicit marker.
+        return { province: null, via: 'Province (foreign)' };
+    }
+
+    for (const [col, label] of [['Comune', 'Comune'], ['Address (Formatted)', 'Address'], ['Address', 'Address']]) {
+        const code = trailingCode(get(col));
+        if (code && BY_CODE.has(code)) return { province: BY_CODE.get(code), via: label };
+        if (code && !BY_CODE.has(code)) return { province: null, via: `${label} (foreign)` };
+    }
+
+    const byCap = provinceFromCap(get('Postcode'));
+    if (byCap) return { province: byCap, via: 'Postcode' };
+
+    return { province: null, via: 'unresolved' };
+}
+
+export function parseArgs(argv) {
+    const out = { in: '', out: '', excluded: '', splitDir: '', keepUnresolved: 0 };
+    const strings = new Set(['in', 'out', 'excluded', 'splitDir']);
+    for (let i = 0; i < argv.length; i += 2) {
+        const key = argv[i].replace(/^--/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        const val = argv[i + 1];
+        if (val === undefined) throw new Error(`missing value for --${argv[i].replace(/^--/, '')}\n\n${USAGE}`);
+        if (!(key in out)) throw new Error(`unknown flag --${argv[i].replace(/^--/, '')}\n\n${USAGE}`);
+        out[key] = strings.has(key) ? val : Number(val);
+    }
+    if (!out.in || !out.out) throw new Error(`--in and --out are required\n\n${USAGE}`);
+    if (!out.excluded) out.excluded = `${out.out}.excluded.csv`;
+    return out;
+}
+
+/**
+ * Split rows into in-region and excluded.
+ * @returns {{header, kept, excluded, byProvince, reasons, via}}
+ */
+export function partition(header, rows, { keepUnresolved = false } = {}) {
+    const ccIdx = header.indexOf('Country Code');
+    const kept = [];
+    const excluded = [];
+    const byProvince = new Map();
+    const reasons = {};
+    const via = {};
+
+    for (const row of rows) {
+        const cc = ccIdx === -1 ? '' : String(row[ccIdx] || '').trim().toUpperCase();
+
+        // A country code that says "not Italy" is the strongest signal there
+        // is, and the cheapest: San Marino answered 'SM' on all 29 rows.
+        if (cc && cc !== 'IT') {
+            excluded.push([...row, `foreign country: ${cc}`]);
+            reasons[`country ${cc}`] = (reasons[`country ${cc}`] || 0) + 1;
+            continue;
+        }
+
+        const { province, via: source } = resolveProvince(row, header);
+        via[source] = (via[source] || 0) + 1;
+
+        if (province) {
+            kept.push(row);
+            const bucket = byProvince.get(province.code) || { province, rows: [] };
+            bucket.rows.push(row);
+            byProvince.set(province.code, bucket);
+            continue;
+        }
+
+        if (source === 'unresolved') {
+            // "We don't know" is not "it's foreign". Only one of those is safe
+            // to delete, so this is reported separately either way.
+            if (keepUnresolved) { kept.push(row); }
+            else { excluded.push([...row, 'province unresolved']); }
+            reasons['unresolved'] = (reasons['unresolved'] || 0) + 1;
+            continue;
+        }
+
+        excluded.push([...row, `outside Emilia-Romagna (${source})`]);
+        reasons['outside region'] = (reasons['outside region'] || 0) + 1;
+    }
+
+    return { kept, excluded, byProvince, reasons, via };
+}
+
+async function main() {
+    const cfg = parseArgs(process.argv.slice(2));
+    const { header, rows } = parseCsv(readFileSync(cfg.in, 'utf8'));
+    console.log(`source      ${cfg.in}  (${rows.length} rows)`);
+
+    const { kept, excluded, byProvince, reasons, via } = partition(header, rows, {
+        keepUnresolved: !!cfg.keepUnresolved
+    });
+
+    writeFileSync(cfg.out, toCsv(header, kept), 'utf8');
+    writeFileSync(cfg.excluded, toCsv([...header, 'Exclusion Reason'], excluded), 'utf8');
+
+    console.log(`\nin region   ${kept.length}  →  ${cfg.out}`);
+    console.log(`excluded    ${excluded.length}  →  ${cfg.excluded}`);
+    if (Object.keys(reasons).length) {
+        for (const [r, n] of Object.entries(reasons).sort((a, b) => b[1] - a[1])) {
+            console.log(`   ${String(n).padStart(5)}  ${r}`);
+        }
+    }
+
+    console.log('\nby province');
+    for (const p of ER_PROVINCES) {
+        const bucket = byProvince.get(p.code);
+        const n = bucket ? bucket.rows.length : 0;
+        console.log(`   ${String(n).padStart(5)}  ${p.code}  ${p.long}`);
+    }
+
+    console.log('\nprovince resolved via');
+    for (const [source, n] of Object.entries(via).sort((a, b) => b[1] - a[1])) {
+        console.log(`   ${String(n).padStart(5)}  ${source}`);
+    }
+
+    if (cfg.splitDir) {
+        mkdirSync(cfg.splitDir, { recursive: true });
+        for (const [code, bucket] of byProvince) {
+            const file = path.join(cfg.splitDir, `${code}-${bucket.province.name.replace(/[^\w-]/g, '_')}.csv`);
+            writeFileSync(file, toCsv(header, bucket.rows), 'utf8');
+            console.log(`   wrote ${String(bucket.rows.length).padStart(5)}  ${file}`);
+        }
+    }
+    return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main().then(c => process.exit(c)).catch(err => {
+        console.error(`FAILED: ${err.message}`);
+        process.exit(2);
+    });
+}
+
+// Re-exported so the tests can round-trip without importing two modules.
+export { escapeField, isEmptyCell, parseCsv, toCsv };

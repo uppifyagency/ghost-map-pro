@@ -1,0 +1,195 @@
+/**
+ * scripts/icp-region-filter.mjs — provincial segmentation and border exclusion.
+ * Run: node tests/icp-region-filter.test.mjs
+ *
+ * The values below are shapes taken from real exports: the long province form
+ * from the JSPB capture ("Città Metropolitana di Bologna"), the bare 2-letter
+ * code that some rows carry instead ("RN", "BO"), the "Comune PR" pattern
+ * ("Rimini RN"), and the San Marino rows the Rimini radius pulled in — 29 of
+ * 432, all answering Country Code 'SM'.
+ */
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { ER_PROVINCES, partition, parseArgs, resolveProvince } from '../scripts/icp-region-filter.mjs';
+
+const HEADER = ['Title', 'Country Code', 'Province', 'Comune', 'Postcode', 'Address (Formatted)'];
+const row = (o = {}) => HEADER.map(c => o[c] ?? '');
+
+// ─── province resolution, and the two formats in one column ───────────────
+
+test('the long JSPB form resolves', () => {
+    const r = resolveProvince(row({ 'Province': 'Città Metropolitana di Bologna' }), HEADER);
+    assert.equal(r.province.code, 'BO');
+    assert.equal(r.via, 'Province');
+});
+
+test('the bare 2-letter code resolves too — both appear in the same column', () => {
+    const r = resolveProvince(row({ 'Province': 'RN' }), HEADER);
+    assert.equal(r.province.code, 'RN');
+    assert.equal(r.via, 'Province (code)');
+});
+
+test('accents and case do not matter', () => {
+    for (const v of ['Provincia di Forlì-Cesena', 'provincia di forli cesena', 'FORLÌ-CESENA', 'Forli Cesena']) {
+        assert.equal(resolveProvince(row({ 'Province': v }), HEADER).province?.code, 'FC', v);
+    }
+});
+
+test("Reggio nell'Emilia resolves to Reggio Emilia", () => {
+    assert.equal(resolveProvince(row({ 'Province': "Reggio nell'Emilia" }), HEADER).province.code, 'RE');
+    assert.equal(resolveProvince(row({ 'Province': 'Provincia di Reggio Emilia' }), HEADER).province.code, 'RE');
+});
+
+test('all nine provinces resolve from their own long form and code', () => {
+    for (const p of ER_PROVINCES) {
+        assert.equal(resolveProvince(row({ 'Province': p.long }), HEADER).province?.code, p.code, p.long);
+        assert.equal(resolveProvince(row({ 'Province': p.code }), HEADER).province?.code, p.code, p.code);
+    }
+});
+
+test('a province outside the nine is a real answer, not an unresolved one', () => {
+    const r = resolveProvince(row({ 'Province': 'Provincia di Pesaro e Urbino' }), HEADER);
+    assert.equal(r.province, null);
+    assert.equal(r.via, 'Province (foreign)');
+});
+
+// ─── the fallback chain ───────────────────────────────────────────────────
+
+test('an empty Province falls back to the trailing code in Comune', () => {
+    const r = resolveProvince(row({ 'Comune': 'Rimini RN' }), HEADER);
+    assert.equal(r.province.code, 'RN');
+    assert.equal(r.via, 'Comune');
+});
+
+test('then to the trailing code in the formatted address', () => {
+    const r = resolveProvince(row({ 'Address (Formatted)': 'Via della Barca, 24/3, 40133 Bologna BO' }), HEADER);
+    assert.equal(r.province.code, 'BO');
+    assert.equal(r.via, 'Address');
+});
+
+test('then to the CAP band', () => {
+    assert.equal(resolveProvince(row({ 'Postcode': '40133' }), HEADER).province.code, 'BO');
+    assert.equal(resolveProvince(row({ 'Postcode': '29010' }), HEADER).province.code, 'PC');
+    assert.equal(resolveProvince(row({ 'Postcode': '47042' }), HEADER).province.code, 'FC');
+    assert.equal(resolveProvince(row({ 'Postcode': '47921' }), HEADER).province.code, 'RN');
+});
+
+test('the CAP bands of Forlì-Cesena and Rimini do not overlap', () => {
+    const fc = ER_PROVINCES.find(p => p.code === 'FC');
+    const rn = ER_PROVINCES.find(p => p.code === 'RN');
+    for (const [lo, hi] of fc.caps) {
+        for (const [lo2, hi2] of rn.caps) {
+            assert.ok(hi < lo2 || hi2 < lo, `FC ${lo}-${hi} overlaps RN ${lo2}-${hi2}`);
+        }
+    }
+});
+
+test('nothing resolvable at all is "unresolved", not "foreign"', () => {
+    const r = resolveProvince(row({ 'Title': 'X' }), HEADER);
+    assert.equal(r.province, null);
+    assert.equal(r.via, 'unresolved');
+});
+
+test('a foreign trailing code short-circuits rather than falling through to CAP', () => {
+    // San Marino: no Italian province code, and its CAP sits in the Rimini band.
+    const r = resolveProvince(row({ 'Comune': 'Serravalle SM', 'Postcode': '47899' }), HEADER);
+    assert.equal(r.province, null);
+    assert.match(r.via, /foreign/);
+});
+
+// ─── partitioning ─────────────────────────────────────────────────────────
+
+test('a foreign Country Code excludes the row on the strongest signal available', () => {
+    const rows = [
+        row({ 'Country Code': 'SM', 'Comune': 'Serravalle', 'Postcode': '47899' }),
+        row({ 'Country Code': 'IT', 'Province': 'Provincia di Rimini' })
+    ];
+    const res = partition(HEADER, rows);
+    assert.equal(res.kept.length, 1);
+    assert.equal(res.excluded.length, 1);
+    assert.match(res.excluded[0].at(-1), /foreign country: SM/);
+    assert.equal(res.reasons['country SM'], 1);
+});
+
+test('San Marino is caught even when its CAP would resolve to Rimini', () => {
+    // This is the trap: 47899 is inside the RN band. Country Code runs first.
+    const rows = [row({ 'Country Code': 'SM', 'Postcode': '47899' })];
+    const res = partition(HEADER, rows);
+    assert.equal(res.kept.length, 0);
+});
+
+test('unresolved rows are excluded with their own reason, not lumped in with foreign', () => {
+    const res = partition(HEADER, [row({ 'Title': 'Ditta senza indirizzo' })]);
+    assert.equal(res.kept.length, 0);
+    assert.equal(res.excluded[0].at(-1), 'province unresolved');
+    assert.equal(res.reasons['unresolved'], 1);
+    assert.equal(res.reasons['outside region'], undefined);
+});
+
+test('--keep-unresolved keeps them in the main output but still reports them', () => {
+    const res = partition(HEADER, [row({ 'Title': 'X' })], { keepUnresolved: true });
+    assert.equal(res.kept.length, 1);
+    assert.equal(res.excluded.length, 0);
+    assert.equal(res.reasons['unresolved'], 1);
+});
+
+test('the excluded CSV gains exactly one column, the reason', () => {
+    const res = partition(HEADER, [row({ 'Country Code': 'SM' })]);
+    assert.equal(res.excluded[0].length, HEADER.length + 1);
+});
+
+test('byProvince buckets carry the rows and sum to the kept count', () => {
+    const rows = [
+        row({ 'Country Code': 'IT', 'Province': 'BO' }),
+        row({ 'Country Code': 'IT', 'Province': 'Città Metropolitana di Bologna' }),
+        row({ 'Country Code': 'IT', 'Province': 'Provincia di Modena' })
+    ];
+    const res = partition(HEADER, rows);
+    assert.equal(res.kept.length, 3);
+    // Both Bologna formats land in the SAME bucket — that is the point.
+    assert.equal(res.byProvince.get('BO').rows.length, 2);
+    assert.equal(res.byProvince.get('MO').rows.length, 1);
+    const summed = [...res.byProvince.values()].reduce((n, b) => n + b.rows.length, 0);
+    assert.equal(summed, res.kept.length);
+});
+
+test('an empty Country Code does not exclude — absence is not foreignness', () => {
+    const res = partition(HEADER, [row({ 'Country Code': '', 'Province': 'Provincia di Parma' })]);
+    assert.equal(res.kept.length, 1);
+});
+
+test('a missing Country Code column does not break the partition', () => {
+    const header = ['Title', 'Province'];
+    const res = partition(header, [['X', 'Provincia di Ravenna']]);
+    assert.equal(res.kept.length, 1);
+    assert.equal(res.byProvince.get('RA').rows.length, 1);
+});
+
+test('the via tally accounts for every non-foreign-country row', () => {
+    const rows = [
+        row({ 'Country Code': 'IT', 'Province': 'BO' }),
+        row({ 'Country Code': 'IT', 'Comune': 'Rimini RN' }),
+        row({ 'Country Code': 'IT', 'Postcode': '43100' }),
+        row({ 'Country Code': 'SM' })
+    ];
+    const res = partition(HEADER, rows);
+    const total = Object.values(res.via).reduce((a, b) => a + b, 0);
+    assert.equal(total, 3);
+});
+
+// ─── argument parsing ─────────────────────────────────────────────────────
+
+test('parseArgs requires --in and --out and derives the excluded path', () => {
+    const cfg = parseArgs(['--in', 'a.csv', '--out', 'b.csv']);
+    assert.equal(cfg.excluded, 'b.csv.excluded.csv');
+    assert.throws(() => parseArgs(['--in', 'a.csv']), /--in and --out are required/);
+    assert.throws(() => parseArgs(['--in', 'a', '--out', 'b', '--zzz', '1']), /unknown flag --zzz/);
+});
+
+test('parseArgs accepts the kebab-case split-dir and keep-unresolved', () => {
+    const cfg = parseArgs(['--in', 'a', '--out', 'b', '--split-dir', 'd', '--keep-unresolved', '1']);
+    assert.equal(cfg.splitDir, 'd');
+    assert.equal(cfg.keepUnresolved, 1);
+});
