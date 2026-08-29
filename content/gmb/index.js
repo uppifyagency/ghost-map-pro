@@ -11,6 +11,7 @@
 
 import { DOMObserver } from './observer.js';
 import { CONFIG, loadConfig } from '../../lib/config.js';
+import { createBusinessFoundDedupe } from '../../lib/businessFoundGuards.js';
 import { logger } from '../../lib/utils.js';
 
 logger.info('Content script loaded');
@@ -18,6 +19,7 @@ logger.info('Content script loaded');
 // State
 let observer = null;
 let isMonitoring = false;
+const businessFoundDedupe = createBusinessFoundDedupe();
 
 /**
  * Initialize observer
@@ -303,8 +305,11 @@ async function flushPendingBusinesses() {
  * Handle new business found
  */
 function handleNewBusiness(business) {
-    logger.info('New business found:', business.title);
-
+    if (!businessFoundDedupe.shouldSend(business)) {
+        logger.debug('Duplicate business observation suppressed:', business?.title);
+        return;
+    }
+    logger.info('New business found:', business?.title);
     // BLOCK-8 FIX (MED-008): Add retry logic for sendMessage with exponential backoff
     const maxRetries = 3;
     const sendWithRetry = async (attempt = 1) => {

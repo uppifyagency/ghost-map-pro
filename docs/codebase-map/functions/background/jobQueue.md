@@ -1,17 +1,18 @@
-# background/jobQueue.js (1632 LOC)
+# background/jobQueue.js (2080 LOC)
 
-> **Role:** Advanced asynchronous job queue serving as the central dispatch mechanism for all rate-limited background work in GhostMap Pro (primarily email scraping and per-business detail fetches). Combines: (a) Mutex-guarded single-writer queue processing, (b) `AutoScaler`-driven dynamic concurrency (2..8), (c) per-domain token bucket + same-domain delay + retry budget, (d) Gaussian/burst pacing and exponential backoff with jitter, (e) circuit-breaker that survives Service Worker eviction (BG-7), (f) typed-persistable job registry that survives SW eviction including in-flight jobs (B6-1 / 793bb95 / 418919a).
-> **Hotspot:** 12 commits / 1632 LOC.
+> **Role:** Advanced asynchronous job queue serving as the central dispatch mechanism for all rate-limited background work in GhostMap Pro (primarily email scraping and per-business detail fetches). Combines: (a) Mutex-guarded single-writer queue processing, (b) `AutoScaler`-driven dynamic concurrency (2..8), (c) per-domain token bucket + same-domain delay + retry budget, (d) Gaussian/burst pacing and exponential backoff with jitter, (e) circuit-breaker that survives Service Worker eviction (BG-7), (f) typed-persistable job registry that survives SW eviction including in-flight jobs (B6-1 / 793bb95 / 418919a), and (g) bounded whole-job timeout plus stale active-job reaping (BUG-2).
+> **Hotspot:** 12 commits / 2080 LOC.
 
 ## Module-level
 
-### Imports (lines 12-17)
+### Imports (lines 12-24)
 - `CONFIG` from `../lib/config.js` — rate limits, retries, circuit-breaker thresholds.
 - `logger, sleep, randomDelay, serializeError` from `../lib/utils.js` (`randomDelay` is imported but never used).
 - `getAutoScaler` from `../lib/AutoScaler.js` — singleton supplying dynamic concurrency.
 - `Mutex` from `../lib/mutex.js` — single-writer guard around `_processQueue`.
 - `getSystemMonitor` from `../lib/SystemMonitor.js` — system status fed to AutoScaler.
 - `createSessionState` from `../lib/swState.js` — wrapper around `chrome.storage.session` used for the BG-7 circuit snapshot.
+- `DEFAULT_*`, `startTimedOperation`, and `findStaleActiveJobs` from `./jobExecutionSafety.js` — pure BUG-2 timeout/reaper primitives.
 
 ### Constants
 - **`_jqCircuitState`** (module-scope, lines 29-33) — `createSessionState('jobqueue_circuit.v1', { consecutiveFailures, circuitOpen, circuitOpenTime })`. The persisted breaker snapshot. Module-scope (not instance-scope) so it survives `JobQueue` reconstruction after SW eviction.
@@ -75,12 +76,19 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 - throws: none (URL parse errors caught and fallback to `options.domain || 'unknown'`).
 - notes: domain is extracted from `options.url` with `https://` prefix if missing; otherwise from `options.domain`.
 
-#### `async start()` — line 212
+#### `async start()` — line 267
 - visibility: public; async (does not await anything before kicking the loop).
 - returns: void (no `await` on `_processQueue`).
 - side-effects: sets `isProcessing = true` **synchronously** (M4-RACE2 atomic guard — explicitly moved out of `_processQueue` to close a TOCTOU between `resume()` and `add()`), clears `isPaused` and `_cancellationRequested`.
 - calls: `_processQueue` (fire-and-forget).
 - throws: none.
+#### `forceRestartWorkers()` — line 292
+- **Visibility:** public; sync.
+- **Returns:** `boolean`; `true` only when a pending, inactive queue re-enters `_processQueue()`.
+- **Guards:** refuses explicit pause, open circuit, circuit-halt intent, active jobs, an empty queue, or a locked mutex.
+- **Side effects:** clears stale `isProcessing`, `_cancellationRequested`, and `_jobsAddedDuringProcessing`, then calls `start()`; leaves the existing `queue` untouched, so recovery does not duplicate or re-query jobs.
+- **Called by:** `background/index.js` `startEmailScraping()` for BUG-3's `pending > 0, active === 0` recovery path.
+- **Test:** `tests/run-email-queue-restart-node.mjs`.
 
 #### `pause()` — line 233
 - sets `isPaused = true`; logs. No actual interruption — the running iteration of `_processQueue` checks `isPaused` on each loop turn.
@@ -377,3 +385,11 @@ Class-field-declared properties (lines 1043-1078, hoisted onto instance at const
 ### Bug / smell to flag for caller
 
 **JQ-01 (RESOLVED 2026-06-09):** previously `saveQueue`'s `Array.from(this.activeJobs.values()).filter(job => job.persistable && job.type)` iterated a `Set<string>` of IDs so the filter always returned `[]` — the 2026-05-15 union(active, pending) intent was dead code, delivered only via the separate `_activeJobsPersistKey` (`chrome.storage.session`) path. Option (a) was applied: `activeJobs` is now a `Map<id, job>` and the filter works, so the `chrome.storage.local` snapshot once again carries in-flight typed jobs (browser crash/restart survival). The `_activeJobsPersistKey` session path is retained for SW-eviction recovery and now overlaps the local snapshot for in-flight jobs (both add `retries+1` on recovery, so dedup-by-id keeps the count bounded).
+## BUG-2 timeout and stale-job safety
+
+- Imports from `./jobExecutionSafety.js` (lines 18-24) provide the pure timeout and stale-entry seams.
+- Constructor options `jobTimeoutMs`, `activeJobMaxAgeMs`, and `activeJobReaperIntervalMs` (lines 160-170) validate bounded thresholds; `_activeOperations` and `_activeJobReaperInterval` (lines 173-176) track lifecycle state.
+- `_startActiveJobReaper()` / `_stopActiveJobReaper()` (lines 529-542) own an unref'd periodic scan. `_reapStaleActiveJobs()` (lines 544-583) expires the matching attempt or requeues/fails an untracked stale entry without touching a replacement attempt.
+- Dispatch stamps `startedAt` and a per-attempt token before inserting into `activeJobs` (lines 850-863).
+- `_executeJob(job, attemptToken)` (lines 900-1137) wraps the full attempt in `startTimedOperation`, passes `onStep` telemetry context, logs `JOB_TIMEOUT`, and gates success/failure/cleanup on attempt identity. Late completions cannot account or clean up a newer attempt.
+- `_persistActiveJob()` preserves the dispatch `startedAt` (lines 1601-1632), and `shutdown()` stops the reaper after queue stop (lines 2039-2042).

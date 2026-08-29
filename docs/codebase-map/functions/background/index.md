@@ -1,7 +1,7 @@
-# background/index.js (2865 LOC)
+# background/index.js (3362 LOC)
 
-> **Role:** Service Worker entry point for GhostMap Pro. Hosts the central `chrome.runtime.onMessage` dispatcher (~30 actions), boots all singletons (DB, SessionPool, AutoScaler, SystemMonitor, JobQueue, Statistics), owns the email-scraping progress counters, brokers business-found / business-enrichment writes, and manages SW-lifetime concerns (keepalive alarm, suspend persistence, init gate, broadcast rate-limiter, phase-2 heartbeat).
-> **Hotspot:** 37 commits / 2745 LOC. Most-modified file in repo.
+> **Role:** Service Worker entry point for Ghost Map Pro. Hosts the central `chrome.runtime.onMessage` dispatcher (~30 actions), boots all singletons (DB, SessionPool, AutoScaler, SystemMonitor, JobQueue, Statistics), owns the email-scraping progress counters, brokers business-found / business-enrichment writes, and manages SW-lifetime concerns (keepalive alarm, suspend persistence, init gate, broadcast rate-limiter, phase-2 heartbeat), including BUG-2 execution-step context propagation.
+> **Hotspot:** 37 commits / 3362 LOC. Most-modified file in repo.
 
 ## Module-level
 
@@ -12,12 +12,14 @@
 - `buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL` from `../lib/businessUpdates.js` (**BUG-7, 2026-07-07**) — shared invalid-URL skip marker + patch builder used by `addJobsInBatches` (producer) and `getFailedBusinessesFromDB` (retry-count filter).
 - `normalizeGoogleMapsUrl, getCanonicalDbKey` from `../lib/urlNormalizer.js` — URL canonicalisation for DB keys.
 - `enrichmentRetryQueue` from `../lib/enrichmentRetryQueue.js` — race-window buffer for enrichment-before-found.
+- `createBusinessFoundTelemetry` from `../lib/businessFoundGuards.js` — Chrome-free per-window counters for `business_found` received, writes, and channel timeouts.
 - `enqueueDeadLetter, drainDeadLetter, getDeadLetterCount` from `../lib/saveDeadLetter.js` (SAVE-DLQ 2026-05-28) — durable recovery for save failures that survive `db.saveBusiness`'s retry.
 - `syncToOpportuni` from `../lib/opportuni-auth.js` — optional cloud sync.
 - `logger, retry, sleep, escapeCsv, getDomain` from `../lib/utils.js` — utilities.
 - `JobQueue` from `./jobQueue.js` — class, instantiated as singleton `jobQueue`.
-- `PerformanceMonitor` from `./PerformanceMonitor.js` — class, instantiated as `performanceMonitor`.
-- `isValidScrapableUrl, scrapeEmailForBusiness as scrapeEmailForBusinessModule, fetchWebsiteHTML, parseHTMLInOffscreen as parseHTMLInOffscreenModule` from `./email-scraper-v2.js` — phase-2 worker fns.
+- `decideStartAction` from `./emailStartDecision.js` — pure, Chrome-free classifier for active, pending, paused, and circuit-open queue states used by the email start guard.
+- `PerformanceMonitor` from `./PerformanceMonitor.js` — singleton `performanceMonitor`.
+- `isValidScrapableUrl, scrapeEmailForBusiness as scrapeEmailForBusinessModule, fetchWebsiteHTML, parseHTMLInOffscreen as parseHTMLInOffscreenModule` from `./email-scraper-v2.js` — phase-2 worker functions; the email scraper accepts the optional execution context used by BUG-2.
 - `exportData as exportDataModule, exportEmailsMarkdown as exportEmailsMarkdownModule, exportUrls as exportUrlsModule` from `./data-exporter.js` — export pipelines (wrapped at module bottom).
 - `setupOffscreenDocument as setupOffscreenDocumentModule, ensureOffscreenReady as ensureOffscreenReadyModule` from `./offscreen-manager.js` — offscreen-doc lifecycle.
 - `AreaSearch` default from `./area-search.js` — Tile-search controller (singleton class).
@@ -56,6 +58,7 @@
 - `totalEmailJobs` (let, line 259) — In-memory total of phase-2 jobs in current batch.
 - `completedEmailJobs` (let, line 260) — In-memory completed count.
 - `_activeBusinessNames` (const Map, line 278) — `url → name` of in-flight scrape workers (BG-5; replaced shared scalar overwritten by concurrent workers).
+- `businessFoundTelemetry` (source `background/index.js:202`) — bounded, manually advanced 60-second telemetry; `businessFoundTelemetryInterval` ticks it at `background/index.js:208` and is cleared on suspend at `background/index.js:3332` before a final flush at `background/index.js:3333`.
 - `currentBusinessName` (let, line 298) — Legacy alias kept for downstream readers of the string.
 - `_initialized` (let, line 483) — Init-complete flag (B1-2).
 - `_initializePromise` (let, line 484) — Promise tracked so `_waitForInit` can await.
@@ -110,6 +113,8 @@ Dispatch contract:
 - **Payload:** business object with `googleMapsUrl`, `title`, `website`, …
 - **Side effects:** IndexedDB `saveBusiness`; drains `enrichmentRetryQueue` for this key.
 - **Response:** `{status:'saved'|'duplicate', id}`. Throws on save error.
+- **BUG-4 sender/receiver contract:** the listener records receipt at `background/index.js:849`, records a channel timeout at `background/index.js:857`, and passes `onWrite` to `handleBusinessFound` at `background/index.js:962`. The window callback logs `received`, `writes`, and `timeouts` at `background/index.js:205`; it does not change message handling.
+- The receiver implementation is `handleBusinessFound` at `background/index.js:1680`; it canonicalizes the key, preserves fill-holes updates, and drains `enrichmentRetryQueue` for enrichment that arrived first.
 
 #### `business_enrichment`
 - **Handler:** `handleBusinessEnrichment(payload)` (line 770 → 1439).
@@ -153,9 +158,9 @@ Dispatch contract:
 - **Response:** `{status:'updated', applied: {…effective clamped values, selectors:true} | false}` — **M10 FIX (2026-08-18)**: previously ended with a bare `break` → awaiting callers got `undefined`, indistinguishable from an evicted SW. **R2-F3**: `applied` is now truthful — the map of what actually landed, or `false` when nothing did (was hardcoded `true`). Tests: `tests/run-m9-m10-settings-clamp-boundaries-node.mjs`, `tests/run-r2-keepalive-backoff-resume-node.mjs`.
 
 #### `start_email_scraping`
-- **Handler:** `startEmailScraping()` (line 831 → 1585).
-- **Side effects:** Queries DB; sets up offscreen; starts keepalive + phase-2 heartbeat; queues jobs via `addJobsInBatches`.
-- **Response:** `{status:'started'|'already_running'|'no_targets', count, …}`.
+- **Handler:** `startEmailScraping()` (line 1959).
+- **Side effects:** Reads `jobQueue.getStatus()` and classifies it with `decideStartAction`; active work returns `already_running`; an explicit pause or open circuit returns its distinct held status; an unpaused `pending > 0, active === 0` queue calls `jobQueue.forceRestartWorkers()` without querying businesses or re-queuing jobs; a fresh queue queries DB targets, sets up offscreen, starts keepalive/heartbeat, and queues jobs via `addJobsInBatches`.
+- **Response:** `{status:'started'|'resumed'|'already_running'|'paused'|'circuit_open'|'resume_failed'|'no_targets', pending?, active?, count?, …}`.
 
 #### `stop_email_scraping`
 - **Handler:** `stopEmailScraping()` (line 834 → 1766).
@@ -420,7 +425,7 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Returns:** `{status:'saved'|'duplicate', merged?:true, id}`.
 - **Side effects:** Canonicalises `googleMapsUrl` via `getCanonicalDbKey`; `getBusiness` (dedup decision); on duplicate → `updateBusinessMerge` (atomic fill-holes back-fill, BUG-4 inverse), on new → `saveBusiness`; drains `enrichmentRetryQueue.takeIfReady(dbKey)` → `_doEnrichmentMerge`. **BR-4 (ATP 2026-07-17):** `takeIfReady` drops the entry AND clears its retry timers before the merge; if the drain merge throws, the catch RE-ENQUEUES the payload (via the shared `_enrichmentRetryHandler`) so the timer retries still fire — a bare warn previously lost the enrichment permanently. The queue merges fields on same-key enqueue, so the re-enqueue is bounded (one drain re-enqueue per key; `_fireRetry` never re-enqueues, entry expires at `MAX_AGE_MS`).
 - **Throws:** Re-throws save errors.
-- **MERGE-ON-DUPLICATE (2026-05-28; made ATOMIC 2026-07-07):** on a duplicate key the function no longer early-returns/skips. **BUG-4 inverse:** was `fillHolesMerge(existing,…)` + `saveBusiness(merged)` (read outside the tx → full put, which could regress a field the email-scraper/enrichment wrote between the read and the put). Now `await updateBusinessMerge(dbKey, current => fillHolesPatch(current, business, ['googleMapsUrl']))` — the back-fill patch is computed against the CURRENT record inside the readwrite tx; it returns the key when it wrote (→ `{status:'duplicate', merged:true}`) or `null` when the patch was empty (nothing new → NO write, preserving the hot-path skip the old `changed` guard gave: the same card re-fires `business_found` many times per scroll). Fixes first-save-wins data loss proven by the DUALPATH run (radius stamp `searchCenterLat/Lon/RadiusKm` discarded 79/79). Additive (never overwrites a populated field). `status` stays `'duplicate'` so batch stats are unchanged. Tests: `tests/run-fill-holes-merge-node.mjs`, `tests/run-fullput-race-bug4-node.mjs`.
+- **BUG-4 telemetry:** `handleBusinessFound` invokes the supplied `onWrite` callback only when the atomic fill-holes path writes a record; a duplicate with no new fields returns without a write. This distinguishes received traffic from actual IndexedDB writes per telemetry window.
 - **Notes:** Auto-scrape on discovery disabled (Phase 4 commented out, lines 1402-1407).
 
 ### `handleBusinessEnrichment(payload)` — line 1439
@@ -447,12 +452,12 @@ Handled by single `case` block (lines 1192-1203) calling `ExportAPI.handleApiMes
 - **Calls:** `handleBusinessFound` per item.
 - **Called by:** `save_business_batch` dispatcher case; `AreaSearch` via injected save handler; `handleUrlImport`.
 
-### `startEmailScraping()` — line 1585
+### `startEmailScraping()` — line 1959
 - **Visibility:** module-private.
 - **Async:** yes.
-- **Returns:** `{status, count, message?, reason?, hint?}` or `{status:'already_running', pending, active}`.
-- **Side effects:** Checks `jobQueue.getStatus()`; queries DB; filters via `isValidScrapableUrl`; resets progress counters; broadcasts `scraping_progress` initial; `startKeepAlive`; `setupOffscreenDocument`; calls `addJobsInBatches` (NOT awaited); `_startPhase2Heartbeat`.
-- **Notes:** **S6 FIX (2026-08-18):** module-level `_emailStartInFlight` single-flight flag (IDX-01 convention from `website-extractor.js`), checked-and-set SYNCHRONOUSLY before any await and released in `finally` on every exit path (started / no_targets / throw). Closes the TOCTOU window where two close `start_email_scraping` messages both read `jobQueue.getStatus()` = 0/0 during the awaits (DB candidate query, `setupOffscreenDocument`) and each called `addJobsInBatches` → duplicate jobs for the same businesses. Lifecycle: the flag covers ONLY the start critical section — `addJobsInBatches` enqueues its first batch synchronously before the function returns, so the pre-existing queue-status guard (`pending/active > 0`) owns the "run in progress" phase. The rejected caller gets the conventional `{status:'already_running', pending, active}` (already handled by `ui/sidepanel.js`). In-memory flag: resets on SW eviction together with in-memory queue state (by design — cross-lifetime double start is not this finding). Queue-level dedup by canonicalUrl (M12) remains out of scope. Test: `tests/run-s6-email-start-single-flight-node.mjs`.
+- **Returns:** `{status:'started'|'resumed'|'already_running'|'paused'|'circuit_open'|'resume_failed'|'no_targets', pending?, active?, count?, message?, reason?, hint?}`.
+- **Side effects:** Classifies `jobQueue.getStatus()` with the pure `decideStartAction` seam. For an unpaused queue with pending jobs and no active jobs, calls `jobQueue.forceRestartWorkers()` to re-enter the existing worker loop; it does not call `getBusinessesForEmailScraping()` or enqueue duplicates. Fresh starts keep the existing DB/offscreen/progress/keepalive path.
+- **Notes:** **BUG-3 (2026-08-28):** the old `active > 0 || pending > 0` guard rejected a wedged `pending > 0, active === 0` queue. The new decision distinguishes real active work (`already_running`), explicit pause (`paused`), circuit hold (`circuit_open`), and worker recovery (`resumed`). Test: `tests/run-email-queue-restart-node.mjs`; S6 regression: `tests/run-s6-email-start-single-flight-node.mjs`.
 
 ### `addJobsInBatches(validTargets, invalidTargets)` — line 1678
 - **Visibility:** module-private.
@@ -726,7 +731,11 @@ Direct `chrome.runtime.sendMessage` (NOT via broadcastMessage):
 - **PATCH #7** (line 1866, 1887) — 15s offscreen-parse timeout.
 - **v9.10** (lines 1359-1397, 1444-1474) — Canonical DB key via single `getCanonicalDbKey` helper; race-window retry queue for enrichment-before-found.
 - **v9.12 Wave 1 / 1.1** (lines 76-87, 1525-1542) — Enrichment telemetry + `reviewCount`/`hoursRaw`/`hoursDaysFound` merge. The merge half was dead code until **DEBT-CSV-1 WIRE (2026-06-11)**: the observer now forwards the 3 fields, the merge + telemetry are live, numerics type-validated. See `FINDINGS.md Appendix D (DEBT-CSV-1, resolved)`.
-- **2026-05-15** (lines 176-206, 386-403, 511-527, 869-882, 1786-1799) — Multiple fixes shipped same day: typed-persistable job factory (closure → typed), auto-resume after eviction, top-level-await revert, retry-failed typed-job conversion, addEmailJob typed-job conversion.
+- **BUG-4 (2026-08-28):** sender-side identity+content dedupe is owned by `content/gmb/index.js:14`, `:22`, `:308`; this receiver keeps progressive fill-holes updates and the `enrichmentRetryQueue` race-window path intact. `createBusinessFoundTelemetry` (`background/index.js:202`) reports per-window received/writes/timeouts without timers inside the pure seam.
 - **TODO-2026-05-21** (line 1451) — Remove legacy-shape fallback after 2 weeks clean logs.
 - **EXP-01** (2026-06-10, lines 1575-1587) — `_doEnrichmentMerge` fill-holes merges `latitude`/`longitude` from enrichment fields with type+range validation (number, finite, `|lat|<=90`, `|lng|<=180`); never overwrites existing coords. Pre-fix coords never merged → only ~21% of rows (JSPB state catalog) had them and the export radius filter ran fail-open on the rest.
 - **Census §5.6 / §5.8 / §5.5 (2026-08-19)** — (a) rimosso lo shadow morto `let offscreenCreating = null` (~L247, mai usato; il lock single-flight reale è in `offscreen-manager.js`); (b) rimosso l'import alias `parseHTMLInOffscreen as parseHTMLInOffscreenModule` da esv2 (mai chiamato — il parser runtime è la funzione LOCALE `parseHTMLInOffscreen`, 15s + requestId, invariata); (c) i 13 handler senza mittente UI sono KEPT come superficie API/console deliberata (decisione prodotto pendente): i 9 `@deprecated 2026-05-07` esistenti + 4 annotati ora (`drain_save_dead_letter`, `api_get_key`, `api_regenerate_key` come `@api-surface`; `get_all_businesses` come `@deprecated 2026-08-19`). Pin: `tests/run-census-dead-code-node.mjs`.
+## BUG-2 execution context
+
+- The typed `email_scrape` registry factory (lines 219-244) accepts the queue's execution context, marks the business-load step, reloads the current record, and passes the context into the local scraper wrapper.
+- `scrapeEmailForBusiness(business, executionContext)` (lines 2226-2250) forwards the context to the module scraper and marks result handling while preserving its cleanup `finally` path.

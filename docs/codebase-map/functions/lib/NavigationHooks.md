@@ -1,4 +1,4 @@
-# lib/NavigationHooks.js (620 LOC)
+# lib/NavigationHooks.js (627 LOC)
 
 > **Role:** Crawlee-inspired modular pre/post/error hook pipeline wrapping every page fetch. Lets the scraper inject directives (skip / retry / modify-headers / block) at three lifecycle points (pre-fetch, post-fetch, on-error) while keeping the detection logic (Cloudflare, CAPTCHA, rate-limit, soft-block, cookie-consent, redirect, error-page) factored into independent, prioritizable, individually-disable-able hook functions.
 > **Consumed by:** `background/email-scraper-v2.js` (line 31 import; line 59 — `const navigationHooks = getNavigationHooks();`; line 1067 `executePreHooks`; line 1119 `executePostHooks`; line 1199 error-hook integration).
@@ -12,7 +12,7 @@
 None at module scope.
 
 ### Module-level state
-- `_instance` (line 598) — module-private singleton ref for `getNavigationHooks()`.
+- `_instance` (line 605) — module-private singleton ref for `getNavigationHooks()`.
 
 ## Public API
 
@@ -84,37 +84,37 @@ Same shape; populates `this.errorHooks`. Hook fn signature: `(context, error) =>
 
 #### `captchaDetectionHook` (post-hook) — line 342
 - **Reads:** `context.html` (early-returns null if absent).
-- **Detection criteria (line 348–355):** HTML contains any of: `'g-recaptcha'`, `'h-captcha'`, `'data-sitekey'`, `'recaptcha/api'`, `'hcaptcha.com'`, `'unusual traffic'`, `'verify you are human'`, `'please complete the security check'`.
+- **Detection criteria (lines 348–362):** keeps the English markers (`'g-recaptcha'`, `'h-captcha'`, `'data-sitekey'`, `'recaptcha/api'`, `'hcaptcha.com'`, `'unusual traffic'`, `'verify you are human'`, `'please complete the security check'`) and adds case-insensitive Italian markers: `'traffico insolito'`, `'verifica che sei umano'`, `'verifica di essere umano'`, `'dimostra di essere umano'`, `'controllo di sicurezza'`, and `'completa il controllo di sicurezza'`.
 - **Returns on hit:** `{ block: true, blockReason: 'CAPTCHA protection', extractedData: { hasCaptcha: true } }`.
 
-#### `rateLimitDetectionHook` (post-hook) — line 373
+#### `rateLimitDetectionHook` (post-hook) — line 380
 - **Reads:** `context.response`, `context.html`.
-- **Detection criteria (line 376–385):**
+- **Detection criteria (lines 383–392):**
   - `response.status === 429` OR `=== 503`, OR
   - `response.headers['retry-after']` present, OR
   - HTML contains any of: `'rate limit'`, `'too many requests'`, `'slow down'`, `'request limit exceeded'`.
 - **Returns on hit:** `{ retry: true, retryDelay: <parsed Retry-After × 1000 OR 30000>, extractedData: { rateLimited: true } }`.
-- **Retry-After parsing (line 389–397):** `parseInt(header, 10)`, NaN-safe; otherwise default 30s.
+- **Retry-After parsing (lines 395–404):** `parseInt(header, 10)`, NaN-safe; otherwise default 30s.
 
-#### `softBlockDetectionHook` (post-hook) — line 414
+#### `softBlockDetectionHook` (post-hook) — line 421
 - **Reads:** `context.html`, `context.url`.
-- **Detection criteria (line 420–428):** HTML length `< 500` chars AND contains any of `'Access Denied'`, `'Forbidden'`, `'blocked'`, `'not available'`, `'error'`.
+- **Detection criteria (lines 426–434):** HTML length `< 500` chars AND contains any of `'Access Denied'`, `'Forbidden'`, `'blocked'`, `'not available'`, `'error'`.
 - **Returns on hit:** `{ block: true, blockReason: 'Soft block (short error page)', extractedData: { softBlocked: true } }`.
 - **Notes:** the `'error'` substring is broad — any short page mentioning "error" qualifies. False positives are tolerated by design (you'd rather retry-with-new-fingerprint than scrape a poisoned response).
 
-#### `cookieConsentHook` (post-hook) — line 446
+#### `cookieConsentHook` (post-hook) — line 453
 - **Reads:** `context.html`.
-- **Detection criteria (line 451–456):** HTML contains any of `'cookie-consent'`, `'cookie-notice'`, `'gdpr-consent'`, `'accept cookies'`, `'cookie policy'`.
+- **Detection criteria (lines 458–463):** HTML contains any of `'cookie-consent'`, `'cookie-notice'`, `'gdpr-consent'`, `'accept cookies'`, `'cookie policy'`.
 - **Returns on hit:** `{ extractedData: { hasCookieConsent: true } }`. **Informational only — does NOT block or retry.**
 
-#### `redirectDetectionHook` (post-hook) — line 472
+#### `redirectDetectionHook` (post-hook) — line 479
 - **Reads:** `context.html`, `context.url`.
 - **Detection criteria:**
-  - Meta-refresh regex `/<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["']?\d+;?\s*url=([^"'>]+)/i` (line 478). Returns `{ extractedData: { hasMetaRedirect: true, redirectUrl } }`.
-  - JS redirect substring scan: `'window.location'`, `'location.href'`, `'location.replace'` (line 491–494). Returns `{ extractedData: { hasJsRedirect: true } }`.
+  - Meta-refresh regex `/<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["']?\d+;?\s*url=([^"'>]+)/i` (line 485). Returns `{ extractedData: { hasMetaRedirect: true, redirectUrl } }`.
+  - JS redirect substring scan: `'window.location'`, `'location.href'`, `'location.replace'` (lines 498–501). Returns `{ extractedData: { hasJsRedirect: true } }`.
 - **Notes:** does not chase the redirect — purely observational. Caller decides what to do.
 
-#### `errorPagePreHook` (pre-hook) — line 509
+#### `errorPagePreHook` (pre-hook) — line 516
 - **Reads:** `context.response`.
 - **Returns:**
   - `response.status === 404` → `{ skip: true, extractedData: { is404: true } }`.
@@ -124,7 +124,7 @@ Same shape; populates `this.errorHooks`. Hook fn signature: `(context, error) =>
 
 ### Factory & singleton
 
-#### `createDefaultHooks(options)` — line 542
+#### `createDefaultHooks(options)` — line 549
 - **Registers, in this order (post-hooks):**
   1. `cloudflare` — priority 10 (runs first)
   2. `captcha` — priority 20
@@ -135,10 +135,10 @@ Same shape; populates `this.errorHooks`. Hook fn signature: `(context, error) =>
 - **Returns:** the configured `NavigationHooks` instance.
 - **Notes:** does NOT register `errorPagePreHook` or any error hooks. Pre-hooks and error-hooks must be added explicitly.
 
-#### `getNavigationHooks(options)` — line 605
+#### `getNavigationHooks(options)` — line 612
 Lazy singleton via `_instance`; calls `createDefaultHooks(options)` on first access. `options` is ignored on subsequent calls.
 
-#### `resetNavigationHooks()` — line 615
+#### `resetNavigationHooks()` — line 622
 Calls `_instance.clear()` then nulls `_instance`. **Test seam** — `clear()` empties the hook arrays but `getStats()` counters survive (clear doesn't reset stats; resetNavigationHooks does because the instance gets replaced on next `get`).
 
 ## Domain knowledge
@@ -158,7 +158,7 @@ Calls `_instance.clear()` then nulls `_instance`. **Test seam** — `clear()` em
 | Hook | Type | Source | What it looks for | Action |
 |---|---|---|---|---|
 | `cloudflareDetectionHook` | post | response + html | `status===503` ∨ `cf-ray` ∨ `cf-cache-status` ∨ `Checking your browser` ∨ `cf-browser-verification` ∨ `__cf_chl_opt` ∨ `challenge-platform` | block + retry 5s |
-| `captchaDetectionHook` | post | html | `g-recaptcha` ∨ `h-captcha` ∨ `data-sitekey` ∨ `recaptcha/api` ∨ `hcaptcha.com` ∨ `unusual traffic` ∨ `verify you are human` ∨ `please complete the security check` | block |
+| `captchaDetectionHook` | post | html | English CAPTCHA markers plus case-insensitive Italian markers (`traffico insolito`, `verifica che sei umano`, `verifica di essere umano`, `dimostra di essere umano`, `controllo di sicurezza`, `completa il controllo di sicurezza`) | block |
 | `rateLimitDetectionHook` | post | response + html | `status∈{429,503}` ∨ `Retry-After` header ∨ `rate limit` ∨ `too many requests` ∨ `slow down` ∨ `request limit exceeded` | retry (`Retry-After×1000` else 30s) |
 | `softBlockDetectionHook` | post | html | `length<500` ∧ contains (`Access Denied` ∨ `Forbidden` ∨ `blocked` ∨ `not available` ∨ `error`) | block |
 | `cookieConsentHook` | post | html | `cookie-consent` ∨ `cookie-notice` ∨ `gdpr-consent` ∨ `accept cookies` ∨ `cookie policy` | informational only |
@@ -178,7 +178,7 @@ A hook throwing is treated as "this detector is broken, the page might still be 
 - **Post-hooks**: `block` breaks the loop. `retry` does NOT (multiple retry-with-delay directives merge via `Math.max`).
 - **Error-hooks**: `handled` breaks the loop.
 
-### MV3 Service Worker eviction safety (lines 587–597)
+### MV3 Service Worker eviction safety (lines 596–604)
 - The instance holds hook arrays + stats. Hook **logic** lives in the closures themselves (the built-in detectors are module-level exports, not captured-state functions), so re-registering at SW wake reconstitutes behavior fully.
 - Statistics reset on every SW wake — observable but harmless.
 - Tag in source: `SW-EVICTION-SAFE: ephemeral singleton; hooks re-registered at every SW wake init.`
@@ -205,3 +205,6 @@ This is the project's core anti-detection feedback loop. A bug in any of the thr
 ## Recent fixes referenced
 - **CRAWLEE FEATURE 2.1** — modular pre/post/error hook system (file header, line 20).
 - **B11-6** (2026-05-10) — SW eviction safety classification (lines 587–597).
+
+## BUG-5 follow-through
+- The Italian CAPTCHA markers at source lines 347–362 improve the shared hook's HTML signal, including the measured `/sorry` text `traffico insolito`. The website-extractor BUG-5 path does not depend on this hook: it classifies the final tab URL before script injection.

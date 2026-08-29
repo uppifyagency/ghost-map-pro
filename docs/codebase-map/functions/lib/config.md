@@ -32,6 +32,7 @@ return 'production';
 Try/catch fallback returns `'production'` (line 39) — safer default for unknown environments.
 
 ## Database — lines 49–64
+- **`db.version = 5`** (line 58) — schema version consumed by `lib/db.js` MIGRATIONS. Bumped 4 → 5 for WEBSITE-IDX-01 (re-stamp `hasWebsite` as a numeric key); a migration only runs if this number moves.
 - **`db.name = 'GhostMapPro_DB_v1'`** (line 57) — PLACEHOLDER. Per the audit-2026-05-07 comment (lines 49–56), real DB name is constructed in `db.js:314` as `'AppDataStore_' + dbId`. This string is kept only so `new Database()` doesn't expose `dbName=undefined`.
 - **`db.version = 4`** (line 58) — **W2 (gosom-hardening 2026-07-22)**: bumped from v3 for the additive persisted fields `orderOnlineUrl` / `orderOnlineSource` / `creditCards` (no new index → no `MIGRATIONS[4]` entry; the `onupgradeneeded` loop in `lib/db.js:417` skips absent migration versions, so the bump is a graceful no-op read-through). v3 was the **B8-3 FIX** (added the `hasWebsite` computed index); v2 was the PHASE 3 FIX #22 baseline.
 - `db.stores`: `businesses`, `jobs`, `settings`.

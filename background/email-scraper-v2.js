@@ -1415,9 +1415,12 @@ export async function fetchWebsiteHTML(url, pageContext = null) {
  *   retryAfterMs = residual breaker cooldown) when the domain circuit is open —
  *   the JobQueue retries it instead of counting a silent success.
  */
-export async function scrapeEmailForBusiness(business, currentBusinessName, parseHTMLInOffscreenWrapper) {
+export async function scrapeEmailForBusiness(business, currentBusinessName, parseHTMLInOffscreenWrapper, executionContext = null) {
     const startTime = Date.now();
-
+    const markScrapeStep = step => {
+        executionContext?.onStep?.(step);
+        logger.debug(`[SCRAPE STEP] ${business.title}: ${step}`);
+    };
     // HIGH-001 FIX: Removed useless currentBusinessName assignment
     // (JS passes strings by value, reassignment has no effect on caller)
 
@@ -1465,8 +1468,10 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     //       job — the main result is still saved with lastError.
     //   The gate deliberately does NOT recordCircuitFailure: hitting a closed
     //   gate is not new evidence against the domain (no self-feeding).
+    markScrapeStep('circuit-gate');
     if (await isCircuitOpen(domain)) {
         const duration = Date.now() - startTime;
+        markScrapeStep('circuit-retry-after');
         const retryAfterMs = await getCircuitRetryAfterMs(domain);
         logger.warn(`[CIRCUIT] ⏭️ ${business.title} - domain ${domain} is circuit-open, retry-eligible in ~${Math.round(retryAfterMs / 1000)}s`);
         _getStats().recordRequest({
@@ -1519,6 +1524,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         });
 
         // Wait for homepage first (usually faster than sitemap)
+        markScrapeStep('homepage-fetch');
         const homepageHtml = await homepageFetchPromise;
         const homepageFetchTime = Date.now() - speculativeStart;
 
@@ -1537,6 +1543,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
             // would have bypassed that accounting (no _accountedFetchError tag),
             // double-counting in the catch below with the wrong DEFAULT band.
             // Pinned by tests/run-census-dead-code-node.mjs.
+            markScrapeStep('homepage-parse');
             const homepageResult = await parseHTMLInOffscreenWrapper(homepageHtml, homepageUrl);
 
             // Capture Italian tax codes from homepage
@@ -1600,6 +1607,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     // social platform (or valid P.IVA) written concurrently after
                     // the snapshot is never dropped. The snapshot `business` is only
                     // the fallback if the row was deleted mid-job.
+                    markScrapeStep('speculative-save');
                     await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
                         emailList, socialLinks, italianTaxCodes,
                         scrapedFrom: successfulPage || homepageUrl,
@@ -1610,6 +1618,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     logger.info(`[NEXT] Ready for next business...\n`);
 
                     // Record success and return immediately
+                    markScrapeStep('circuit-success');
                     await recordCircuitSuccess(domain);
                     _getStats().recordBusinessProcessed(true);
                     return {
@@ -1625,6 +1634,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         }
 
         // Now await sitemap results (may already be complete)
+        markScrapeStep('sitemap-discovery');
         const sitemapPages = await sitemapDiscoveryPromise;
 
         if (sitemapPages.length > 0) {
@@ -1644,12 +1654,14 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
             // stopOnFirstSuccess:true a homepage-only scrape dropped the email AND
             // partitaIvaRaw. Persist here via the same atomic merge before returning.
             // BUG-4 #4.3 / BUG-3 #3.1: build against the CURRENT record inside the tx.
+            markScrapeStep('homepage-save');
             await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
                 emailList: Array.from(allEmails), socialLinks, italianTaxCodes,
                 scrapedFrom: successfulPage || homepageUrl,
                 existingSocial: current?.social,
                 existingPartitaIva: current?.partitaIva,
             }), business);
+            markScrapeStep('circuit-success');
             await recordCircuitSuccess(domain);
             _getStats().recordBusinessProcessed(true);
             return {
@@ -1730,6 +1742,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
                 // Fetch HTML
                 logger.info(`[FETCH] Downloading HTML...`);
+                markScrapeStep(`page-fetch:${pageNum}`);
                 const html = await fetchWebsiteHTML(currentPage);
                 const pageSize = html.length;
                 logger.info(`[HTML] Downloaded ${(pageSize / 1024).toFixed(1)} KB`);
@@ -1758,6 +1771,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
                 // Parse HTML and extract emails
                 logger.info(`[PARSE] Transforming HTML to DOM...`);
+                markScrapeStep(`page-parse:${pageNum}`);
                 const result = await parseHTMLInOffscreenWrapper(html, currentPage);
                 logger.info(`✓ [EXTRACT] Extraction complete`);
 
@@ -1933,6 +1947,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
             // BUG-4: atomic merge so a Cloudflare hit on a re-scrape marks the
             // row scraped without regressing enrichment written during the job.
+            markScrapeStep('cloudflare-save');
             await updateBusinessMerge(business.googleMapsUrl, cloudflareUpdates, business);
 
             return {
@@ -1979,6 +1994,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         logger.info('');
 
         try {
+            markScrapeStep('tab-fallback');
             const tabResult = await scrapeWithTab(business);
 
             if (tabResult.emails && tabResult.emails.length > 0) {
@@ -2062,6 +2078,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     // CURRENT record — existingSocial/existingPartitaIva read `current`, so a
     // concurrently-written social platform is not dropped and a run finding only
     // an invalid raw P.IVA does not pollute col 54 when a valid one already exists.
+    markScrapeStep('result-save');
     await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
         emailList, socialLinks, italianTaxCodes,
         scrapedFrom: successfulPage, lastError,
@@ -2075,15 +2092,18 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
     // FIX-003: Record circuit breaker result
     if (foundEmail) {
+        markScrapeStep('circuit-success');
         await recordCircuitSuccess(domain);
         logger.info(`✓✓✓ [SAVE] Saved ${allEmails.size} email(s) to database`);
         logger.info(`[NEXT] Ready for next business...\n`);
     } else {
         // CRIT-002 FIX: Record circuit result even for empty sites
         if (lastError) {
+            markScrapeStep('circuit-failure');
             await recordCircuitFailure(domain);
         } else {
             // Clean scrape with no emails = site is healthy, reset failure count
+            markScrapeStep('circuit-success');
             await recordCircuitSuccess(domain);
             logger.debug(`[CIRCUIT] ✓ Domain ${domain} healthy (no errors, no emails)`);
         }

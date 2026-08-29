@@ -78,7 +78,8 @@ const flagDecl = (idxSrc.match(/^\s*let _emailStartInFlight[^\n]*$/m) || [''])[0
 
 // ── Harness: body reale + collaboratori mockati ──────────────────────────────
 const H = {
-    warns: [], broadcasts: [], addJobsCalls: [],
+    warns: [], broadcasts: [], addJobsCalls: [], keepAlives: [], heartbeatCalls: 0,
+    forceRestartCalls: 0, forceRestartResult: false,
     queueStatus: () => ({ pending: 0, active: 0 }),
     getBusinesses: async () => [],
 };
@@ -87,16 +88,21 @@ globalThis.__S6H = H;
 const moduleSrc = `
 const H = globalThis.__S6H;
 const logger = { info: () => {}, warn: (...a) => H.warns.push(a.join(' ')), error: () => {} };
-const jobQueue = { getStatus: () => H.queueStatus() };
+const jobQueue = {
+    getStatus: () => H.queueStatus(),
+    forceRestartWorkers: () => { H.forceRestartCalls++; return H.forceRestartResult; },
+};
+const decideStartAction = ({ active = 0, pending = 0 }) =>
+    active > 0 ? 'reject_running' : pending > 0 ? 'resume_wedged' : 'start';
 const getBusinessesForEmailScraping = () => H.getBusinesses();
 const broadcastMessage = (m) => H.broadcasts.push(m);
 const isValidScrapableUrl = (u) => typeof u === 'string' && /^https?:/.test(u);
 let totalEmailJobs = 0, completedEmailJobs = 0, currentBusinessName = '';
 const _schedulePersistEmailProgress = () => {};
-const startKeepAlive = () => {};
+const startKeepAlive = (holder) => H.keepAlives.push(holder);
 const setupOffscreenDocument = async () => {};
 const addJobsInBatches = (valid, invalid) => { H.addJobsCalls.push({ valid, invalid }); };
-const _startPhase2Heartbeat = () => {};
+const _startPhase2Heartbeat = () => { H.heartbeatCalls++; };
 ${flagDecl}
 ${fnSrc}
 export { startEmailScraping };
@@ -113,7 +119,7 @@ const TARGETS = [
 // ════════════════════════════════════════════════════════════════════════════
 console.log('\n━━━ S6: doppio start_email_scraping nella finestra TOCTOU ━━━\n');
 
-// ── Test 1 (CORE, RED oggi): start concorrenti mentre il primo è parcheggiato
+// ── Test 1 (CORE): start concorrenti mentre il primo è parcheggiato
 //    sulla query DB → UN SOLO addJobsInBatches, gli altri already_running.
 console.log('Test 1: secondo/terzo start durante la query DB del primo → single-flight');
 {
@@ -162,6 +168,34 @@ console.log('\nTest 2: dopo lo start il testimone passa alla guardia queue-statu
     check('coda svuotata → nuovo start consentito (flag rilasciato dopo il successo)',
         fresh?.status, 'started');
     check('nessun addJobsInBatches dal tentativo respinto', H.addJobsCalls.length, 1);
+}
+
+// ── Test 2b: recovery della coda già accodata attraversa il sorgente reale
+// senza ri-consultare il DB o duplicare l'accodamento.
+console.log('Test 2b: coda pending senza worker → resumed senza query DB');
+{
+    H.forceRestartCalls = 0;
+    H.forceRestartResult = true;
+    H.keepAlives.length = 0;
+    H.heartbeatCalls = 0;
+    H.addJobsCalls.length = 0;
+    let dbCalls = 0;
+    H.getBusinesses = () => { dbCalls++; throw new Error('DB must not be queried on resume'); };
+    H.queueStatus = () => ({
+        pending: 142,
+        active: 0,
+        isProcessing: true,
+        isPaused: false,
+        circuitOpen: false,
+    });
+
+    const resumed = await startEmailScraping();
+    check('pending-only queue returns resumed', resumed?.status, 'resumed');
+    check('forceRestartWorkers called once', H.forceRestartCalls, 1);
+    check('resume does not query businesses', dbCalls, 0);
+    check('resume does not enqueue duplicate jobs', H.addJobsCalls.length, 0);
+    check('resume re-arms email keepalive', H.keepAlives, ['email-scraping']);
+    check('resume re-arms phase-2 heartbeat', H.heartbeatCalls, 1);
 }
 
 // ── Test 3: errore a metà start → il flag NON resta armato; errore onesto.

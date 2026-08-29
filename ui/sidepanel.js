@@ -731,11 +731,28 @@ async function startEmailScraping() {
             return;
         }
 
-        if (response && (response.status === 'started' || response.status === 'already_running')) {
+        if (response?.status === 'paused' || response?.status === 'circuit_open') {
+            state.isExtractingEmails = false;
+            updateEmailExtractionUI(false);
+            showToast(response.status === 'paused'
+                ? 'Email extraction is paused'
+                : 'Email extraction paused by circuit breaker', 'warning');
+            return;
+        }
+
+        if (response && (response.status === 'started'
+            || response.status === 'resumed'
+            || response.status === 'already_running')) {
             state.isExtractingEmails = true;
             updateEmailExtractionUI(true);
-            showToast('📧 Email extraction started', 'success');
-            addActivity({ name: 'Email extraction', status: 'success', detail: 'started' });
+            showToast(response.status === 'resumed'
+                ? '📧 Email extraction resumed'
+                : '📧 Email extraction started', 'success');
+            addActivity({
+                name: 'Email extraction',
+                status: 'success',
+                detail: response.status === 'resumed' ? 'resumed' : 'started'
+            });
 
             // If already running, try to resume
             if (response.status === 'already_running') {

@@ -25,6 +25,8 @@ durable queue, and tears down on unload.
 - `_flushingPendingBusinesses` (L119) — single-flight guard for the queue
   drainer. **Per-tab only** — cross-tab exclusion is provided by the S4
   Web Lock below.
+- `businessFoundDedupe` (source `content/gmb/index.js:22`) — per-content-script sender guard from `lib/businessFoundGuards.js`; its bounded identity+content Map suppresses identical card observations while allowing progressive new fields.
+- The guard is intentionally page/session scoped: it dies with the content script on navigation and cannot grow beyond its configured cap.
 - `PENDING_BUSINESSES_LOCK = 'gmp:pending_businesses:lock'` (S4 FIX
   2026-08-18) — name of the exclusive, origin-scoped Web Lock
   (`navigator.locks`) that serializes every read-modify-write of the
@@ -128,6 +130,11 @@ and side-effects of module evaluation.
   `duplicate`. Pre-fix, tab A's rewrite erased tab B's concurrent
   append (per-tab single-flight gave no cross-tab exclusion).
   Logs `drained successfully` or `Partial drain: N pending`.
+
+### BUG-4 sender-side business-found gate (source lines 14, 22, 308)
+- `createBusinessFoundDedupe()` is imported at `content/gmb/index.js:14` and instantiated at `content/gmb/index.js:22`.
+- `handleNewBusiness()` calls `businessFoundDedupe.shouldSend(business)` at `content/gmb/index.js:308` before `chrome.runtime.sendMessage`; identical identity+content pairs stop at the sender and never cross into the service worker.
+- The key includes business identity and stable content, excluding volatile `timestamp`; a later observation with a new field still sends, preserving fill-holes enrichment. The existing retry and durable queue path remains unchanged after the gate.
 
 ### Send-with-retry (L194–L258)
 - `handleNewBusiness(business)` (L194–L258) — observer callback. Wraps

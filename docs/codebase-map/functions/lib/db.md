@@ -1,6 +1,6 @@
 # lib/db.js (1478 LOC)
 
-> **Role:** IndexedDB data layer. Singleton `Database` class that opens a per-install database (`AppDataStore_<dbId>`) at version 3, runs sequential migrations, exposes business/jobs/settings stores. Migration v3 adds a `hasWebsite` boolean index (B8-3) so `getBusinessesWithoutWebsite` becomes O(log N). Includes server-side filter helpers (B10-3) that return only URL identifiers to bound IPC payload size.
+> **Role:** IndexedDB data layer. Singleton `Database` class that opens a per-install database (`AppDataStore_<dbId>`) at version 5, runs sequential migrations, exposes business/jobs/settings stores. Migration v3 adds a `hasWebsite` index (B8-3) so `getBusinessesWithoutWebsite` becomes O(log N); migration v5 re-stamps that field as a NUMERIC key (WEBSITE-IDX-01 — a boolean is not a valid IndexedDB key, so the `false` half of the v3 index never existed and the query threw). Includes server-side filter helpers (B10-3) that return only URL identifiers to bound IPC payload size.
 > **Consumed by:** `background/index.js`, `background/email-scraper-v2.js`, `background/website-extractor.js`, `background/data-exporter.js`, `background/area-search.js`, `Trend_ghost/background/area-search.js`, `Trend_ghost/background/sw.js`, `tests/bugfix_test.js`, `tests/db.test.js`.
 
 ## Module-level
@@ -11,7 +11,7 @@
 - `fillHolesMerge` from `./sanitize.js` (line 15) — used by `saveBusinessFillHoles` (BUG-4, 2026-07-07).
 
 ### Constants (with values where literal)
-- `MIGRATIONS: {1, 2, 3}` (lines 198–308) — schema registry, see Migrations section.
+- `MIGRATIONS: {1, 2, 3, 5}` (lines 106–271) — schema registry, see Migrations section.
 - `BUSINESS_KEY_PATH = 'googleMapsUrl'` (line 19) — the businesses store keyPath, referenced by the atomic merge helpers so they never re-key a record (BUG-4).
 
 ### Module-level state (singletons, module-scope Map/Set/let)
@@ -83,7 +83,11 @@
 #### `async getBusiness(url)` — line 649
 - Simple `store.get(url)` via `_transaction`.
 
-#### `async getAllBusinesses(options = {})` — line 669
+#### `async countBusinesses()` — line 775
+- **YIELD-01 (2026-08-27):** O(1) row total via `store.count()` through `_transaction`. Added because the Area Search per-batch yield check needs a total on every batch and `getAllBusinesses()` is an O(N) scan; the finalize path's own comment had already flagged the missing helper as scaling debt.
+- Consumed by `background/area-search.js` `runTurboV3`, sampled before and after each batch and fed to `_batchYield`.
+
+#### `async getAllBusinesses(options = {})` — line 781
 - Fast path: when no pagination, returns `store.getAll()` (BLOCK-4 / CRIT-007 warning: can freeze UI on large datasets).
 - Paginated path: cursor scan that skips `offset` records, collects up to `limit`. Early-exits when `limit` reached.
 
@@ -93,7 +97,7 @@
 #### `async getBusinessesForEmailScraping(limit = null)` — line 750
 - Cursor scan filtering `website && !emailScraped` (compound index with optional `website` field deemed unreliable). Early-exits at `limit`.
 
-#### `async getBusinessesWithoutWebsite(limit = null)` — line 800
+#### `async getBusinessesWithoutWebsite(limit = null)` — line 964
 - **B8-3 FIX:** uses `hasWebsite` index when present (`IDBKeyRange.only(false)` cursor) — O(log N) instead of O(N) full-scan (0.5–2 s → 5–50 ms on 10K+ DB). Defensive fallback to original cursor full-scan for v1/v2 databases that haven't completed migration.
 
 #### `async getFailedBusinesses(limit = null)` — line 886
@@ -143,13 +147,13 @@
 
 ## Internal functions (non-exported)
 
-### `_deriveHasWebsite(business)` — line 317
+### `_deriveHasWebsite(business)` — line 273
 - Returns `!!(business.website && typeof business.website === 'string' && business.website.trim().length > 0)`. Empty/whitespace/missing → `false`. Used by `saveBusiness` so the B8-3 v3 index sees a consistent boolean.
 
 #### `_isTransientDbError(err)` (module-level, SAVE-DLQ 2026-05-28)
 - Conservative transient-error classifier for the `saveBusiness` retry. Returns `false` for `QuotaExceededError` (never retry a full store) and for any unknown error name; returns `true` only for the allow-list `{TransactionInactiveError, AbortError, UnknownError, InvalidStateError}` or a `connection/database closed` message. Unknown ⇒ non-transient ⇒ fast-fail to dead-letter (zero wasted retries). Const `MAX_SAVE_ATTEMPTS = 3`.
 
-## Migrations registry (`MIGRATIONS`, lines 198–308)
+## Migrations registry (`MIGRATIONS`, lines 106–271)
 
 - **v1 — "Initial schema"** (line 199): creates `businesses` store (keyPath `googleMapsUrl`), indexes `email`, `emailScraped`, `timestamp`, `title`; creates `jobs` store (autoincrement); creates `settings` store (keyPath `key`).
 - **v2 — "Performance indexes"** (line 235): adds `category`, `scrapedAt`, and compound `emailScrapingIndex` (`[emailScraped, website]`).
@@ -178,7 +182,7 @@
 - **`saveBusiness` durability**: resolves on `transaction.oncomplete`, NOT on `request.onsuccess` (AUDIT FIX #3).
 - ~~`batchSave` serialization / partial-failure isolation~~ — subsystem removed (FASE-1 PURGE 2026-06-11).
 - **Cursor iterators** (`getBusinessesForEmailScraping`, `getBusinessesWithoutWebsite`, `getFailedBusinesses`, `getOldEmailedBusinessIds`, `getOldBusinessIds`, `getStats`, paginated `getAllBusinesses`) use manual transaction management with `cursor.continue()` per BLOCK-L3 doc.
-- **`hasWebsite` index fallback** (`getBusinessesWithoutWebsite`): graceful degradation to cursor full-scan for pre-v3 databases.
+- **`hasWebsite` index fallback** (`getBusinessesWithoutWebsite`): graceful degradation to cursor full-scan for pre-v3 databases. The index query is `IDBKeyRange.only(0)` (line 986) — **not** `only(false)`: see WEBSITE-IDX-01 below.
 
 ## Recent fixes referenced
 
@@ -187,7 +191,8 @@
 - **M3-001:** Mutex acquire timeout to prevent permanent deadlocks if holder crashes/hangs. *(code removed with the batchSave purge 2026-06-11 — lesson lives in FINDINGS "Fase 1 purge")*
 - **B8-1 (2026-05-10):** `event.preventDefault()` in `_batchSaveInternal` per-put `onerror` so a single failure doesn't roll back the transaction. *(removed with purge — see FINDINGS)*
 - **B8-2 (lines 399–426):** Surface migration failures to UI via `chrome.storage.session` + one-shot `chrome.runtime.sendMessage`.
-- **B8-3:** v3 migration adding `hasWebsite` index + backfill; O(N) full-scan → O(log N) index lookup for `getBusinessesWithoutWebsite`. Derived boolean kept consistent by `_deriveHasWebsite` in `saveBusiness`.
+- **B8-3:** v3 migration adding `hasWebsite` index + backfill; O(N) full-scan → O(log N) index lookup for `getBusinessesWithoutWebsite`. Derived value kept consistent by `_deriveHasWebsite` in `saveBusiness` and in the merge paths (lines 677, 1312, 1374).
+- **WEBSITE-IDX-01 (2026-08-28):** B8-3 stamped `hasWebsite` as a **boolean** and queried `IDBKeyRange.only(false)`. IndexedDB keys may only be number, string, Date, ArrayBuffer or Array, so the query threw (`The parameter is not a valid key`) AND records with an unindexable key path value were never indexed at all — the `false` half of the index did not exist. Whole "Extract Websites" feature returned `found: 0` while the sidepanel badge (computed as `total - withWebsite`, never touching the index) advertised 1,635 businesses to process. Fixed: `_deriveHasWebsite` returns `1`/`0`, the query uses `only(0)`, migration v3 derives through the same helper, and **migration v5** re-stamps existing records (6,149 on the campaign DB). Gate: `tests/run-website-index-key-node.mjs` (21 assertions, RED-on-revert).
 - **B8-5:** `BatchSaveMutex` default timeout raised 30 s → 60 s. *(removed with purge — see FINDINGS)*
 - **B10-3 (2026-05-10), lines 928–1000, 1412–1421:** Server-side filter helpers (`getOldEmailedBusinessIds`, `getOldBusinessIds`) returning only URL identifiers to bound IPC payload (Chrome MV3 silent truncation at ~10 MB on 8 MB+ payloads).
 - **BLOCK-4 / CRIT-007 (lines 657–743):** Pagination + async generator for memory-bounded large-dataset access.

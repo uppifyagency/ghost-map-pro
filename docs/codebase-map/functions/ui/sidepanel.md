@@ -1,7 +1,7 @@
-# ui/sidepanel.js (2267 LOC)
+# ui/sidepanel.js (2284 LOC)
 
 > **Role:** Main UI controller for the Chrome MV3 side panel. Drives a 3-phase workflow (Phase 1 Discover → Phase 2 Extract → Phase 3 Export). Owns all phase sections, the hero card, the activity feed, the settings + opportuni tabs, and the live-stats board. Sends action requests to the background SW (via `sendMessageWithTimeout`) and to the active content script (raw `chrome.tabs.sendMessage`). Listens to broadcasts from the SW (`chrome.runtime.onMessage`) and reflects state in DOM. Modal logic for `storage-modal`, `failed-modal`, and `area-search-modal` is delegated to sibling UI files; this file only opens them or reacts to their callbacks.
-> **Hotspot:** 14 commits / 2267 LOC.
+> **Hotspot:** 14 commits / 2284 LOC.
 
 ---
 
@@ -10,17 +10,17 @@
 ### Imports
 - No ES module imports. Pure global-script (`<script src=...>` order matters).
 - Reads `window.sendMessageWithTimeout` (installed by `ui/messaging.js` loaded earlier — UI-3 fix, line 202).
-- Reads `window.GhostMapAnimations` lazily for sparkles (`createSparkles`, L935), smart tips (`smartTips`, L1049), and confetti (`confetti`, L1103).
-- Exports an API onto `window.GhostMapUI = { showToast, showLoading, hideLoading, addActivity, loadStats, switchPhase }` (line 2176).
+- Reads `window.GhostMapAnimations` lazily for sparkles (`createSparkles`, L952), smart tips (`smartTips`, L1066), and confetti (`confetti`, L1120).
+- Exports an API onto `window.GhostMapUI = { showToast, showLoading, hideLoading, addActivity, loadStats, switchPhase }` (line 2193).
 
 ### Constants
 - `DEBOUNCE_MS = 500` (line 330) — click-debounce window for start/stop monitoring (M7-RACE1).
 - `RUN_RESYNC_TIMEOUT_MS = 4000` (line 234, M16) — bounded timeout for the boot-time run-state resync so a hung SW can't stall listener registration for the wrapper's 15s default.
 - `state.MAX_ACTIVITIES = 100` — activity feed cap (line 46, P3-006 fix).
-- `CONFIG_DEFAULTS` (line 1527, local to `loadSettings`): `{ rateLimit:12, maxConcurrent:5, timeout:30 }` — synced with `lib/config.js` CONFIG.rateLimits.emailScraping.
-- `STORAGE_KEY = 'opportuni_settings'`, `AUTH_KEY = 'opportuni_auth'` (lines 2189–2190, in the Opportuni IIFE).
-- Periodic intervals: `3000ms` stats refresh (line 279), `2000ms` live-stats poll (line 1417).
-- `5000` URL cap per import (`urls.slice(0, 5000)`, line 2136).
+- `CONFIG_DEFAULTS` (line 1544, local to `loadSettings`): `{ rateLimit:12, maxConcurrent:5, timeout:30 }` — synced with `lib/config.js` CONFIG.rateLimits.emailScraping.
+- `STORAGE_KEY = 'opportuni_settings'`, `AUTH_KEY = 'opportuni_auth'` (lines 2206–2207, in the Opportuni IIFE).
+- Periodic intervals: `3000ms` stats refresh (line 279), `2000ms` live-stats poll (line 1434).
+- `5000` URL cap per import (`urls.slice(0, 5000)`, line 2153).
 
 ### Module-level state
 - `let statsRefreshInterval = null` — id of the 3s stats poll (line 13, UI-004).
@@ -30,9 +30,9 @@
   - `activityExpanded`, `stats` (total/withEmail/withWebsite/withPhone/queue/failed/successRate/avgTime)
   - `emailProgress`, `websiteProgress` (each `{current,total,percent}`)
   - `activities[]`, `previousTotal`, `currentTabId` (the Maps tab id captured at `startScraping`, UI-7)
-  - `_lastCircuitOpen` (edge-trigger marker assigned by phase-2 heartbeat, line 1778)
-- `let updateStatsTimeout = null` — debouncer for `updateStats` (line 904, MED-017).
-- `let liveStatsInterval = null` — id of the 2s live-stats poll (line 1395).
+  - `_lastCircuitOpen` (edge-trigger marker assigned by phase-2 heartbeat, line 1795)
+- `let updateStatsTimeout = null` — debouncer for `updateStats` (line 921, MED-017).
+- `let liveStatsInterval = null` — id of the 2s live-stats poll (line 1412).
 
 ### DOM element references
 All cached at script load into the `elements` registry (lines 54–180). Categories:
@@ -54,8 +54,8 @@ All cached at script load into the `elements` registry (lines 54–180). Categor
 
 ### `DOMContentLoaded` handler
 Two listeners are registered at the very bottom:
-1. `document.addEventListener('DOMContentLoaded', initialize)` (line 2173) — primary boot.
-2. A second `DOMContentLoaded` inside the `wireOpportuniTab` IIFE (line 2192) — wires the optional Opportuni cloud-sync settings tab. Both run on the same event.
+1. `document.addEventListener('DOMContentLoaded', initialize)` (line 2190) — primary boot.
+2. A second `DOMContentLoaded` inside the `wireOpportuniTab` IIFE (line 2209) — wires the optional Opportuni cloud-sync settings tab. Both run on the same event.
 
 `initialize()` (line 255) wraps boot in a try/catch (BLOCK-2 / MED-015):
 - Calls `setupEventListeners()`.
@@ -70,11 +70,11 @@ Two listeners are registered at the very bottom:
 - `switchPhase(phase)` (line 425) — sets `state.currentPhase`, toggles `.active`/`.completed` classes on `.phase-item` items, lights up `.phase-line` separators up to `phase-1`, and reveals `#phase{N}Content`. On phase 3 it lazily refreshes `updateQualityGauge()` + `updateExportPreview()`.
 - Gated by `getMaxAvailablePhase()` (line 458): phase 1 only if `state.stats.total === 0`, otherwise all three phases are clickable.
 - Auto-promotions: `extractTransition` (Phase 1 → 2 CTA) shown when `state.stats.queue > 0`; `exportTransition` (Phase 2 → 3 CTA) shown on email-progress completion or `email_scraping_finished` broadcast.
-- Reset path always returns to Phase 1 (`resetAll()` line 1249).
+- Reset path always returns to Phase 1 (`resetAll()` line 1266).
 
 ### Cleanup / reset
 - `beforeunload` listener (lines 283–292) — clears both polling intervals.
-- `resetAll()` (line 1249) — clears state, resets all progress bars, clears badges, switches to Phase 1, clears activities. Called via `confirmReset()` (line 1243) which fires a native `confirm()` dialog from either `elements.resetBtn` (Phase 3) or `elements.globalResetBtn` (header).
+- `resetAll()` (line 1266) — clears state, resets all progress bars, clears badges, switches to Phase 1, clears activities. Called via `confirmReset()` (line 1260) which fires a native `confirm()` dialog from either `elements.resetBtn` (Phase 3) or `elements.globalResetBtn` (header).
 
 ---
 
@@ -120,7 +120,7 @@ Two listeners are registered at the very bottom:
 - **Params:** `phase:number` (1|2|3).
 - **Side effects:** mutates `.phase-item`, `.phase-line`, `.phase-content` classes; reveals `#phase{N}Content`.
 - **Calls:** `updateQualityGauge`, `updateExportPreview` (only if phase===3).
-- **Called by:** phase-nav clicks (line 359), Phase-1→2 CTA (line 371), Phase-2→3 CTA (line 378), `resetAll()` (line 1314).
+- **Called by:** phase-nav clicks (line 359), Phase-1→2 CTA (line 371), Phase-2→3 CTA (line 378), `resetAll()` (line 1331).
 
 ### `getMaxAvailablePhase()` — line 458
 - **Returns:** `1` if no businesses yet, else `3`.
@@ -161,77 +161,77 @@ Two listeners are registered at the very bottom:
 
 ### `startEmailScraping()` — line 708
 - **Async:** yes. **Sends to:** SW.
-- **Outgoing:** `sendMessageWithTimeout({ action: 'start_email_scraping' })` (line 717); on `already_running` also sends `{ action: 'resume_email_scraping' }` (line 742).
-- **Branches:** `no_targets` → warning toast and reset; `started` / `already_running` → flip UI on.
+- **Outgoing:** `sendMessageWithTimeout({ action: 'start_email_scraping' })` (line 717); on `already_running` also sends `{ action: 'resume_email_scraping' }` (line 759).
+- **Branches:** `no_targets` → warning toast and reset; `paused` / `circuit_open` → held warning and idle UI; `started` / `resumed` / `already_running` → reflect the active continuation in the UI.
 - **Calls:** `updateEmailExtractionUI`, `showToast`, `addActivity`.
-### `stopEmailScraping()` — line 761
-- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'stop_email_scraping' }` (line 763).
+### `stopEmailScraping()` — line 778
+- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'stop_email_scraping' }` (line 780).
 - **Side effects:** sets `state.isExtractingEmails = false`, calls `updateEmailExtractionUI(false)`.
 
-### `retryFailedBusinesses()` — line 773
-- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'retry_failed_businesses' }` (line 780). (P3-002)
+### `retryFailedBusinesses()` — line 790
+- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'retry_failed_businesses' }` (line 797). (P3-002)
 - **Side effects:** disables/re-enables retry button, hides retry section on success, toasts result.
-### `updateEmailExtractionUI(isActive)` — line 808
+### `updateEmailExtractionUI(isActive)` — line 825
 - **Side effects:** toggles `emailBtn`/`stopEmailBtn` enabled state, shimmer animation, status indicator/text.
 
-### `updateEmailProgress(progress)` — line 830
+### `updateEmailProgress(progress)` — line 847
 - **Side effects:** updates `state.emailProgress`, bar/percent/stats/ETA/currentItem.
-- **Auto-complete:** if `percent>=100 && current>=total && isExtractingEmails` then after 1.5s delay flips off and reveals `exportTransition` (lines 851–860).
+- **Auto-complete:** if `percent>=100 && current>=total && isExtractingEmails` then after 1.5s delay flips off and reveals `exportTransition` (lines 868–877).
 
-### `openAreaSearch()` — line 874
-- **Side effects:** sets `#areaSearchModal` `display:flex` (line 877). The modal itself is owned by `area-search-modal.js`.
+### `openAreaSearch()` — line 891
+- **Side effects:** sets `#areaSearchModal` `display:flex` (line 894). The modal itself is owned by `area-search-modal.js`.
 
-### `loadStats()` — line 884
+### `loadStats()` — line 901
 - **Async:** yes. **Sends to:** SW.
-- **Outgoing (parallel):** `{ action: 'get_stats' }` + `{ action: 'get_queue_status' }` via `sendMessageWithTimeout` (B9-2 fix — lines 891–892).
+- **Outgoing (parallel):** `{ action: 'get_stats' }` + `{ action: 'get_queue_status' }` via `sendMessageWithTimeout` (B9-2 fix — lines 908–909).
 - **Calls:** `updateStats(stats, queueStatus)`.
 - **Called by:** initialize, every 3s timer, post-import, post-reset, every relevant broadcast handler.
 
-### `updateStats(stats, queueStatus)` — line 905
+### `updateStats(stats, queueStatus)` — line 922
 - **Side effects:** schedules `updateStatsDebounced` 100ms later (BLOCK-7 / MED-017).
 
-### `updateStatsDebounced(stats, queueStatus)` — line 913
-- **Side effects:** populates `state.stats`, animates hero number, triggers sparkles/confetti, updates phase counts, queue/extract transition, success rate, avg time, failed badge, retry section, missing-website badge (UI-10 fix uses `??` + `Math.max(0,...)` at lines 1016–1019), storage bar, and `updateExportPreview()` when on phase 3.
+### `updateStatsDebounced(stats, queueStatus)` — line 930
+- **Side effects:** populates `state.stats`, animates hero number, triggers sparkles/confetti, updates phase counts, queue/extract transition, success rate, avg time, failed badge, retry section, missing-website badge (UI-10 fix uses `??` + `Math.max(0,...)` at lines 1033–1036), storage bar, and `updateExportPreview()` when on phase 3.
 - **Calls:** `animateCounter`, `checkMilestone`, `showContextualTip`, `updateExportPreview`.
 
-### `showContextualTip()` — line 1048
+### `showContextualTip()` — line 1065
 - **Side effects:** dispatches one of four `GhostMapAnimations.smartTips.show(...)` calls based on state thresholds (first 10 / ready-extract / high-failure / ready-export).
 
-### `animateCounter(element, from, to)` — line 1077
+### `animateCounter(element, from, to)` — line 1094
 - **Side effects:** rAF loop, 500ms easeOutCubic interpolation on `element.textContent`.
 
-### `checkMilestone(count)` — line 1097
+### `checkMilestone(count)` — line 1114
 - Triggers confetti via `window.GhostMapAnimations.confetti` for {10,25,50,100,250,500,1000}.
 
-### `updateQualityGauge()` — line 1116
+### `updateQualityGauge()` — line 1133
 - **Side effects:** computes weighted score (email 40% + website 30% + phone 30%), updates SVG `strokeDasharray`, label text + color.
 
-### `updateExportPreview()` — line 1142
+### `updateExportPreview()` — line 1159
 - **Side effects:** updates the four `previewX` counters in Phase 3.
 
-### `buildExportToastMessage(written, discarded)` — line 1163
+### `buildExportToastMessage(written, discarded)` — line 1180
 - **Visibility:** top-level pure helper.
 - **Description:** Formats the export success toast, including out-of-radius discarded rows when present.
-- **Called by:** `exportCSV()` calls `buildExportToastMessage` at line 1184.
+- **Called by:** `exportCSV()` calls `buildExportToastMessage` at line 1201.
 
-### `exportCSV()` — line 1169
-- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_data' }` (line 1172).
+### `exportCSV()` — line 1186
+- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_data' }` (line 1189).
 - **Calls:** `showLoading`, `downloadFile`, `showToast`, `hideLoading`.
 - **BUG-6 (2026-07-07):** the success toast reads `response.count` with `??` (not `||`) so a truthful `0` (every row dropped) is shown rather than falling back to `state.stats.total`. When `response.discarded > 0` it appends `(N discarded out of radius)`. `count` is now the POST-filter row total returned by `exportData` — it matches the rows actually in the CSV, not the pre-filter DB total.
 
-### `exportMD()` — line 1196
-- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_emails_markdown' }` (line 1199).
+### `exportMD()` — line 1213
+- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'export_emails_markdown' }` (line 1216).
 - **Branches:** `success` → download; `no_emails` → info toast; else throw.
 
-### `downloadFile(content, filename, mimeType)` — line 1218
+### `downloadFile(content, filename, mimeType)` — line 1235
 - Blob → `URL.createObjectURL` → invisible `<a download>` click → `revokeObjectURL`.
-- **EXP-03 (2026-06-09):** prepends a UTF-8 BOM (`﻿`) when `mimeType` is CSV — detected via `/csv/i.test(mimeType || '')` (L1224) — so Excel opens the export as UTF-8 instead of garbling accents (`Caffè` → `CaffÃ¨`). Guard skips re-adding the BOM if `content` already starts with one, and only applies for string CSV payloads (L1225–1227). Markdown (and any non-CSV mime) is left untouched.
+- **EXP-03 (2026-06-09):** prepends a UTF-8 BOM (`﻿`) when `mimeType` is CSV — detected via `/csv/i.test(mimeType || '')` (L1241) — so Excel opens the export as UTF-8 instead of garbling accents (`Caffè` → `CaffÃ¨`). Guard skips re-adding the BOM if `content` already starts with one, and only applies for string CSV payloads (L1242–L1244). Markdown (and any non-CSV mime) is left untouched.
 
-### `confirmReset()` — line 1243
+### `confirmReset()` — line 1260
 - **Side effects:** native `confirm()` → `resetAll()`. Wired to both `resetBtn` and `globalResetBtn`.
 
-### `resetAll()` — line 1249
-- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'factory_reset' }` (line 1256).
+### `resetAll()` — line 1266
+- **Async:** yes. **Sends to:** SW. **Outgoing:** `{ action: 'factory_reset' }` (line 1273).
 - **Side effects:** zeroes `state`, resets every progress bar/percent/stat label/badge, hides export transition, switches to Phase 1, re-renders activities, toast. Also resets website extraction state (M7-MISS7).
 
 ### `addActivity(activity)` — line 1340
@@ -314,9 +314,9 @@ Every SW-bound call below uses the **UI-3 helper** (`window.sendMessageWithTimeo
 | 1 | `extract_missing_websites` | `{}` | `startWebsiteExtraction` → `sendMessageWithTimeout` L602 | `{ processed, found }` |
 | 2 | `pause_website_extraction` | `{}` | `pauseWebsiteExtraction` → `sendMessageWithTimeout` L672 | `{ status: 'paused' }` |
 | 3 | `resume_website_extraction` | `{}` | `pauseWebsiteExtraction` → `sendMessageWithTimeout` L682 | `{ status: 'resumed' }` |
-| 4 | `start_email_scraping` | `{}` | `startEmailScraping` → `sendMessageWithTimeout` L717 | `{ status: 'started' \| 'already_running' \| 'no_targets', error? }` |
-| 5 | `resume_email_scraping` | `{}` | `startEmailScraping` → `sendMessageWithTimeout` L742 | `{ ok }` |
-| 6 | `stop_email_scraping` | `{}` | `stopEmailScraping` → `sendMessageWithTimeout` L763 | `{ ok }` |
+| 4 | `start_email_scraping` | `{}` | `startEmailScraping` → `sendMessageWithTimeout` L717 | `{ status: 'started' \| 'resumed' \| 'already_running' \| 'paused' \| 'circuit_open' \| 'resume_failed' \| 'no_targets', error? }` |
+| 5 | `resume_email_scraping` | `{}` | `startEmailScraping` → `sendMessageWithTimeout` L759 | `{ status: 'resumed', pending, active }` |
+| 6 | `stop_email_scraping` | `{}` | `stopEmailScraping` → `sendMessageWithTimeout` L780 | `{ status: 'paused' }` |
 | 7 | `retry_failed_businesses` | `{}` | `retryFailedBusinesses` → `sendMessageWithTimeout` L780 | `{ success, count?, noFailed?, error? }` |
 | 8 | `get_stats` | `{}` | `loadStats` → `sendMessageWithTimeout` L891 | `{ total, withEmail, withWebsite, withPhone, withoutWebsite?, failed?, successRatePercent?, avgScrapingTimeSeconds?, storageSizeMB?, storageQuotaMB? }` |
 | 9 | `get_queue_status` | `{}` | `loadStats` → `sendMessageWithTimeout` L892 | `{ pending, failed }` |
@@ -437,7 +437,9 @@ Phase 2 (Extract)
   │     branches:
   │       no_targets        → toast "Run Extract Websites first"
   │       started            → state.isExtractingEmails = true
+  │       resumed            → state.isExtractingEmails = true (workers recovered)
   │       already_running    → state.isExtractingEmails = true + resume_email_scraping
+  │       paused/circuit_open → held warning, idle UI
   ├── stopEmailScraping → SW (stop_email_scraping)
   ├── retryFailedBusinesses → SW (retry_failed_businesses)
   └── Promotion gate: emailProgress.percent >= 100  →  #exportTransition visible

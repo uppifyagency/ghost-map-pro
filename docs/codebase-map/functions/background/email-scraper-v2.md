@@ -1,7 +1,7 @@
-# background/email-scraper-v2.js (2194 LOC)
+# background/email-scraper-v2.js (2214 LOC)
 
-> **Role:** Core email-scraping engine for the GhostMap Pro MV3 extension. Owns the per-business scrape pipeline — speculative parallel homepage+sitemap prefetch, prioritized contact-page traversal, content-hash duplicate detection, an SW-eviction-safe adaptive circuit breaker (per-domain, persisted via `chrome.storage.session`), lazy DI-resolved SessionPool/Statistics singletons, navigation hook integration (pre/post/error), and Tab fallback routing for JS-rendered or blocked sites. Also exposes URL/email utilities (`isValidScrapableUrl`, `generatePageUrls`, `normalizeEmail`, `isCloudflareChallenge`) and an HTML parser bridge (`parseHTMLInOffscreen`) with race-timer cleanup. Circuit breaker mutations are serialized by a module-scope `Mutex` (BG-2, BG-14) to defeat AutoScaler-induced concurrent read-modify-write races.
-> **Hotspot:** 11 commits / 2194 LOC.
+> **Role:** Core email-scraping engine for the Ghost Map Pro MV3 extension. Owns the per-business scrape pipeline — speculative parallel homepage+sitemap prefetch, prioritized contact-page traversal, content-hash duplicate detection, an SW-eviction-safe adaptive circuit breaker (per-domain, persisted via `chrome.storage.session`), lazy DI-resolved SessionPool/Statistics singletons, navigation hook integration (pre/post/error), and Tab fallback routing for JS-rendered or blocked sites. Also exposes URL/email utilities (`isValidScrapableUrl`, `generatePageUrls`, `normalizeEmail`, `isCloudflareChallenge`) and an HTML parser bridge (`parseHTMLInOffscreen`) with race-timer cleanup. Circuit breaker mutations are serialized by a module-scope `Mutex` (BG-2, BG-14) to defeat AutoScaler-induced concurrent read-modify-write races; BUG-2 adds optional per-step execution telemetry.
+> **Hotspot:** 11 commits / 2214 LOC.
 
 ## Module-level
 
@@ -10,16 +10,15 @@
 - `logger` (`../lib/utils.js`).
 - `sitemapDiscovery` singleton (`../lib/SitemapDiscovery.js`).
 - `updateBusinessMerge` (`../lib/db.js`) — persistence sink. **BUG-4 (2026-07-07):** replaced `updateBusiness` (stale-snapshot full put). Each save here holds a job-start snapshot; `updateBusinessMerge(business.googleMapsUrl, updates, business)` re-reads the CURRENT record and applies only this job's sparse `updates` inside one readwrite tx, so concurrent detail-fetch enrichment is never regressed. `business` is the fallback only if the row was deleted mid-job.
-- `buildBusinessUpdates`, `mergeSocialLinks` (`../lib/businessUpdates.js`) — PIVA-01 + BUG-3; `buildBusinessUpdates` builds the DB `updates` object, omitting `partitaIva`/`codiceFiscale`/`social` when nothing was FOUND this run (BUG-3: the parser's null-filled 6-key social shape no longer counts as "found") and merging found socials per-key with the snapshot's via the `existingSocial` arg, so a failed re-scrape can't clobber prior enrichment (`updateBusiness` is a full put). Used at both save sites in `scrapeEmailForBusiness`. `mergeSocialLinks` is the null-safe intra-job social accumulator used at the three capture sites (homepage line 1539, page loop line 1744, tab fallback line 1957) — found values accumulate, null/empty keys never overwrite.
-- `setupOffscreenDocument` (`./offscreen-manager.js`) — HIGH FIX #5 ensures offscreen doc exists before message dispatch.
-- `getStatistics` (`../lib/Statistics.js`) — only as a fallback inside `_getStats`; primary access goes through DI container.
-- `getNavigationHooks`, `getAutoScaler` — eager singletons (no storage-restore semantics).
-- `getSystemMonitor` (LC-1, ATP 2026-07-17) — NOW LAZY via `_getSystemMonitor()` (was eager, won the first-config-wins race).
+- `buildBusinessUpdates`, `mergeSocialLinks` (`../lib/businessUpdates.js`) — PIVA-01 + BUG-3; `buildBusinessUpdates` builds the DB `updates` object, omitting `partitaIva`/`codiceFiscale`/`social` when nothing was FOUND this run and merging found socials per-key with the snapshot's via the `existingSocial` arg. Used at both save sites in `scrapeEmailForBusiness`.
+- `setupOffscreenDocument` (`./offscreen-manager.js`) — ensures the offscreen doc exists before message dispatch.
+- `getStatistics` (`../lib/Statistics.js`) — fallback inside `_getStats`.
+- `getNavigationHooks`, `getAutoScaler`, `getSystemMonitor` — navigation, scaling, and system state services.
 - `scrapeWithTab`, `shouldRetryWithTab` (`./TabScraperFallback.js`) — Tab-based JS-rendering fallback.
 - `container` (`../lib/ServiceContainer.js`) — DI surface; SessionPool/Statistics resolved through it.
 - `createSessionState` (`../lib/swState.js`) — eviction-safe storage wrapper around `chrome.storage.session`.
 - `Mutex` (`../lib/mutex.js`) — module-scope mutual exclusion for circuit-breaker state mutations.
-- **Removed (intentionally, per B4-1 / M3-MISS1 comments):** eager `getSessionPool`, `initializeSessionPool`, `setSessionPoolForStats`, `createBusinessContext`, `createPageContext`, `getContextPool`.
+- **Removed (intentionally):** eager SessionPool/context imports that are not part of the live path.
 
 ### Constants
 - **Memory limits (lines 113-115):** `MAX_EMAILS_PER_BUSINESS`, `MAX_PAGES_PER_BUSINESS`, `MAX_DISCOVERED_LINKS` — sourced from `CONFIG.limits`.
@@ -358,3 +357,7 @@ Three primary operations on the `_circuitBreakerState` table (keyed by hostname)
 - **CRAWLEE PHASE 2.1 / 2.3** — navigation hooks pre/post/error (lines 1067-1196).
 - **CRAWLEE PHASE 3.2** — `autoScaler.recordResult` (lines 1187, 1241).
 - **Census §5.7 / §5.8 (2026-08-19)** — (a) rimosso il ramo Cloudflare-on-homepage in `scrapeEmailForBusiness` (irraggiungibile: `homepageHtml` proviene solo da `fetchWebsiteHTML`, il cui unico `return html` è preceduto dallo stesso guard `isCloudflareChallenge(html)` che THROWA il `CLOUDFLARE_PROTECTED` contabilizzato; se mai raggiunto, il throw raw avrebbe bypassato `_accountedFetchError` → doppio conteggio con banda DEFAULT); (b) rimossa la `export async function parseHTMLInOffscreen` duplicata (timeout 10s driftato vs 15s della copia viva locale a `background/index.js`; unico importer era un alias mai chiamato) + la entry nel default export + l'import ora orfano di `setupOffscreenDocument`. Il parsing offscreen entra in questo modulo SOLO via il parametro `parseHTMLInOffscreenWrapper`. Pin: `tests/run-census-dead-code-node.mjs`.
+## BUG-2 scrape-step telemetry
+
+- `scrapeEmailForBusiness(..., executionContext)` (lines 1418-1423) creates the optional `markScrapeStep` tracker. It updates the queue attempt's latest step and emits a lightweight `[SCRAPE STEP]` debug record.
+- The tracker marks circuit gate/retry, homepage fetch/parse/save, sitemap discovery, page fetch/parse, tab fallback, terminal save, and circuit result awaits across lines 1471-2107. It changes no result shape and does not claim the unresolved root await.
