@@ -303,3 +303,38 @@ for (const action of ['clear_data', 'factory_reset']) {
         assert.deepEqual(ui.toasts, []);
     });
 }
+
+test('native panel: a late CLI pause cannot pause the next manual batch', async t => {
+    const { worker, panel, send, status, click, screen } = await fixture(t, 1);
+    const first = send('extract_missing_websites', { runId: 'cli' });
+    await panel.waitForFunction(() => document.querySelector('#websiteProgressStats').textContent === '0 / 1');
+    const observed = await status();
+    assert.equal(observed.isRunning, true);
+    await worker.evaluate(() => hold.resolve());
+    await first;
+    await panel.waitForFunction(() => !document.querySelector('#extractWebsitesBtn').disabled);
+
+    // Between the driver's final read and its time cap command, the user starts B.
+    await worker.evaluate(() => { globalThis.hold = Promise.withResolvers(); });
+    await click('extractWebsitesBtn');
+    await panel.waitForFunction(() => document.querySelector('#websiteProgressStats').textContent === '0 / 1');
+    const manual = await status();
+    assert.notEqual(manual.runId, observed.runId);
+    assert.equal(manual.isRunning, true);
+    const stale = await send('pause_website_extraction', { runId: observed.runId });
+    const after = await status();
+    console.log('late pause', { stale, after });
+    assert.equal(stale.status, 'run_mismatch');
+    assert.deepEqual(after, manual);
+    assert.equal((await screen()).pause, 'Pause');
+
+    assert.equal((await send('pause_website_extraction', { runId: manual.runId })).status, 'paused');
+    await panel.waitForFunction(() => document.querySelector('#pauseWebsiteBtn').textContent === 'Resume');
+    assert.equal((await status()).isPaused, true);
+    await click('pauseWebsiteBtn');
+    await panel.waitForFunction(() => document.querySelector('#pauseWebsiteBtn').textContent === 'Pause');
+    await worker.evaluate(() => hold.resolve());
+    await panel.waitForFunction(() => !document.querySelector('#extractWebsitesBtn').disabled);
+    assert.equal((await status()).runId, manual.runId);
+    assert.equal(await worker.evaluate(() => attempts), 2);
+});
