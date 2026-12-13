@@ -27,6 +27,7 @@
 import { CONFIG } from '../lib/config.js';
 import { getStatistics } from '../lib/Statistics.js';
 import { Mutex } from '../lib/mutex.js';
+import { isGoogleBlockUrl } from '../lib/googleBlock.js';
 // OBS-4 (2026-05-17): import DB for finalize-time stats reconciliation. The
 // per-batch accumulators (`stats.withWebsite/withPhone`) overcount because
 // `_applyBatchStatsToTurbo` increments per business per grid-cell — the same
@@ -134,6 +135,15 @@ const CaptchaDetector = {
     consecutiveCaptchaHits: 0,
 
     async checkForCaptcha(tabId) {
+        // N05: the tab's final URL is the language-independent signal
+        // (google.<tld>/sorry, reCAPTCHA). Text markers below stay as the
+        // fallback for interstitials served on a normal Maps URL.
+        try {
+            const tab = await chrome.tabs.get(tabId);
+            if (isGoogleBlockUrl(tab?.url)) return true;
+        } catch {
+            // Tab gone or URL unreadable: fall through to the page probe.
+        }
         try {
             const results = await chrome.scripting.executeScript({
                 target: { tabId },
@@ -920,6 +930,18 @@ function selectGeocodeResult(results) {
 // =====================================================
 
 /**
+ * N05: letters of any script with their combining marks (Forlì, Città,
+ * precomposed or decomposed), digits, plain spaces, comma, dot, hyphen and
+ * both apostrophes (L'Aquila, L’Aquila). Tabs, newlines, control,
+ * zero-width and bidi characters, and markup punctuation stay rejected.
+ * @param {string} city
+ * @returns {boolean}
+ */
+function isValidCityName(city) {
+    return /^[\p{L}\p{M}\p{Nd} ,.'\u2019-]+$/u.test(city);
+}
+
+/**
  * Validate and sanitize area search configuration
  * SECURITY: Prevents resource exhaustion, injection attacks, and DoS
  * @param {Object} config - Raw configuration from user
@@ -934,8 +956,8 @@ function validateAreaSearchConfig(config) {
         errors.push('City is required and must be a string');
     } else if (config.city.length > SECURITY_LIMITS.MAX_CITY_NAME_LENGTH) {
         errors.push(`City name exceeds maximum length (${SECURITY_LIMITS.MAX_CITY_NAME_LENGTH} characters)`);
-    } else if (!/^[a-zA-Z0-9\s,.-]+$/.test(config.city)) {
-        errors.push('City name contains invalid characters (only letters, numbers, spaces, commas, dots, hyphens allowed)');
+    } else if (!isValidCityName(config.city)) {
+        errors.push('City name contains invalid characters (only letters, accents, numbers, spaces, commas, dots, hyphens, apostrophes allowed)');
     }
 
     // ========== RADIUS VALIDATION ==========

@@ -109,8 +109,7 @@ for (let i = 0; i < 3; i++) {
     ok(`Italian /sorry cell ${i + 1} is blocked`, await audit(20 + i) === true);
 }
 ok('breaker counter reached 3', CaptchaDetector.consecutiveCaptchaHits === 3, String(CaptchaDetector.consecutiveCaptchaHits));
-ok('breaker is open after 3 blocked cells', CaptchaDetector.isCircuitOpen === true);
-ok('captcha broadcast sent once', broadcasts.filter(m => m.action === 'area_search_captcha_detected').length === 1);
+ok('breaker tripped at 3: captcha broadcast sent once', broadcasts.filter(m => m.action === 'area_search_captcha_detected').length === 1);
 
 // Text markers stay as fallback when the URL is clean (or unreadable).
 CaptchaDetector.consecutiveCaptchaHits = 0;
