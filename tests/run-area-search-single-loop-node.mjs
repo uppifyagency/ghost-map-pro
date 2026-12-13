@@ -96,6 +96,23 @@ test('a cancelled result cannot seed the next lookup for the same city', async t
     assert.equal((await retry).status, 'started');
 });
 
+test('a late Stop cannot cancel a lookup while the previous outcome is still visible', async t => {
+    const { area, start, geocodes } = await fixture(t);
+    const finished = Promise.withResolvers();
+    area.setOnRunFinished(finished.resolve);
+    db.countBusinesses.mock.mockImplementationOnce(async () => 0);
+    const first = await start();
+    await finished.promise;
+    await tick();
+    const next = start('New city');
+    await tick();
+    const stale = await area.stopTurbo(first.runId);
+    geocodes[0](center);
+    const result = await next;
+    assert.deepEqual([stale.status, result.status], ['run_mismatch', 'started']);
+    assert.notEqual(result.runId, first.runId);
+});
+
 test('a finishing loop owns the search until cleanup completes', async t => {
     const { area, start, entries } = await fixture(t);
     const closing = Promise.withResolvers();
@@ -107,6 +124,7 @@ test('a finishing loop owns the search until cleanup completes', async t => {
     await tick();
     assert.equal(db.getAllBusinesses.mock.callCount(), 1);
     assert.equal(area.getTurboStatus().isRunning, false);
+    assert.equal(area.getTurboStatus().finishing, true);
     assert.equal((await start()).status, 'already_running');
     closing.resolve([]);
     await finished.promise;
@@ -167,4 +185,29 @@ test('Stop during respawn drains the orphan sweep without opening a batch', asyn
     assert.equal(entries(), 0);
     assert.equal((await start()).status, 'started');
     assert.equal(entries(), 1);
+});
+
+test('Stop survives cleanup and worker restart until a different run starts', async t => {
+    const { area, start, storage } = await fixture(t);
+    const store = {};
+    storage.get = async key => ({ [key]: store[key] });
+    storage.set = async value => Object.assign(store, structuredClone(value));
+    const batch = Promise.withResolvers();
+    db.countBusinesses.mock.mockImplementationOnce(() => batch.promise);
+    const first = await start();
+    const stopping = area.stopTurbo();
+    await tick();
+    batch.resolve(0);
+    await stopping;
+    assert.ok(first.runId);
+    const outcome = area.getTurboStatus().outcome;
+    assert.equal(outcome.runId, first.runId);
+    assert.equal(outcome.reason, 'stopped');
+    const restored = await import('../background/area-search.js?after-stop');
+    await tick();
+    assert.deepEqual(restored.getTurboStatus().outcome, outcome);
+    const next = await restored.startTurboV3({ ...config, city: '45,12' });
+    assert.ok(next.runId);
+    assert.notEqual(next.runId, first.runId);
+    assert.equal(restored.getTurboStatus().outcome?.reason, undefined);
 });
