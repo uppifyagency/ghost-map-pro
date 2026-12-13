@@ -7,11 +7,7 @@
  *   `this.queue.shift()` + dispatch WITHOUT re-checking `isPaused`. A stop()
  *   during the (up to 15s) cooldown is only caught at the NEXT top-of-loop
  *   iteration — too late: one extra job runs after Stop.
- *   CONTRACT: an `if (this.isPaused) break;` guard sits between the
- *   burst-cooldown sleep and the shift/dispatch. (Structural: driving the
- *   real async loop deterministically across a mid-sleep stop is infeasible;
- *   the guard's position — after the sleep, before the shift — is the
- *   invariant.)
+ *   CONTRACT: stopping during cooldown preserves the next pending job.
  *
  * LC-5 — lib/AutoScaler.js reset() (~:409) does not clear `_paused`. With the
  *   LC-3 fix stop() is a no-op, so pause() is the only setter, but reset()
@@ -32,11 +28,8 @@
  *   retire() (~:287-313) + constructor (~:102).
  */
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+import { mock } from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -46,18 +39,34 @@ const ok = (label, cond, detail = '') => {
 };
 
 // ═══ F4 — burst-cooldown must honour a mid-sleep stop ══════════════════════
-console.log('\nF4 — isPaused guard between burst-cooldown sleep and dispatch');
+console.log('\nF4 — stop during burst cooldown');
 {
-    const src = readFileSync(join(ROOT, 'background/jobQueue.js'), 'utf8');
-    const burstIdx = src.indexOf('Burst limit reached');
-    ok('f4-guard burst-cooldown block found', burstIdx !== -1);
-    const sleepIdx = src.indexOf('await sleep(waitTime)', burstIdx);
-    const shiftIdx = src.indexOf('this.queue.shift()', burstIdx);
-    ok('f4-guard sleep + shift located', sleepIdx !== -1 && shiftIdx !== -1 && shiftIdx > sleepIdx);
-    const between = src.slice(sleepIdx, shiftIdx);
-    ok('f4a isPaused break guard sits AFTER the burst sleep and BEFORE the shift',
-        /if\s*\(\s*this\.isPaused\s*\)\s*break\s*;/.test(between),
-        between.replace(/\s+/g, ' ').slice(0, 200));
+    const { JobQueue } = await import('../background/jobQueue.js');
+    globalThis.chrome = { storage: { local: { async set() {} } } };
+    mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
+    const q = new JobQueue({ testMode: true });
+    q.burstLimit = 1;
+    q.burstCooldownMs = 15000;
+    let starts = 0;
+    try {
+        q.add(async () => { starts++; });
+        q.add(async () => { starts++; });
+        await flush();
+        mock.timers.tick(1000);
+        await flush();
+        ok('f4 first job started, second waiting for cooldown', starts === 1 && q.getStatus().pending === 1);
+        await q.stop();
+        mock.timers.tick(15000);
+        await flush();
+        ok('f4a stop preserves the waiting job', starts === 1 && q.getStatus().pending === 1);
+        await q.start();
+        await flush();
+        ok('f4b restart dispatches the remaining job', starts === 2);
+    } finally {
+        await q.shutdown();
+        delete globalThis.chrome;
+        mock.timers.reset();
+    }
 }
 
 // ═══ LC-5 — reset() clears _paused (real AutoScaler) ═══════════════════════
