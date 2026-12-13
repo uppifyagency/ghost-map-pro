@@ -1,0 +1,24 @@
+P03 d319488 test(icp): reproduce cross-company data leaks from truncated CIDs
+P03 e9ff8a9 fix(icp): require a complete Maps CID for merge and geo enrichment
+P04 2d6663a test(icp): reproduce lost JSONL records on cache resume
+P04 0330bf0 fix(icp): separate resumed JSONL writes from unterminated records
+P05 3b7b0d1 test(icp): cover VIES retry order and legal abbreviation boundaries
+P05 5d773d1 fix(icp): rotate failed VIES checks and match whole legal abbreviations
+P05 dc8f455 test(icp): cover empty VIES status and retries from legacy caches
+P05 d59c3cb fix(icp): retry empty VIES statuses in new and existing caches
+P06 1060ecc test(icp): reproduce false HTTP rejections in fresh and legacy site caches
+P06 65e5d21 fix(icp): keep denied and unavailable sites inconclusive in the ranking
+P07 3266d1c test(icp): cover distinct letterboxes sharing one postcode
+P07 2182278 fix(icp): keep street type and comune in the mailing address key
+P08 d553bec test(icp): cover empty provinces, stale splits and conflicting CSV destinations
+P08 bd9fc66 fix(icp): validate CSV destinations and report stale province splits
+P08 159ffde test(icp): reproduce interrupted province split writes and retries
+P08 0671186 fix(icp): resume province exports across interrupted split replacements
+P08 2cbe02c test(icp): reproduce concurrent exports mixing regional and province CSVs
+P08 6f50005 fix(icp): prevent overlapping writers from mixing regional and province CSVs
+P09 3e549db test(area-search): reproduce overlapping starts and late work after Stop
+P09 9c32abf fix(area-search): reserve starts and drain the loop before restart
+P10 a17f1bc test(area-search): reproduce lost coverage and skipped campaign retries
+P10 106e9cc fix(area-search): persist coverage and retry unconfirmed campaign units
+tree 849cda74d98b9d47eb817ce7b5145dc5a36edabb
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-ure6muqr/app

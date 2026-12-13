@@ -1,0 +1,83 @@
+
+> ghost-map-pro@9.13.0 lint
+> eslint .
+
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/TabScraperFallback.js
+   876:31  warning  'config' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  1034:49  warning  'config' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/area-search.js
+    46:17  warning  'getCircuitStats' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+    66:7   warning  'statistics' is assigned a value but never used. Allowed unused vars must match /^_/u      no-unused-vars
+  1955:41  warning  'scrollDuration' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  1955:57  warning  'extractionWait' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  2276:19  warning  'duplicateRate' is assigned a value but never used. Allowed unused vars must match /^_/u   no-unused-vars
+  3155:41  warning  'viewHeight' is defined but never used. Allowed unused args must match /^_/u               no-unused-vars
+  3384:39  warning  'stability' is assigned a value but never used. Allowed unused vars must match /^_/u       no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/data-exporter.js
+  14:10  warning  'normalizePhone' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  15:10  warning  'CONFIG' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/email-scraper-v2.js
+  1852:53  warning  'i' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/index.js
+    26:5   warning  'updateBusinessMerge' is defined but never used. Allowed unused vars must match /^_/u           no-unused-vars
+    37:10  warning  'sitemapDiscovery' is defined but never used. Allowed unused vars must match /^_/u              no-unused-vars
+    56:5   warning  'retry' is defined but never used. Allowed unused vars must match /^_/u                         no-unused-vars
+    57:5   warning  'sleep' is defined but never used. Allowed unused vars must match /^_/u                         no-unused-vars
+    58:5   warning  'escapeCsv' is defined but never used. Allowed unused vars must match /^_/u                     no-unused-vars
+    59:5   warning  'getDomain' is defined but never used. Allowed unused vars must match /^_/u                     no-unused-vars
+    67:5   warning  'fetchWebsiteHTML' is defined but never used. Allowed unused vars must match /^_/u              no-unused-vars
+   111:35  warning  'stopSystemMonitor' is defined but never used. Allowed unused vars must match /^_/u             no-unused-vars
+   369:5   warning  'currentBusinessName' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  2158:70  warning  'url' is defined but never used. Allowed unused args must match /^_/u                           no-unused-vars
+  2479:16  warning  'ensureOffscreenReady' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/background/jobQueue.js
+  13:25  warning  'randomDelay' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/content/gmb/detail-fetcher.js
+  547:17  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+  745:13  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/content/gmb/maps-state-watcher.js
+   881:29  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+   968:13  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+  1103:21  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/content/gmb/observer.js
+  16:28  warning  'isInViewport' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/CircuitBreaker.js
+  356:17  warning  'domain' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/ExportAPI.js
+  1694:49  warning  'sender' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/NavigationHooks.js
+  480:19  warning  'url' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/SelectorEngine.js
+  47:10  warning  'logger' is defined but never used. Allowed unused vars must match /^_/u                   no-unused-vars
+  69:7   warning  'STRATEGY_TYPES' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/SessionPool.js
+  151:21  warning  'id' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  475:21  warning  'id' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/SitemapDiscovery.js
+  7:10  warning  'CONFIG' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/lib/utils.js
+  709:48  warning  'mutations' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/Users/vladvrinceanu/Desktop/ghost-map-pro/ui/sidepanel.js
+   392:40  warning  'i' is defined but never used. Allowed unused args must match /^_/u         no-unused-vars
+  1922:32  warning  'filename' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+✖ 41 problems (0 errors, 41 warnings)
+  0 errors and 5 warnings potentially fixable with the `--fix` option.
+

@@ -1,0 +1,26 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 8451778420485047419 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 24991] (Mac OS X 27.0 aarch64, Eclipse Adoptium 25.0.5 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/vladvrinceanu/.t3/scratch/ghost-map-1d362ad.hV9083/models/Api/Api.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-vK721X/statechart-lHjWL4/tmp-verdict-1/Naturals.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-vK721X/statechart-lHjWL4/tmp-verdict-1/FiniteSets.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-vK721X/statechart-lHjWL4/tmp-verdict-1/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Api
+Starting... (2026-12-12 19:11:29)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 5 distinct states generated at 2026-12-12 19:11:29.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.3E-16
+197 states generated, 141 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 18 and the 95th percentile is 3).
+Finished in 00s at (2026-12-12 19:11:29)
+

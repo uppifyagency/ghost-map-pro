@@ -1,0 +1,26 @@
+worker-syntax 0
+node 1
+missing-run-w2-order-online-creditcards-node 1
+missing-run-watcher-index-fallback-node 1
+missing-run-detail-fetcher-replay-node 1
+missing-run-watcher-replay-node 1
+lint 0
+icp 0
+area-search-single-loop 0
+discovery-cid 0
+discovery-detail 1
+late-writes 0
+website-batch 0
+reset-cleanup 0
+url-import 0
+mailto 0
+email-panel 0
+email-recovery 0
+native 0
+settings-native 0
+sync-native 0
+sync-rotation 0
+email-native 0
+legacy 0
+campaign-chrome 0
+Review failures: discovery-detail

@@ -1,0 +1,12 @@
+Area 1
+Outcome 1
+Queue 0
+Extraction 0
+smoke 0
+Sync 1
+Reset 1
+node 1
+round1 0
+lint 0
+round2 0
+mailto 0

@@ -1,0 +1,2 @@
+Base verificata. Sei controesempi, dodici controlli negativi, quindici replay diagnostici.
+23 unità ordinate. Assegnati 38 scenari BH, 10 rilievi della review e 6 regole pstack.

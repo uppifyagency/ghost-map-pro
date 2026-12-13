@@ -1,0 +1,3 @@
+{"event":"runtime","mode":"partial","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"before.txt","badge":"1 URLs","sites":["https://before.example"],"activity":{"items":["✓ URL Import +1 now"],"empty":false},"toasts":[["toast info","📄 1 URLs ready to import"],["toast success","✅ Added 1 businesses"]]}
+{"event":"partial broadcast only","toasts":[["toast info","📄 1 URLs ready to import"],["toast success","✅ Added 1 businesses"],["toast success","✓ Factory reset complete"]],"sites":["https://before.example"],"stats":1}

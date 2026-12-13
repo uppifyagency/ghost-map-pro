@@ -1,0 +1,108 @@
+# Ghost Map Pro · diagnosi funzionale offline
+12 dicembre 2026 · main `1d362ad28cf2f9ac2121d38812a3f7eb0971ecf5` · v9.13.0
+
+**[Secondo giro completato · BH17–BH38](round2/README.md)**. Altri 19 difetti riprodotti, inclusi 4 ad alta gravità, più 3 casi con contratto da chiarire. [Replay](round2/replay.sh) e [ricevute](round2/receipts/recheck.log) separati. Priorità alla ricomparsa di righe eliminate, alla riconciliazione dei CID e al limite di parallelismo.
+
+**Primo giro completato.** 15 riscontri riproducibili aggiuntivi rispetto ai sei casi pstack, di cui 6 alti, 7 medi e 2 bassi. BH01 è la riconferma di TruthfulToast. I numeri identificano gli scenari, non l'ordine di intervento. Gravità stimata sul possibile effetto funzionale, frequenza sul campo sconosciuta.
+
+## Handoff
+1. Prima di usare un export ICP verificare BH11–BH14. Confrontare unità previste, ricerche completate, righe pendenti e cache rileggibili. Il solo exit 0 non distingue la copertura parziale. BH13 cambia anche la lista lettere.
+2. Per l'estensione partire da BH03 e BH08. Il primo nasconde salvataggi mancanti nel riepilogo, il secondo tiene occupato il pannello a coda vuota. BH07 richiede una verifica separata della persistenza dopo cancellazione.
+3. Per la riproduzione usare [replay.sh](replay.sh) dalla radice con Node 22.22.1, puppeteer-core già presente e Chrome for Testing 131.0.6778.204. Nessun download o installazione. Il runner controlla lo SHA e scrive i risultati sullo standard output. I profili vengono creati nella directory temporanea e rimossi dal runner.
+
+```sh
+export E2E_CHROME="$HOME/.cache/puppeteer/chrome/mac_arm-131.0.6778.204/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+sh docs/bug-hunt/replay.sh
+```
+
+[Secondo giro completo](receipts/recheck.log) con 9 invocazioni terminate a zero. I replay diagnostici asseriscono gli esiti osservati e stampano anche i dettagli da confrontare. L'exit 0 da solo non certifica la correzione. Per isolare un caso usare `node docs/bug-hunt/panel.mjs flow` sostituendo flow con il modo indicato, oppure `node docs/bug-hunt/queue.mjs`, `node docs/bug-hunt/campaign.mjs`, `node docs/bug-hunt/icp.mjs`. [Runner di progetto](receipts/targeted.txt) tutti a zero, 14 invocazioni incluse le 11 suite nel wrapper ICP. Per ripeterli singolarmente anteporre `node` al percorso del test in ricevuta.
+
+## Perimetro
+[Mappa](../../.cursor/skills/verify-ghost-map/features/README.md) e [traccia](../pstack/TRACE.md). Dati sintetici, profili temporanei, nessuna richiesta a servizi esterni. Le prove isolano import, persistenza, export, attività, cancellazione, ripartenza e ICP. Quattro ENOENT della baseline dipendono da fixture private assenti e restano fuori dal conteggio.
+
+## Già noti
+- Area, SingleLoop. Due avvii prima della prima geocodifica, entrambi risolti. Due ingressi nel ciclo, nessuna misura dei duplicati finali.
+- Queue, NoPrematureFinish. Stop durante il tentativo e rilascio dopo l'uscita del ciclo. Toast di successo con backoff=1 e pending che torna a 1.
+- Extraction, PauseSurvivesWake. Pausa della ricerca siti seguita da nuovo worker nella stessa sessione. Riparte senza consenso di ripresa.
+- Sync, EnabledHonored. Abilitazione con token sintetico e righe disponibili, snapshot saltato per opportuni_disabled. Nessuna prova del servizio remoto.
+- Outcome, HonestOutcome. Otto lotti vuoti, stato no_results e titolo di completamento. Aggiunto dal coordinatore insieme a Reset durante la diagnosi.
+- Reset, TruthfulToast. Coincide con BH01 qui sotto. Escluso dal totale dei nuovi casi insieme agli altri cinque.
+
+[Riesecuzione dei sei replay](receipts/known.txt). Area, Outcome e gli smoke Sync e Reset escono con 1 sull'asserzione prevista. Queue ed Extraction escono con 0 perché asseriscono il difetto. [Indice aggiornato dei 12 modelli](../pstack/README.md).
+
+## Confermati nel pannello e nello storage
+
+I nomi fra parentesi corrispondono agli argomenti di [panel.mjs](panel.mjs) e alle [ricevute JSONL](receipts/). La pagina è il documento reale del pannello aperto in una scheda dell'estensione, come nello smoke. I pulsanti sono attivati dal DOM. I risultati che dipendono dal contesto della scheda sono esplicitati.
+
+### BH01 · Già noto, TruthfulToast · Alta · Reset dichiarato riuscito dopo rifiuto (flow, F18)
+Con almeno una riga, aprire il documento in scheda e confermare Reset. Il servizio risponde `rejected`. Atteso errore e conservazione dei conteggi. Osservati toast verde “All data has been reset”, hero 0 e **4 righe ancora presenti** in IndexedDB. Il valore a schermo è istantaneo, il polling può correggerlo. Rischio di credere cancellati dati ancora esportabili. In [sidepanel.js](../../ui/sidepanel.js#L1273) 1273–1289 e 1333–1345 il reset grafico precede la verifica e ogni stato diverso da partial/error passa come successo. [index.js](../../background/index.js#L933) 933–936. Limite specifico della riproduzione in scheda, nessuna deduzione di rifiuto nel side panel nativo. Il comando Storage nella stessa situazione mostra correttamente il rifiuto (cleanup).
+
+### BH02 · Media · Broadcast parziale mostrato come reset completo (partial, F18)
+Il doppio insuccesso di clear e delete produce `reset_complete` con `payload.partial=true` ([index.js](../../background/index.js#L2840) 2840–2852). Inviando questo evento sintetico dal worker a un pannello con una riga, atteso avviso di incompletezza. Compare “✓ Factory reset complete” in verde, stats e DB restano a 1. [sidepanel.js](../../ui/sidepanel.js#L1825) 1825–1828 ignora partial. Chi avvia il reset può ricevere anche l'avviso corretto sulla risposta diretta (1339–1340), un altro pannello vede solo il broadcast. Provato il destinatario, senza provocare un guasto fisico del database.
+
+### BH03 · Alta · Import verde con uno o tutti i salvataggi falliti (quota, F07/F19)
+Simulare QuotaExceededError all'accesso IDB per full.example. Con quel solo URL la risposta è success=true, saved=0, duplicates=0, errors=1. Con ok.example nello stesso file entra solo quest'ultimo. Atteso esito fallito/parziale e numero da recuperare. Il toast verde indica rispettivamente 0 o 1 aggiunte e Activity mostra successo. Gli errori sono visibili anche in log di Activity, ma l'anteprima viene svuotata e la quota esclude il recupero automatico via DLQ. [index.js](../../background/index.js#L1663) 1663–1673 e 1944–1958, [sidepanel.js](../../ui/sidepanel.js#L2028) 2028–2049. Errore iniettato su get, nessuna saturazione del disco. Rischio di consegna incompleta.
+
+### BH04 · Media · Host validi tolti in anteprima (flow, F07)
+CSV senza protocolli, intestazione website e tre righe website-lab.example, curl.example, plain.example. Attese tre righe, entra solo plain.example. Un link Markdown HTTPS a google.com.example accanto a plain.example è ugualmente escluso, benché il suo dominio non sia google.com né un suo sottodominio. [sidepanel.js](../../ui/sidepanel.js#L2096) 2096–2099 e 2135–2136 cercano sottostringhe per intestazioni e domini bloccati. Effetto prima di IDB, nessun recupero in export. Primo caso limitato al fallback senza protocolli, secondo a host contenenti la stringa. Nessuna verifica DNS.
+
+### BH05 · Media · Activity indica sito mancante per una scheda con sito (flow, F10)
+Evento sintetico `business_found` con payload.title=Signal e payload.website valorizzato come in [content/gmb/index.js](../../content/gmb/index.js#L318) 318–319. Attesi Signal e +website. [sidepanel.js](../../ui/sidepanel.js#L1716) 1716–1723 mostra “New business / no website” perché legge business/data. Stesso payload al worker, esito saved con sito presente in IDB. Falso avviso di dati mancanti, nessuna perdita in DB. Consegna al pannello e scrittura provate separatamente senza Maps.
+
+### BH06 · Media · Cancellazione selettiva senza avviso sui fallimenti (cleanup, F17)
+Due righe di 8 e 9 giorni con email, eccezione simulata su una delete. Atteso 1 eliminata e 1 fallita. Dialogo “Deleted 1 old businesses with emails.”, nessuna menzione del fallimento. Rimane fail.example. [index.js](../../background/index.js#L1298) 1298–1310 conta gli errori ma restituisce success=true, [storage-modal.js](../../ui/storage-modal.js#L326) 326–332 mostra solo deleted. Rischio di lasciare dati da eliminare. Analogo ramo a 383–389 per i 30 giorni, provato lì solo il successo. Nessuna prova di un guasto spontaneo.
+
+## Coda, ripresa e stati UI
+
+### BH07 · Media · Coda ripristinata dopo clear_data (F18/F19)
+[Replay](queue.mjs) e [ricevuta](receipts/queue.jsonl), casi clear, reimport e resaved. Con un job pendente salvato, svuotare store e coda, poi ricreare il worker senza ulteriore salvataggio. Attesi zero job ripristinati. Risposta cleared, coda in RAM 0, al riavvio loaded=1 e allarme email riattivato. La riga assente blocca l'estrazione. Se prima del riavvio si reimporta la stessa chiave, il vecchio job raggiunge l'estrattore simulato una volta. Con salvataggio esplicito della coda vuota loaded=0.
+
+[index.js](../../background/index.js#L2631) 2631–2640 chiama solo clear. [jobQueue.js](../../background/jobQueue.js#L620) 620–635 pulisce RAM e registro di sessione, 2011–2018 non aggiorna periodicamente lo snapshot locale a coda vuota, 1878–1900 lo rilegge entro 24 ore. [index.js](../../background/index.js#L229) 229–254 e 455–477 spiegano il controllo della riga e la ripresa. Esclusi factory reset e spegnimento ordinato che risalva a 2057. JobQueue reale e porzioni letterali del worker con storage, riga, allarme e destinazione simulati. Nessun recupero di aziende cancellate dimostrato.
+
+### BH08 · Alta · Estrazione attiva senza alcun lavoro (skip, F07/F09/F11)
+Importare solo `https://box.com.example` e premere Start Extraction. Il parser lo accetta. [email-scraper-v2.js](../../background/email-scraper-v2.js#L715) 715–733 trova x.com dentro il nome e lo esclude. Con soli esclusi ci si aspetta una fine esplicita a zero lavori. Dopo 4,5 s, oltre due intervalli del battito, [la ricevuta](receipts/skip.jsonl) mostra Extracting, 0 / 0, nessun job attivo, pendente o in attesa di retry, isProcessing=false, CSV skipped_invalid_url. Il comando di avvio resta indisponibile. Dopo Stop e Start a coda vuota la risposta resta paused.
+
+[index.js](../../background/index.js#L2037) 2037–2054 controlla il vuoto prima del filtro, 2085–2098 avvia il battito e conferma l'avvio, 2128–2196 marca gli scarti senza creare job. Manca il callback di fine a 741–748. [sidepanel.js](../../ui/sidepanel.js#L734) 734–760, 825–843 e 1759–1776. Il vincolo di pausa a zero attivi è già descritto in F09 e [emailStartDecision.js](../../background/emailStartDecision.js#L12) 12–16. Il caso nuovo è l'ingresso in estrazione senza lavori. Nessuna chiamata a siti, nessuna asserzione sulla durata dopo riavvio.
+
+### BH09 · Media · Conteggio finale azzerato dopo un successo (finished, F09/F10/F14)
+Un risultato con un indirizzo, avanzamento 1 / 1, poi coda vuota. Attesi 1 / 1 e un indirizzo. [Ricevuta](receipts/finished.jsonl) con 0 / 0 e “0 emails found”, mentre Activity, hero, get_stats e Markdown concordano su 1. [index.js](../../background/index.js#L741) 741–748 emette solo payload.stats, [sidepanel.js](../../ui/sidepanel.js#L1804) 1804–1816 cerca found/processed al livello superiore. La fine sovrascrive il numero corretto. Caso senza retry né backoff, distinto da NoPrematureFinish. Callback di fine e gestore risultato reali, stato della coda e avanzamento sintetici, IDB, pannello ed export reali. Nessuna perdita dell'indirizzo.
+
+### BH10 · Bassa · Activity conserva l'ultima riga a lista vuota (finished, F10/F18)
+Dopo una voce email, eseguire il passaggio del reset che svuota state.activities e richiama renderActivities, poi See All. Atteso elenco vuoto. [Ricevuta](receipts/finished.jsonl) con count=0 e indirizzo sintetico ancora mostrato, empty=false. [sidepanel.html](../../ui/sidepanel.html#L565) 565–569 colloca il segnaposto dentro la lista. [sidepanel.js](../../ui/sidepanel.js#L1372) 1383–1390 lo rimuove al primo rendering. A 1373–1375 il ramo vuoto modifica il nodo staccato e ritorna senza pulire le righe. Reset a 1278 e 1334. Prova circoscritta al rendering nel DOM reale. Nuove attività o reload possono sostituire i dati. Nessuna persistenza implicata.
+
+## Campagne e dati ICP
+
+### BH11 · Alta · Una ricerca scaduta entra in done e viene saltata (F22)
+[Replay](campaign.mjs) e [ricevuta](receipts/campaign.jsonl). Un'unità Rimini T1, gruppo da nove parole, limite di un minuto. L'orologio simulato scade a 1 ricerca su 2, l'export parziale riesce. Attesa unità ancora da riprovare. Osservati PARTIAL nel log ma exit 0, done=1 e dry-run successivo con 0 unità su 1 da eseguire. Rischio di copertura incompleta permanente nelle riprese ordinarie. [icp-area-run.mjs](../../scripts/icp-area-run.mjs#L616) 616–621, 646–648 e 671–690 conserva il flag solo nel log. [icp-campaign-run.mjs](../../scripts/icp-campaign-run.mjs#L214) 214–223 usa il codice di uscita e 173 esclude l'unità. Diverso dal caso già documentato di unità con exit non zero, che resta riprovabile. Campagna e matrice copiate integre in scratch, driver limitato ai rami originali di polling, fase 2, export e uscita con CDP e tempo simulati.
+
+### BH12 · Alta · Export dichiarato completo anche con fase email respinta (F22)
+Stesso [replay](campaign.mjs), passaggio finale con 1 record pendente, coda inattiva e risposta circuit_open. Atteso stato parziale distinguibile dal completamento nell'esito e nel checkpoint. Osservati log di mancato avvio, pending=1, CSV marcato “(complete)” nel log, finalExport.exitCode=0. Il file esiste, ma chi usa il checkpoint non distingue una fase saltata. [icp-area-run.mjs](../../scripts/icp-area-run.mjs#L459) 459–468 ritorna senza comunicare l'incompletezza, 589–592 passa false al passaggio finale, 662–677 decide solo in base alla scadenza della prima fase. [icp-campaign-run.mjs](../../scripts/icp-campaign-run.mjs#L230) 230–248. Risposta simulata prevista da [index.js](../../background/index.js#L2004) 2004–2006. Non si presume che tutte le aziende abbiano un'email.
+
+### BH13 · Alta · Prima risposta persa dopo una riga JSONL troncata (F23/F24)
+[Replay](icp.mjs) e [ricevuta](receipts/icp.jsonl), eventi torn-* e identity-to-letters. Lasciare in fondo alla cache il frammento `{"torn":` senza newline. Alla ripresa, attesa persistenza del nuovo risultato integro. Il produttore lo usa in memoria e scrive il suo CSV, ma lo accoda sulla stessa riga corrotta. Zero righe JSONL valide dopo la prima risposta. La ripetizione richiede ancora una risposta, quella seguente zero. Confermato separatamente per segnali sito, geografia e VIES.
+
+Con dati postali completi e due segnali positivi, il produttore VIES indica reject_identity. Il funnel rilegge la cache danneggiata, vede unchecked e assegna B, con **1 riga per lettera**. Dopo nuova risposta valida con identico esito negativo, REJECTED/D e 0 lettere. Impatto concreto sul destinatario. [icp-site-signals.mjs](../../scripts/icp-site-signals.mjs#L392) 392–402 e 464, [icp-geo-enrich.mjs](../../scripts/icp-geo-enrich.mjs#L380) 380–390 e 444, [icp-vies-identity.mjs](../../scripts/icp-vies-identity.mjs#L249) 249–259 e 286, [icp-cert-funnel.mjs](../../scripts/icp-cert-funnel.mjs#L109) 109–120, 223–236. File temporanei, risposte in memoria, nessuna identità reale, nessuna spedizione. Non basta una riga malformata già terminata da newline.
+
+### BH14 · Alta · Risposte HTTP temporanee o negate diventano scarti definitivi nel ranking (F24)
+[Replay](icp.mjs), evento http-status. Simulare una sola risposta 429, 503 o 403 su un dominio proprio. Attesa evidenza inconcludente o riprovabile. Tutte e tre diventano no_answer, REJECTED/D, “own domain does not answer”. Il controllo con 200 e pagina di blocco restituisce INCONCLUSIVE/R. La prima classificazione esclude dal segmento A/B senza una misura del sito. [icp-site-signals.mjs](../../scripts/icp-site-signals.mjs#L329) 329–340 e 450–451, [icp-cert-funnel.mjs](../../scripts/icp-cert-funnel.mjs#L155) 155 e 171–172. Il codice HTTP resta nella cache e --retry-failed consente una nuova misura (440–442). La causa specifica dell'errore HTTP e la qualità reale dei domini restano ignote.
+
+### BH15 · Media · Indirizzi distinti accorpati nella lista lettere (F24)
+[Replay](icp.mjs), evento mail-key. Stesso CAP, Via Prova 1 e Piazza Prova 1 nello stesso comune, Via Prova 1 in un secondo comune fittizio, quarta riga variante di punteggiatura della prima. Attese tre buste uniche. Osservata solo la prima, con dedupe=0 tutte quattro. [icp-mail-list.mjs](../../scripts/icp-mail-list.mjs#L174) 174–181 rimuove il tipo di strada e ignora il comune, 203–210 conserva il primo destinatario. Possibili omissioni nel CSV, segnalate come accorpamenti. Prova di collisione su dati sintetici, nessuna verifica postale esterna.
+
+### BH16 · Bassa · Provincia vuota in formato Excel interpretata come estera (F23)
+[Replay](icp.mjs), evento region-empty. Due record IT con Comune “Alpha BO” e CAP 40024. Province vuota oppure `=""`. Atteso stesso recupero da Comune secondo la definizione di vuoto in [icp-geo-enrich.mjs](../../scripts/icp-geo-enrich.mjs#L271) 271–275. Il secondo viene escluso come Province (foreign) prima del fallback. [icp-region-filter.mjs](../../scripts/icp-region-filter.mjs#L113) 113–131 e 176–194. Rischio di scarto con file parziali rielaborati. Nessuna evidenza che l'export corrente generi quel segnaposto nella colonna Province.
+
+## Ipotesi e limiti da tenere separati
+
+- **Pausa email e riavvio.** Il caso pause in [queue.jsonl](receipts/queue.jsonl) dimostra che un job fermato e salvato riparte nel nuovo worker senza Resume. [jobQueue.js](../../background/jobQueue.js#L1840) 1840–1859 omette la pausa. [index.js](../../background/index.js#L1066) 1066–1082 descrive esplicitamente l'auto-ripresa al boot, mentre [sidepanel.js](../../ui/sidepanel.js#L220) 220–222 preserva Stop alla riapertura dello stesso worker. Comportamento verificato, intenzione di prodotto da chiarire. Escluso dal conteggio e distinto da PauseSurvivesWake per la ricerca siti.
+- Il ripristino in un side panel nativo, l'effetto di una vera eviction del browser e la frequenza di quote o scritture interrotte restano da misurare. Nessuna prova di dati reali compromessi. Gli script ICP impiegano esclusivamente risposte sintetiche. Un risultato negativo simulato non qualifica alcuna impresa reale.
+- Con snapshot già riscritto vuoto BH07 non si riproduce. BH02 riguarda i destinatari del messaggio e BH10 il rendering dopo azzeramento. Nessuno dei due dimostra da solo la sopravvivenza di dati in IDB.
+
+## Scarti e confronto con le review
+
+- [Flow](receipts/flow.jsonl) con annullamento senza scritture, tre URL ridotti a due siti e reimport con due duplicati. Dopo gli altri due file, tre aziende effettivamente ammesse, tre in IndexedDB dopo reload, tre in get_stats, hero, preview e CSV, tutte le 57 colonne allineate. Non risulta una perdita fra IDB ed export in questo scenario. Le omissioni BH04 sono precedenti. Il fallback misto e i limiti di F07 sono documentati.
+- [Audit di giugno](../../AUDIT_REPORT_2026-06-09.md#L26). UI-03 resta corretto per email_found, confermato con l'indirizzo in Activity. BH05 riguarda business_found. EXP-02 resta corretto per le email esportate a [exportSanitize.js](../../lib/exportSanitize.js#L50) 50–56. BH04 e BH08 coinvolgono altri filtri. JQ-01 e [ATP F2](../../Review%20ATP%202026-07-17.md#L85) riguardavano salvataggio dei job attivi e atomicità del registro, entrambi con test positivi. BH07 riguarda invece la vecchia copia locale.
+- [Review sui conteggi e retry](../../rimanenze.md#L145). BUG-6 su conteggio CSV e toast passa nei test mirati. BUG-7 conserva skipped_invalid_url e l'esclusione dal retry a [db.js](../../lib/db.js#L1077) 1077–1079. Il totale diagnostico e la lista riprovabile sono diversi per progetto, come spiega [failedCategories.js](../../lib/failedCategories.js#L15) 15–31. Il conteggio failed=1 in BH08 non prova un nuovo errore del retry. [Handoff di agosto](../HANDOFF_BUGS_2026-08-28.md) BUG-3 trattava pendenti senza worker. BH08 ha zero pendenti.
+- [Forensic #19](../forensic-review-2026-06-10/raw/FORENSIC_REPORT_2026-06-10.md#L115). Il worker ora distingue partial a 2840–2852. I problemi residui riguardano il messaggio ricevuto e la UI. [Cleanup](receipts/cleanup.jsonl) seleziona correttamente due righe con email oltre 7 giorni e una oltre 30 giorni fra cinque. In scheda il rifiuto di clear_data è visualizzato, nessuna cancellazione totale dichiarata.
+- [Controllo geografico](receipts/icp.jsonl). Due forme dello stesso CID si fondono mantenendo l'email. All'audit con soglia 90 le due righe iniziali falliscono (exit 1), la sola risolta passa (exit 0). Differenza di denominatore prevista in F23, nessuna prova di copertura iniziale completa. Nel controllo BH13 senza comune la lista resta correttamente vuota anche con tier B.
+- **Tentativi di sviluppo.** I primi tentativi con selettore file e clic rapidi hanno prodotto timeout. La prima lettura del CSV aveva selezionato la fixture di ingresso. Il runner finale carica il file sull'input, attiva i comandi DOM e legge solo ghost_map_export_*.csv. Il primo test di quota su put diventava AbortError, sostituito da quota simulata su get. Un tentativo di reset parziale in scheda si è fermato sul rifiuto previsto. Il primo test del callback di fine lo registrava senza invocarlo. [Prima riesecuzione aggregata](receipts/first-recheck.log) interrotta con exit 1 su attesa di #emailBtn, prima dell'aggiornamento dei contatori. Corretta solo l'attesa del replay, poi rieseguiti tutti i casi. Questi tentativi non sono conteggiati come difetti.

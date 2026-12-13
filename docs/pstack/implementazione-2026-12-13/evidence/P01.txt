@@ -1,0 +1,719 @@
+[Ghost Map] [DEBUG] [DB] Database instance created
+[Ghost Map] Generated new persistent DB ID: ewu7mxxc
+[Ghost Map] [DB] 🛠️ Development mode enabled - DB: AppDataStore_ewu7mxxc
+[Ghost Map] Upgrading database from v0 to v5...
+[Ghost Map] Running migration v1: Initial schema
+[Ghost Map] Created businesses store with 4 indexes
+[Ghost Map] Created jobs store
+[Ghost Map] Created settings store
+[Ghost Map] Migration v1 complete
+[Ghost Map] Running migration v2: Performance indexes
+[Ghost Map] ✅ Added category index
+[Ghost Map] ✅ Added scrapedAt index
+[Ghost Map] ✅ Added compound emailScrapingIndex [emailScraped, website]
+[Ghost Map] Migration v2 complete
+[Ghost Map] Running migration v3: Add hasWebsite computed index + backfill
+[Ghost Map] ✅ Added hasWebsite index
+[Ghost Map] Migration v3 complete
+[Ghost Map] Running migration v5: Re-stamp hasWebsite as a numeric key (booleans cannot be indexed)
+[Ghost Map] Migration v5 complete
+[Ghost Map] Database migration complete
+[Ghost Map] Database initialized: AppDataStore_ewu7mxxc
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: cloudflare (priority: 10)
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: captcha (priority: 20)
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: rateLimit (priority: 30)
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: softBlock (priority: 40)
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: redirect (priority: 50)
+[Ghost Map] [DEBUG] [NavigationHooks] Added post-hook: cookieConsent (priority: 100)
+[Ghost Map] [NavigationHooks] ✅ Created with 6 default hooks
+[Ghost Map] [EmailScraper] Navigation Hooks enabled with 6 post-hooks
+[Ghost Map] [EmailScraper] Dependencies registered in ServiceContainer
+[Ghost Map] [DEBUG] [URL NORMALIZE] Using place identifier: RobotsDeniedRegression
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] https://www.google.com/maps/place/RobotsDeniedRegression
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] https://www.google.com/maps/place/RobotsDeniedRegression persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: https://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [Statistics] 📊 Reset all metrics (Crawlee features enabled)
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 3ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 3ms!
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🎯 SPECULATIVE EARLY-EXIT SUCCESS!            │
+[Ghost Map] │ High-confidence email found on homepage - SKIPPING other pages  │
+[Ghost Map] │ Time saved: ~0.0s (estimated for 3+ page sites)         │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: speculative-save
+[Ghost Map] ✓✓✓ [SAVE] Saved 1 email(s) to database (speculative early-exit)
+[Ghost Map] [NEXT] Ready for next business...
+
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-success
+  ✅ robots.txt disallows every path
+  ✅ scrapeEmailForBusiness fetches a page anyway
+  ✅ page email result is returned
+  ✅ page email result is persisted
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/high confidence/deleted
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/high confidence/deleted persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 1ms!
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🎯 SPECULATIVE EARLY-EXIT SUCCESS!            │
+[Ghost Map] │ High-confidence email found on homepage - SKIPPING other pages  │
+[Ghost Map] │ Time saved: ~0.0s (estimated for 3+ page sites)         │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: speculative-save
+  ✅ high confidence, deleted leaves storage untouched
+  ✅ high confidence, deleted returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/high confidence/different site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/high confidence/different site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 1ms!
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🎯 SPECULATIVE EARLY-EXIT SUCCESS!            │
+[Ghost Map] │ High-confidence email found on homepage - SKIPPING other pages  │
+[Ghost Map] │ Time saved: ~0.0s (estimated for 3+ page sites)         │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: speculative-save
+  ✅ high confidence, different site leaves storage untouched
+  ✅ high confidence, different site returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/high confidence/same site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/high confidence/same site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 1ms!
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🎯 SPECULATIVE EARLY-EXIT SUCCESS!            │
+[Ghost Map] │ High-confidence email found on homepage - SKIPPING other pages  │
+[Ghost Map] │ Time saved: ~0.0s (estimated for 3+ page sites)         │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: speculative-save
+[Ghost Map] ✓✓✓ [SAVE] Saved 1 email(s) to database (speculative early-exit)
+[Ghost Map] [NEXT] Ready for next business...
+
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-success
+  ✅ high confidence, same site preserves concurrent phone and HTTP source
+  ✅ high confidence, same site saves the result
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/stop on first/deleted
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/stop on first/deleted persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 1ms!
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-save
+  ✅ stop on first, deleted leaves storage untouched
+  ✅ stop on first, deleted returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/stop on first/different site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/stop on first/different site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 0ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 0ms!
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-save
+  ✅ stop on first, different site leaves storage untouched
+  ✅ stop on first, different site returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/stop on first/same site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/stop on first/same site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 0ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] ✓✓✓ [P0 OPTIMIZATION] 🏆 SPECULATIVE WIN! Found 1 email(s) on HOMEPAGE in 0ms!
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [SPECULATIVE] Homepage emails found, stopOnFirstSuccess=true, skipping other pages
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-save
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-success
+  ✅ stop on first, same site preserves concurrent phone and HTTP source
+  ✅ stop on first, same site saves the result
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/contact page/deleted
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/contact page/deleted persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 0ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [DEBUG] [LANG] Default to English for unknown TLD: robots-denied-regression.example
+[Ghost Map] [DEBUG] [LANG] robots-denied-regression.example → Language: en, Paths: /contact, /contact-us, /about...
+[Ghost Map] [DEBUG_UI] prioritizePages: sitemap=0, valid=0, useGuessed=true
+[Ghost Map] [PRIORITY] Page order (5 pages):
+[Ghost Map]   1. 🏠 Homepage https://robots-denied-regression.example (homepage)
+[Ghost Map]   2. 📧 Contact https://robots-denied-regression.example/contact (guessed)
+[Ghost Map]   3. 📧 Contact https://robots-denied-regression.example/contact-us (guessed)
+[Ghost Map]   4. ℹ️ About https://robots-denied-regression.example/about (guessed)
+[Ghost Map]   5. ℹ️ About https://robots-denied-regression.example/about-us (guessed)
+[Ghost Map] [OPTIMIZATION] Skipping homepage (already processed), 4 remaining pages to check
+[Ghost Map] [PAGE 1/4] Fetching: https://robots-denied-regression.example/contact
+[Ghost Map] [FETCH] Downloading HTML...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-fetch:1
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example/contact
+[Ghost Map] [HTML] Downloaded 0.3 KB
+[Ghost Map] [PARSE] Transforming HTML to DOM...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-parse:1
+[Ghost Map] ✓ [EXTRACT] Extraction complete
+[Ghost Map] ✓✓✓ [EMAIL FOUND] Found 1 email(s): info@robots-denied-regression.example
+[Ghost Map] 🎯 [HIGH CONFIDENCE] Found reliable email, skipping remaining 3 page(s)
+[Ghost Map] [SUCCESS] Total emails collected: 1
+[Ghost Map] 
+┌────────────────────────────────────────
+[Ghost Map] │ [COMPLETE] Finished processing "Robots denied regression"
+[Ghost Map] ├────────────────────────────────────────
+[Ghost Map] │ Emails found: 1
+[Ghost Map] │ Email(s): info@robots-denied-regression.example
+[Ghost Map] │ Found on: https://robots-denied-regression.example/contact
+[Ghost Map] │ Duration: 0.0s
+[Ghost Map] └────────────────────────────────────────
+
+[Ghost Map] [STATS] Session: 9 requests, 8 emails, 100.0% success rate
+[Ghost Map] ╔════════════════════════════════════════════════════════════════════╗
+║                     GHOST MAP PRO STATISTICS                       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Runtime: 0s              Memory: 0.0 MB       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Requests:      9 / 9        Success Rate: 100.0%    ║
+║ Retried:       0            Failed: 0              ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Businesses:    3    With Email:    3 (100.0%)  ║
+║ Emails:        8    Rate: 8.0/min                   ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Avg Duration: 1ms       Speed: 562.50 req/s     ║
+║ Downloaded:   2.8 KB      Pages: 9                ║
+╠════════════════════════════════════════════════════════════════════╣
+║ CF Blocks:   0 │ Rate Limits:   0 │ Timeouts: 0      ║
+║ Sessions:   0 retired / 0   created                      ║
+╚════════════════════════════════════════════════════════════════════╝
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: result-save
+  ✅ contact page, deleted leaves storage untouched
+  ✅ contact page, deleted returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/contact page/different site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/contact page/different site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [DEBUG] [LANG] Default to English for unknown TLD: robots-denied-regression.example
+[Ghost Map] [DEBUG] [LANG] robots-denied-regression.example → Language: en, Paths: /contact, /contact-us, /about...
+[Ghost Map] [DEBUG_UI] prioritizePages: sitemap=0, valid=0, useGuessed=true
+[Ghost Map] [PRIORITY] Page order (5 pages):
+[Ghost Map]   1. 🏠 Homepage https://robots-denied-regression.example (homepage)
+[Ghost Map]   2. 📧 Contact https://robots-denied-regression.example/contact (guessed)
+[Ghost Map]   3. 📧 Contact https://robots-denied-regression.example/contact-us (guessed)
+[Ghost Map]   4. ℹ️ About https://robots-denied-regression.example/about (guessed)
+[Ghost Map]   5. ℹ️ About https://robots-denied-regression.example/about-us (guessed)
+[Ghost Map] [OPTIMIZATION] Skipping homepage (already processed), 4 remaining pages to check
+[Ghost Map] [PAGE 1/4] Fetching: https://robots-denied-regression.example/contact
+[Ghost Map] [FETCH] Downloading HTML...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-fetch:1
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example/contact
+[Ghost Map] [HTML] Downloaded 0.3 KB
+[Ghost Map] [PARSE] Transforming HTML to DOM...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-parse:1
+[Ghost Map] ✓ [EXTRACT] Extraction complete
+[Ghost Map] ✓✓✓ [EMAIL FOUND] Found 1 email(s): info@robots-denied-regression.example
+[Ghost Map] 🎯 [HIGH CONFIDENCE] Found reliable email, skipping remaining 3 page(s)
+[Ghost Map] [SUCCESS] Total emails collected: 1
+[Ghost Map] 
+┌────────────────────────────────────────
+[Ghost Map] │ [COMPLETE] Finished processing "Robots denied regression"
+[Ghost Map] ├────────────────────────────────────────
+[Ghost Map] │ Emails found: 1
+[Ghost Map] │ Email(s): info@robots-denied-regression.example
+[Ghost Map] │ Found on: https://robots-denied-regression.example/contact
+[Ghost Map] │ Duration: 0.0s
+[Ghost Map] └────────────────────────────────────────
+
+[Ghost Map] [STATS] Session: 11 requests, 9 emails, 100.0% success rate
+[Ghost Map] ╔════════════════════════════════════════════════════════════════════╗
+║                     GHOST MAP PRO STATISTICS                       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Runtime: 0s              Memory: 0.0 MB       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Requests:     11 / 11       Success Rate: 100.0%    ║
+║ Retried:       0            Failed: 0              ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Businesses:    3    With Email:    3 (100.0%)  ║
+║ Emails:        9    Rate: 9.0/min                   ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Avg Duration: 1ms       Speed: 611.11 req/s     ║
+║ Downloaded:   3.4 KB      Pages: 11               ║
+╠════════════════════════════════════════════════════════════════════╣
+║ CF Blocks:   0 │ Rate Limits:   0 │ Timeouts: 0      ║
+║ Sessions:   0 retired / 0   created                      ║
+╚════════════════════════════════════════════════════════════════════╝
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: result-save
+  ✅ contact page, different site leaves storage untouched
+  ✅ contact page, different site returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/contact page/same site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/contact page/same site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: sitemap-discovery
+[Ghost Map] ℹ [SITEMAP] No contact-related pages found in sitemap
+[Ghost Map] [DEBUG] [LANG] Default to English for unknown TLD: robots-denied-regression.example
+[Ghost Map] [DEBUG] [LANG] robots-denied-regression.example → Language: en, Paths: /contact, /contact-us, /about...
+[Ghost Map] [DEBUG_UI] prioritizePages: sitemap=0, valid=0, useGuessed=true
+[Ghost Map] [PRIORITY] Page order (5 pages):
+[Ghost Map]   1. 🏠 Homepage https://robots-denied-regression.example (homepage)
+[Ghost Map]   2. 📧 Contact https://robots-denied-regression.example/contact (guessed)
+[Ghost Map]   3. 📧 Contact https://robots-denied-regression.example/contact-us (guessed)
+[Ghost Map]   4. ℹ️ About https://robots-denied-regression.example/about (guessed)
+[Ghost Map]   5. ℹ️ About https://robots-denied-regression.example/about-us (guessed)
+[Ghost Map] [OPTIMIZATION] Skipping homepage (already processed), 4 remaining pages to check
+[Ghost Map] [PAGE 1/4] Fetching: https://robots-denied-regression.example/contact
+[Ghost Map] [FETCH] Downloading HTML...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-fetch:1
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example/contact
+[Ghost Map] [HTML] Downloaded 0.3 KB
+[Ghost Map] [PARSE] Transforming HTML to DOM...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: page-parse:1
+[Ghost Map] ✓ [EXTRACT] Extraction complete
+[Ghost Map] ✓✓✓ [EMAIL FOUND] Found 1 email(s): info@robots-denied-regression.example
+[Ghost Map] 🎯 [HIGH CONFIDENCE] Found reliable email, skipping remaining 3 page(s)
+[Ghost Map] [SUCCESS] Total emails collected: 1
+[Ghost Map] 
+┌────────────────────────────────────────
+[Ghost Map] │ [COMPLETE] Finished processing "Robots denied regression"
+[Ghost Map] ├────────────────────────────────────────
+[Ghost Map] │ Emails found: 1
+[Ghost Map] │ Email(s): info@robots-denied-regression.example
+[Ghost Map] │ Found on: https://robots-denied-regression.example/contact
+[Ghost Map] │ Duration: 0.0s
+[Ghost Map] └────────────────────────────────────────
+
+[Ghost Map] [STATS] Session: 13 requests, 10 emails, 100.0% success rate
+[Ghost Map] ╔════════════════════════════════════════════════════════════════════╗
+║                     GHOST MAP PRO STATISTICS                       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Runtime: 0s              Memory: 0.0 MB       ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Requests:     13 / 13       Success Rate: 100.0%    ║
+║ Retried:       0            Failed: 0              ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Businesses:    3    With Email:    3 (100.0%)  ║
+║ Emails:       10    Rate: 10.0/min                  ║
+╠════════════════════════════════════════════════════════════════════╣
+║ Avg Duration: 1ms       Speed: 650.00 req/s     ║
+║ Downloaded:   4 KB        Pages: 13               ║
+╠════════════════════════════════════════════════════════════════════╣
+║ CF Blocks:   0 │ Rate Limits:   0 │ Timeouts: 0      ║
+║ Sessions:   0 retired / 0   created                      ║
+╚════════════════════════════════════════════════════════════════════╝
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: result-save
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-success
+[Ghost Map] ✓✓✓ [SAVE] Saved 1 email(s) to database
+[Ghost Map] [NEXT] Ready for next business...
+
+  ✅ contact page, same site preserves concurrent phone and HTTP source
+  ✅ contact page, same site saves the result
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/protected/deleted
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/protected/deleted persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 2ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [CLOUDFLARE] Site protected: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: cloudflare-save
+  ✅ protected, deleted leaves storage untouched
+  ✅ protected, deleted returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/protected/different site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/protected/different site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [CLOUDFLARE] Site protected: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: cloudflare-save
+  ✅ protected, different site leaves storage untouched
+  ✅ protected, different site returns no email to announce
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Robots denied regression
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://race.example/protected/same site
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://race.example/protected/same site persisted
+[Ghost Map] 
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[Ghost Map] [BUSINESS] Processing: "Robots denied regression"
+[Ghost Map] [URL] Extracted website: http://robots-denied-regression.example
+[Ghost Map] ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Ghost Map] [DEBUG_UI] scrapeEmailForBusiness called for Robots denied regression
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: circuit-gate
+[Ghost Map] ┌─────────────────────────────────────────────────────────────────┐
+[Ghost Map] │ [P0 OPTIMIZATION] 🚀 SPECULATIVE PREFETCH STARTED               │
+[Ghost Map] │ Starting parallel: homepage fetch + sitemap discovery           │
+[Ghost Map] └─────────────────────────────────────────────────────────────────┘
+[Ghost Map] [STEP 1] Transforming URL to HTML: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-fetch
+[Ghost Map] [DEBUG] [SITEMAP] Found at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] 🗺️ Found sitemap at: https://robots-denied-regression.example/sitemap.xml
+[Ghost Map] [P0 OPTIMIZATION] ⚡ Homepage fetched in 1ms, parsing while sitemap resolves...
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: homepage-parse
+[Ghost Map] [CLOUDFLARE] Site protected: https://robots-denied-regression.example
+[Ghost Map] [DEBUG] [SCRAPE STEP] Robots denied regression: cloudflare-save
+  ✅ protected, same site preserves concurrent phone and HTTP source
+  ✅ protected, same site saves the result
+[Ghost Map] [DEBUG] [URL NORMALIZE] Using place identifier: Legacy
+[Ghost Map] [DEBUG] [DB SAVE] Saving business: Legacy policy row
+[Ghost Map] [DEBUG] [DB SAVE SUCCESS] https://www.google.com/maps/place/Legacy
+[Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] https://www.google.com/maps/place/Legacy persisted
+  ✅ legacy policy row remains readable for retry
+[Ghost Map] [EXPORT] 10 rows written (no rows discarded)
+  ✅ legacy policy row remains exportable
+
+=== Summary: 30 passed, 0 failed ===
+
+━━━ BUG-4 — full-put race regression ━━━
+
+[Ghost Map] Generated new persistent DB ID: rkna6trb
+[Ghost Map] Upgrading database from v0 to v5...
+[Ghost Map] Running migration v1: Initial schema
+[Ghost Map] Created businesses store with 4 indexes
+[Ghost Map] Created jobs store
+[Ghost Map] Created settings store
+[Ghost Map] Migration v1 complete
+[Ghost Map] Running migration v2: Performance indexes
+[Ghost Map] ✅ Added category index
+[Ghost Map] ✅ Added scrapedAt index
+[Ghost Map] ✅ Added compound emailScrapingIndex [emailScraped, website]
+[Ghost Map] Migration v2 complete
+[Ghost Map] Running migration v3: Add hasWebsite computed index + backfill
+[Ghost Map] ✅ Added hasWebsite index
+[Ghost Map] Migration v3 complete
+[Ghost Map] Running migration v5: Re-stamp hasWebsite as a numeric key (booleans cannot be indexed)
+[Ghost Map] Migration v5 complete
+[Ghost Map] Database migration complete
+[Ghost Map] Database initialized: AppDataStore_rkna6trb
+  ✅ harness: fake IndexedDB round-trips a real saveBusiness/getBusiness
+  ✅ characterization: full-put writes the email
+  ✅ characterization: full-put REGRESSES concurrent enrichment (this IS the bug)
+  ✅ updateBusinessMerge is exported and callable
+  ✅ merge writes the email (job update wins)
+  ✅ merge PRESERVES placeId written during the job
+  ✅ merge PRESERVES reviewCount written during the job
+  ✅ merge PRESERVES description written during the job
+  ✅ merge performs the get+put in exactly ONE readwrite transaction (no TOCTOU window)
+  ✅ explicit `scrapeError:null` in updates CLEARS the field
+  ✅ field absent from updates is PRESERVED from current (placeId)
+  ✅ failed re-scrape does NOT clobber prior social (BUG-3)
+  ✅ failed re-scrape does NOT clobber prior partitaIva (PIVA-01)
+  ✅ failed re-scrape still preserves concurrent enrichment (placeId)
+  ✅ failed re-scrape records scrapeError
+  ✅ saveBusinessFillHoles is exported and callable
+  ✅ DLQ drain does NOT wipe the live email with the frozen snapshot
+  ✅ DLQ drain does NOT wipe concurrent enrichment (placeId/phone)
+  ✅ DLQ drain still back-fills a genuine hole from the frozen snapshot (address stays populated)
+  ✅ DLQ drain inserts a never-persisted record fresh
+  ✅ merge with missing record + fallback re-persists (no crash, legacy upsert behavior)
+[Ghost Map] [WEBSITE EXTRACTOR] Starting extraction for businesses without websites...
+[Ghost Map] [WEBSITE EXTRACTOR] Found 3 businesses without website
+[Ghost Map] [WEBSITE EXTRACTOR] Starting 3 concurrent workers
+[Ghost Map] [WEBSITE EXTRACTOR] Worker 1 processing: Trattoria (1/3)
+[Ghost Map] [WEBSITE EXTRACTOR] Worker 2 processing: Trattoria (2/3)
+[Ghost Map] [WEBSITE EXTRACTOR] Worker 3 processing: Trattoria (3/3)
+[Ghost Map] [WEBSITE EXTRACTOR] ✓ Found website: https://late.example
+(node:79428) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-wlzs7vqt/app/lib/db.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-wlzs7vqt/app/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[Ghost Map] [WEBSITE EXTRACTOR] Complete! Processed: 3, Found: 1, Blocked: 0, Errors: 0
+  ✅ BH20: late website does not restore deleted business
+  ✅ BH21: concurrent site and phone survive
+  ✅ late website fills a blank site
+  ✅ only committed websites count as found
+  ✅ merge with missing record + no fallback does NOT resurrect a deleted row
+
+━━━ FINDING #1 — inverse race: enrichment merge must not regress email-scraper writes ━━━
+
+  ✅ characterization: old read-snapshot→full-put enrichment REGRESSES the email (inverse race, this IS the bug)
+  ✅ updateBusinessMerge accepts a merge FUNCTION (current) => patch
+  ✅ function-form merge PRESERVES the email written concurrently (inverse race closed)
+  ✅ function-form merge PRESERVES social/partitaIva written concurrently
+  ✅ function-form merge STILL applies the enrichment patch (placeId/reviewCount/description)
+  ✅ computeEnrichmentPatch: does not overwrite populated placeId
+  ✅ computeEnrichmentPatch: rejects out-of-range latitude (EXP-01 guard)
+  ✅ computeEnrichmentPatch: fills valid longitude hole
+  ✅ computeEnrichmentPatch: rejects non-numeric reviewCount (BUG-2 guard)
+  ✅ computeEnrichmentPatch: does not overwrite populated rating (BUG-1)
+  ✅ computeEnrichmentPatch: does not shrink reviewThemes (richer-wins)
+  ✅ computeEnrichmentPatch: replaces reviewThemes when incoming is longer
+  ✅ atomic fill-holes back-fills the address hole
+  ✅ atomic fill-holes does NOT regress the concurrently-written email
+  ✅ empty patch → merge returns null (no write) and issues no put (hot-path skip)
+
+━━━ FINDING #2 — resilience: retry transient IDB errors, never retry quota ━━━
+
+[Ghost Map] [DB RETRY] updateBusinessMerge attempt 1/3 for https://www.google.com/maps/place/Biz14: AbortError; retry in 50ms
+  ✅ transient put failure is RETRIED (>1 readwrite tx) and the write succeeds
+  ✅ retry preserves the merge (placeId not regressed)
+  ✅ quota error is NOT retried (exactly ONE readwrite tx attempted)
+  ✅ quota failure leaves the email unwritten (propagated to caller)
+  ✅ absent row → fn+{} fallback INSERTS the record (wroteKey non-null)
+  ✅ inserted record carries the business fields
+  ✅ inserted record keyed by canonical googleMapsUrl
+  ✅ raced-to-existing → no holes to fill → merge returns null (caller reports duplicate)
+  ✅ raced insert not clobbered — concurrently-written email survives
+
+✅ PASS — 50 passed, 0 failed
+
+TAP version 13
+website {
+  stats: { processed: 3, found: 1, errors: 0, blocked: 0 },
+  puts: [ 'Control' ]
+} [
+  [ 'Control', 'https://control.example', undefined ],
+  [ 'Update', 'https://new.example', '123' ]
+]
+# Subtest: late website after cleanup, shared CID = false
+ok 1 - late website after cleanup, shared CID = false
+  ---
+  duration_ms: 2569.419542
+  type: 'test'
+  ...
+website {
+  stats: { processed: 3, found: 1, errors: 0, blocked: 0 },
+  puts: [ 'Control' ]
+} [
+  [ 'Control', 'https://control.example', undefined ],
+  [ 'Update', 'https://new.example', '123' ]
+]
+# Subtest: late website after cleanup, shared CID = true
+ok 2 - late website after cleanup, shared CID = true
+  ---
+  duration_ms: 2682.649625
+  type: 'test'
+  ...
+# Subtest: R1: deleting one physical key never redirects a late merge to a surviving alias
+ok 3 - R1: deleting one physical key never redirects a late merge to a surviving alias
+  ---
+  duration_ms: 2112.816959
+  type: 'test'
+  ...
+email {
+  puts: [ 'control' ],
+  found: [
+    [
+      'https://www.google.com/maps/place/Control?cid=0xab%3A0x3',
+      'info@control.example.it'
+    ]
+  ]
+} [
+  [
+    'control',
+    'https://control.example.it',
+    'info@control.example.it'
+  ],
+  [ 'update', 'https://new.example.it', 'keep@new.example.it' ]
+]
+# Subtest: email queue announces and stores only results for a surviving, unchanged site
+ok 4 - email queue announces and stores only results for a surviving, unchanged site
+  ---
+  duration_ms: 8684.196959
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16936.80075

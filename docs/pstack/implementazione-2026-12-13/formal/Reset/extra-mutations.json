@@ -1,0 +1,12 @@
+[
+  [
+    "[] OTHER -> \"error\"\n         /\\ count",
+    "[] OTHER -> \"ok\"\n         /\\ count",
+    "TruthfulToast"
+  ],
+  [
+    "IF cleared \\/ deleted THEN \"success\"",
+    "IF TRUE THEN \"success\"",
+    "Honest"
+  ]
+]

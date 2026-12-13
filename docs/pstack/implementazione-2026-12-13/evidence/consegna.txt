@@ -1,0 +1,5 @@
+Git tree b81b214528a99c908b8ded5e78fd59ca4a0be362
+Base 1d362ad28cf2f9ac2121d38812a3f7eb0971ecf5
+Package /Users/vladvrinceanu/.local/share/ghost-map-pro/verifica-b81b214528a9/estensione
+d824e99feefcf759769938ecac2135bad1b4c80caae1a5324bd44e02be233008 /Users/vladvrinceanu/.local/share/ghost-map-pro/verifica-b81b214528a9/ghost-map-pro.patch
+c8b50b17b7e8d66b7cb051c847dda2d4a3243be1d62b3e55ec2e0300f09d29e1 /Users/vladvrinceanu/.local/share/ghost-map-pro/verifica-b81b214528a9/ghost-map-pro.zip

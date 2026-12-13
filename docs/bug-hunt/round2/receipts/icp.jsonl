@@ -1,0 +1,4 @@
+{"event":"broken-cid","exit":0,"key":"0x1:0x2","badKey":"0x1:0x2","geoKey":"0x1:0x2","merged":1,"contestedTitle":true,"name":"Alpha","mail":"box@beta.example","geoAssigned":"Local BO"}
+{"event":"old-province","exit":0,"inMain":["A"],"removed":["B"],"files":["BO-Bologna.csv","RN-Rimini.csv"],"split":["A","B"]}
+{"event":"cached-outage","exit":0,"first":{"calls":3,"queued":1,"verdict":"inconclusive","form":"","stage":"SCORED","score":"20","tier":"B","letters":1},"again":{"calls":0,"queued":0,"verdict":"inconclusive","form":"","stage":"SCORED","score":"20","tier":"B","letters":1},"control":{"calls":1,"queued":1,"verdict":"reject_identity","form":"","stage":"REJECTED","score":"20","tier":"D","letters":0}}
+{"event":"form-suffix","exit":0,"suffix":{"verdict":"identity_confirmed","form":"SPA","stage":"SCORED","score":"20","tier":"B","letters":1},"other":{"verdict":"identity_confirmed","form":"ASSOC","stage":"SCORED","score":"15","tier":"C","letters":0}}

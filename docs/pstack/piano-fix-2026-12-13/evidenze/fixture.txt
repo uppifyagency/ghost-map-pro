@@ -1,0 +1,8 @@
+tests/run-w2-order-online-creditcards-node.mjs
+Error: ENOENT: no such file or directory, open '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+tests/run-watcher-index-fallback-node.mjs
+Error: ENOENT: no such file or directory, open '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+tests/runtime/run-detail-fetcher-replay-node.mjs
+Error: ENOENT: no such file or directory, open '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/preview-place-san-giorgio-2026-05-29.json'
+tests/runtime/run-watcher-replay-node.mjs
+Error: ENOENT: no such file or directory, open '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'

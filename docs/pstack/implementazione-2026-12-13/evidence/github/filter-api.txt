@@ -1,0 +1,4 @@
+{"event":"runtime","scenario":"BH34 independent","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+hasEmail true DF
+hasEmail false ABCE
+hasEmail undefined ABCDEF

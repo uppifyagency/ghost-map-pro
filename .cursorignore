@@ -1,1 +1,9 @@
 # Add directories or file patterns to ignore during indexing (e.g. foo/ or *.csv)
+# Run receipts and replay outputs: thousands of lines of test logs with no
+# design content. Formal models, READMEs and TRACE.md stay readable because
+# .cursor/skills/verify-ghost-map cites them.
+docs/pstack/**/evidence/
+docs/pstack/**/evidenze/
+docs/bug-hunt/**/receipts/
+docs/pstack/**/*.log
+docs/bug-hunt/**/*.log

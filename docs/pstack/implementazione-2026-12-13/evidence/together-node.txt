@@ -1,0 +1,956 @@
+TAP version 13
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# (node:86384) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/background/emailStartDecision.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:86384) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# Subtest: count addresses separately from completed jobs and retain the physical key
+ok 1 - count addresses separately from completed jobs and retain the physical key
+  ---
+  duration_ms: 8.514833
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 3 → 4 (success rate: 100.0%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: Stop between blocks parks admission, Resume executes the eleventh job once
+ok 2 - Stop between blocks parks admission, Resume executes the eleventh job once
+  ---
+  duration_ms: 4.549375
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# Subtest: the last skip commit owns completion even after the queue drains
+ok 3 - the last skip commit owns completion even after the queue drains
+  ---
+  duration_ms: 1.987667
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_2mki9lswo failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: only exclusions produce no_targets after recording skips without a fallback
+ok 4 - only exclusions produce no_targets after recording skips without a fallback
+  ---
+  duration_ms: 1.001708
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: a live retry blocks another Start and cannot finish while paused
+ok 5 - a live retry blocks another Start and cannot finish while paused
+  ---
+  duration_ms: 2.160625
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_or8x813as failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: the last active attempt settles while paused, then Resume closes an empty queue
+ok 6 - the last active attempt settles while paused, then Resume closes an empty queue
+  ---
+  duration_ms: 1.639875
+  type: 'test'
+  ...
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_or8x813as failed: permanent
+# [Ghost Map] Job job_1700000000000_or8x813as failed: permanent
+# [Ghost Map] Job job_1700000000000_or8x813as failed: permanent
+# [Ghost Map] Job job_1700000000000_or8x813as failed permanently after 4 attempts
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_mousftp93 failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: permanent failures count once and do not leak into the next batch
+ok 7 - permanent failures count once and do not leak into the next batch
+  ---
+  duration_ms: 2.399833
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: Stop while the retry is being saved never publishes a success in backoff
+ok 8 - Stop while the retry is being saved never publishes a success in backoff
+  ---
+  duration_ms: 2.580459
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_yykfjoz7x failed: transient
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue paused
+# [Ghost Map] Circuit breaker open. Pausing queue...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 4 → 5 (success rate: 91.6%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Stop overrides the scheduled circuit restart and preserves the retry
+ok 9 - Stop overrides the scheduled circuit restart and preserves the retry
+  ---
+  duration_ms: 16.375709
+  type: 'test'
+  ...
+# Subtest: two consecutive empty batches each publish their own no_targets event
+ok 10 - two consecutive empty batches each publish their own no_targets event
+  ---
+  duration_ms: 0.65925
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start cannot replace the first batch between its last result and its finish event
+ok 11 - Start cannot replace the first batch between its last result and its finish event
+  ---
+  duration_ms: 0.905125
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start during a live dispatch delay keeps the original batch and cadence
+ok 12 - Start during a live dispatch delay keeps the original batch and cadence
+  ---
+  duration_ms: 5.626167
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_68h67d3ng failed: permanent
+# [Ghost Map] Job job_1700000000000_x4nq0zj2r failed: permanent
+# [Ghost Map] Job job_1700000000000_huswy549z failed: permanent
+# [Ghost Map] Job job_1700000000000_elt5dp8lt failed: permanent
+# [Ghost Map] Job job_1700000000000_uq8qs26yy failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: Start recovers pending work when isProcessing is stale and no worker owns dispatch
+ok 13 - Start recovers pending work when isProcessing is stale and no worker owns dispatch
+  ---
+  duration_ms: 0.676334
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_uq8qs26yy failed: permanent
+# [Ghost Map] Job job_1700000000000_elt5dp8lt failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_huswy549z failed: permanent
+# [Ghost Map] Job job_1700000000000_x4nq0zj2r failed: permanent
+# [Ghost Map] Job job_1700000000000_68h67d3ng failed: permanent
+# [Ghost Map] Job job_1700000000000_68h67d3ng failed: permanent
+# [Ghost Map] Job job_1700000000000_x4nq0zj2r failed: permanent
+# [Ghost Map] Job job_1700000000000_huswy549z failed: permanent
+# [Ghost Map] Job job_1700000000000_elt5dp8lt failed: permanent
+# [Ghost Map] Job job_1700000000000_uq8qs26yy failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 15s
+# [Ghost Map] Job job_1700000000000_uq8qs26yy failed: permanent
+# [Ghost Map] Job job_1700000000000_uq8qs26yy failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_elt5dp8lt failed: permanent
+# [Ghost Map] Job job_1700000000000_elt5dp8lt failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_huswy549z failed: permanent
+# [Ghost Map] Job job_1700000000000_huswy549z failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_x4nq0zj2r failed: permanent
+# [Ghost Map] Job job_1700000000000_x4nq0zj2r failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_68h67d3ng failed: permanent
+# [Ghost Map] Job job_1700000000000_68h67d3ng failed permanently after 4 attempts
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 5 → 4 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 4 → 3 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 3 → 2 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 2 → 1 (low success rate (53.8%))
+# [Ghost Map] Job job_1700000000000_dtczs4d5a failed: permanent
+# [Ghost Map] Job job_1700000000000_dtczs4d5a failed: permanent
+# [Ghost Map] Job job_1700000000000_dtczs4d5a failed: permanent
+# [Ghost Map] Job job_1700000000000_dtczs4d5a failed: permanent
+# [Ghost Map] Job job_1700000000000_dtczs4d5a failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_lcw4y6ajy failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_lcw4y6ajy failed: permanent
+# [Ghost Map] Job job_1700000000000_lcw4y6ajy failed: permanent
+# [Ghost Map] Job job_1700000000000_lcw4y6ajy failed: permanent
+# [Ghost Map] Job job_1700000000000_lcw4y6ajy failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_7av2zmqiu failed: permanent
+# [Ghost Map] Job job_1700000000000_7av2zmqiu failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 14s
+# [Ghost Map] Job job_1700000000000_7av2zmqiu failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_7av2zmqiu failed: permanent
+# [Ghost Map] Job job_1700000000000_7av2zmqiu failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_4o9fggnjd failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_4o9fggnjd failed: permanent
+# [Ghost Map] Job job_1700000000000_4o9fggnjd failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_4o9fggnjd failed: permanent
+# [Ghost Map] Job job_1700000000000_4o9fggnjd failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_fponrxhcw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_fponrxhcw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_fponrxhcw failed: permanent
+# [Ghost Map] Job job_1700000000000_fponrxhcw failed: permanent
+# [Ghost Map] Job job_1700000000000_fponrxhcw failed permanently after 4 attempts
+# [Ghost Map] Circuit breaker opened due to consecutive failures
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+# [Ghost Map] Job queue started
+# Subtest: the last permanent failure holds new batches only until the idle circuit expires
+ok 14 - the last permanent failure holds new batches only until the idle circuit expires
+  ---
+  duration_ms: 55.339084
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+# [Ghost Map] Job queue started
+# Subtest: empty Stop before and after no_targets leaves the next Start available
+ok 15 - empty Stop before and after no_targets leaves the next Start available
+  ---
+  duration_ms: 0.586084
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+# [Ghost Map] Job queue paused
+# Subtest: Retry admits only committed physical rows and keeps a partial batch open
+ok 16 - Retry admits only committed physical rows and keeps a partial batch open
+  ---
+  duration_ms: 1.04675
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+# [Ghost Map] Job queue started
+# Subtest: Retry respects Stop and does not clear a single flag
+ok 17 - Retry respects Stop and does not clear a single flag
+  ---
+  duration_ms: 0.400542
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: only Stop for the current batch can pause it and legacy Retry cannot resume it
+ok 18 - only Stop for the current batch can pause it and legacy Retry cannot resume it
+  ---
+  duration_ms: 0.896209
+  type: 'test'
+  ...
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] Job queue paused
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_0rtj80pmn added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 1 pending)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 1 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 1 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] 📂 Loaded 1 jobs from storage (0 skipped)
+# [Ghost Map] [JobQueue] 🔄 Restored 1 jobs from previous session
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 1 pending)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_0rtj80pmn (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_0rtj80pmn completed successfully
+# (node:86385) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/background/emailStartDecision.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:86385) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 1 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 1 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_1a0aerdkb added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_a07nzq2sa added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_jp2n0vgi3 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_ugeh99tvx added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_kjnmbxmqg added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_mpb7gz38y added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_x1sjitw8a added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_iuy8egeky added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_55h1khxbt added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_9o73y7hij added (type: email_scrape)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_1a0aerdkb (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_a07nzq2sa (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_jp2n0vgi3 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_1a0aerdkb completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_a07nzq2sa completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_jp2n0vgi3 completed successfully
+# Subtest: R9: old local snapshot ignores unrelated progress and exposes 1 remaining before the first result
+ok 19 - R9: old local snapshot ignores unrelated progress and exposes 1 remaining before the first result
+  ---
+  duration_ms: 10.134917
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 7 jobs to storage (0 active + 7 pending)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 7 jobs to storage (0 active + 7 pending)
+# snapshot { done: 3, bytes: 2062 }
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 7 jobs to storage (0 active + 7 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 7 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] 📂 Loaded 7 jobs from storage (0 skipped)
+# [Ghost Map] [JobQueue] 🔄 Restored 7 jobs from previous session
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000500_d4j4cyk1g added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Queue already processing
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ugeh99tvx (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_kjnmbxmqg (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_mpb7gz38y (attempt 1/4)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 8 jobs to storage (3 active + 5 pending)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ugeh99tvx completed successfully
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 3 → 4 (success rate: 100.0%)
+# [Ghost Map] [DEBUG] Job job_1700000000000_kjnmbxmqg completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_mpb7gz38y completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_x1sjitw8a (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_iuy8egeky (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_55h1khxbt (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_9o73y7hij (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_x1sjitw8a completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_iuy8egeky completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_55h1khxbt completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_9o73y7hij completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000500_d4j4cyk1g (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000500_d4j4cyk1g completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 7 jobs to storage (0 active + 7 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 7 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_b240ecykq added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_rz4tq0tks added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_coue5a0bi added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_2ikbho6sz added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_rj1kqr5p8 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_ligsx2f62 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_ryotmoi1r added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_ho3m17nah added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_mkrcgeiv9 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_nxrxrx5gb added (type: email_scrape)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_b240ecykq (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_rz4tq0tks (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_coue5a0bi (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_2ikbho6sz (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_b240ecykq completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_rz4tq0tks completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_coue5a0bi completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_2ikbho6sz completed successfully
+# Subtest: Stop at 10/11 restores only remaining work including an exclusion, cold=false
+ok 20 - Stop at 10/11 restores only remaining work including an exclusion, cold=false
+  ---
+  duration_ms: 6.479334
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# snapshot { done: 4, bytes: 1836 }
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 6 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] 📂 Loaded 6 jobs from storage (0 skipped)
+# [Ghost Map] [JobQueue] 🔄 Restored 6 jobs from previous session
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000500_ixtpr3ypg added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Queue already processing
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_rj1kqr5p8 (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ligsx2f62 (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ryotmoi1r (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ho3m17nah (attempt 1/4)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 7 jobs to storage (4 active + 3 pending)
+# [Ghost Map] [DEBUG] Job job_1700000000000_rj1kqr5p8 completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_ligsx2f62 completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_ryotmoi1r completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_ho3m17nah completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_mkrcgeiv9 (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_nxrxrx5gb (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000500_ixtpr3ypg (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_mkrcgeiv9 completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_nxrxrx5gb completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000500_ixtpr3ypg completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 6 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_nr5eatd9s added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_nr5eatd9s (attempt 1/4)
+# [Ghost Map] Job job_1700000000000_nr5eatd9s failed: retry
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 60000ms
+# Subtest: Stop at 10/11 restores only remaining work including an exclusion, cold=true
+ok 21 - Stop at 10/11 restores only remaining work including an exclusion, cold=true
+  ---
+  duration_ms: 4.898792
+  type: 'test'
+  ...
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 0 pending)
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 0 pending)
+# [Ghost Map] [JobQueue] 🧹 Cleared 1 pending timers
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 0 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 1 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] 📂 Loaded 1 jobs from storage (0 skipped)
+# [Ghost Map] [JobQueue] 🔄 Restored 1 jobs from previous session
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 1 pending)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_nr5eatd9s (attempt 2/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_nr5eatd9s completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 0 pending)
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 1 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_jemq4y7us added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_7tzx0qvuz added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_wn6guz1ab added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_jpjk0wa6f added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_kr6ss3ppf added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_gy71tkbox added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_bq3ry34bk added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_b5bp3ua8b added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_rob3aui3z added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_cx5wwn104 added (type: email_scrape)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_jemq4y7us (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_7tzx0qvuz (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_wn6guz1ab (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_jpjk0wa6f (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_jemq4y7us completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_7tzx0qvuz completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_wn6guz1ab completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_jpjk0wa6f completed successfully
+# Subtest: backoff survives loss of session storage and retries only once
+ok 22 - backoff survives loss of session storage and retries only once
+  ---
+  duration_ms: 2.72875
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_te3sq27gd added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_gojhmil7q added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_dtwore5dk added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_1e0vjlzc4 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_2wksrhjzv added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_nlntpxwc9 added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_6m7cb7y5k added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_d3l1p1thq added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_hjo7y1nmw added (type: email_scrape)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_d27tmlfev added (type: email_scrape)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_te3sq27gd (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_gojhmil7q (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_dtwore5dk (attempt 1/4)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_1e0vjlzc4 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_te3sq27gd completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_gojhmil7q completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_dtwore5dk completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_1e0vjlzc4 completed successfully
+# Subtest: BH07: clear waits for a pending snapshot and invalidates suspended admission
+ok 23 - BH07: clear waits for a pending snapshot and invalidates suspended admission
+  ---
+  duration_ms: 3.387875
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 6 jobs to storage (0 active + 6 pending)
+# [Ghost Map] [AutoScaler] Reset to initial state
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_b56537nun added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_b56537nun (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_b56537nun completed successfully
+# Subtest: BH07: reset waits for a pending snapshot and invalidates suspended admission
+ok 24 - BH07: reset waits for a pending snapshot and invalidates suspended admission
+  ---
+  duration_ms: 3.787833
+  type: 'test'
+  ...
+# Subtest: clear failure on disk cannot be acknowledged as cleared
+ok 25 - clear failure on disk cannot be acknowledged as cleared
+  ---
+  duration_ms: 0.685542
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] [DEBUG] [JobQueue] Typed job job_1700000000000_lld201gpc added (type: email_scrape)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_lld201gpc (attempt 1/4)
+# [Ghost Map] Job job_1700000000000_lld201gpc failed: retry
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 2000ms
+# Subtest: only an uncommitted exclusion remains, then a failed write reports incomplete
+ok 26 - only an uncommitted exclusion remains, then a failed write reports incomplete
+  ---
+  duration_ms: 1.748167
+  type: 'test'
+  ...
+# [Ghost Map] [DEBUG] [JobQueue] 💾 Saved 1 jobs to storage (0 active + 0 pending)
+# [Ghost Map] [JobQueue] 🧹 Cleared 1 pending timers
+# [Ghost Map] Job queue stopped
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+# [Ghost Map] [DEBUG] [JobQueue] No saved queue found or version mismatch
+# [Ghost Map] [JobQueue] ✅ Initialization complete
+# [Ghost Map] [JobQueue] ⏱️ Auto-save started (every 10s)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [DEBUG] [JobQueue] Auto-save stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: clear drains the active ledger and prevents a retry after reimport
+ok 27 - clear drains the active ledger and prevents a retry after reimport
+  ---
+  duration_ms: 2.366584
+  type: 'test'
+  ...
+# Subtest: valid saved preferences survive opening and saving unchanged
+ok 28 - valid saved preferences survive opening and saving unchanged
+  ---
+  duration_ms: 7.7075
+  type: 'test'
+  ...
+# Subtest: Cancel discards 4 and a timeout-only save keeps concurrency at 1
+ok 29 - Cancel discards 4 and a timeout-only save keeps concurrency at 1
+  ---
+  duration_ms: 1.404583
+  type: 'test'
+  ...
+# Subtest: out-of-range, empty and fractional inputs never reach storage or the worker
+ok 30 - out-of-range, empty and fractional inputs never reach storage or the worker
+  ---
+  duration_ms: 5.671542
+  type: 'test'
+  ...
+# Subtest: a fresh profile keeps the 1200 ms mean delay when only the timeout changes
+ok 31 - a fresh profile keeps the 1200 ms mean delay when only the timeout changes
+  ---
+  duration_ms: 1.198083
+  type: 'test'
+  ...
+# Subtest: legacy values follow worker limits without a write on open, newer settings win on reopen
+ok 32 - legacy values follow worker limits without a write on open, newer settings win on reopen
+  ---
+  duration_ms: 0.881667
+  type: 'test'
+  ...
+# Subtest: a negative or missing worker acknowledgement keeps the editor open without saving
+ok 33 - a negative or missing worker acknowledgement keeps the editor open without saving
+  ---
+  duration_ms: 3.887208
+  type: 'test'
+  ...
+# Subtest: a late reply to panel A cannot overwrite a newer save from panel B
+ok 34 - a late reply to panel A cannot overwrite a newer save from panel B
+  ---
+  duration_ms: 1.669208
+  type: 'test'
+  ...
+# Subtest: overlapping saves wait for storage before applying in order
+ok 35 - overlapping saves wait for storage before applying in order
+  ---
+  duration_ms: 4.376417
+  type: 'test'
+  ...
+# Subtest: a failed write leaves the live values unchanged and permits retry
+ok 36 - a failed write leaves the live values unchanged and permits retry
+  ---
+  duration_ms: 1.477709
+  type: 'test'
+  ...
+# Subtest: only explicit complete valid saves persist, temporary updates still clamp
+ok 37 - only explicit complete valid saves persist, temporary updates still clamp
+  ---
+  duration_ms: 0.696833
+  type: 'test'
+  ...
+# ━━━ Load: ui/sidepanel.js headless ━━━
+#   ✅ m16a ui/sidepanel.js imports headless
+# ━━━ Scenario 1: SW idle ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16b statusText NOT flipped to Extracting
+#   ✅ m16c Start Extraction button stays enabled
+#   ✅ m16d no error boundary triggered
+#   ✅ m16e zero raw chrome.runtime.sendMessage calls (B10-3)
+# ━━━ Scenario 2: MESSAGE_TIMEOUT ⇒ UI Idle, init resolves ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Failed to load stats: Error: MESSAGE_TIMEOUT: Background not responding
+#     at get_stats (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:251:30)
+#     at sendMessageWithTimeout (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:162:38)
+#     at loadStats (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/ui/sidepanel.js:780:13)
+#     at initialize (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/ui/sidepanel.js:238:15)
+#     at fireInit (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:225:45)
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:255:7
+# [GhostMap] Sidepanel initialized
+#   ✅ m16f initialize() resolved despite timeout (no hang)
+#   ✅ m16g UI stays Idle on timeout
+#   ✅ m16h Start button still enabled on timeout
+#   ✅ m16i error boundary NOT triggered by resync timeout
+#   ✅ m16j message listener still registered (init completed past the resync)
+# ━━━ Scenario 3: paused queue (user Stop) ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16k paused run NOT resynced as active
+#   ✅ m16l Resume stays enabled while paused
+#   ✅ pause offers Resume
+#   ✅ reopening never starts or resumes work
+# ━━━ Scenario 4: ACTIVE run ⇒ UI shows Extracting (M16 core) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16m statusText resynced to Extracting
+#   ✅ m16n Start Extraction button disabled (no duplicate start)
+#   ✅ m16o Stop button enabled
+#   ✅ m16p progress label shows the run
+#   ✅ m16q shimmer active
+#   ✅ m16r one bounded queue read
+#   ✅ m16s listen before the first read
+#   ✅ one stats timer
+# ━━━ Scenario 5: fresher push wins over resync ━━━
+#   ✅ m16t background listener captured
+# [GhostMap] Received message: email_scraping_finished
+#   ✅ m16u push flipped UI back to Idle
+#   ✅ m16v Start button re-enabled by push
+#   ✅ m16w Idle state NOT overwritten by stale resync afterwards
+# ━━━ Scenario 6: backoff-only ⇒ active (R2) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16x backoff-only run resynced as Extracting
+#   ✅ m16y Start button disabled during backoff window
+#   ✅ BH27 website-only preview
+#   ✅ BH27 preview updates while Export stays open
+#   ✅ BH27 quality follows the preview
+#   ✅ BH27 quality label follows the preview
+#   ✅ BH27 one stats read per refresh
+# file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:346
+# await polls[0]();
+#               ^
+# TypeError: polls[0] is not a function
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:346:15
+# Node.js v22.22.1
+# Subtest: tests/run-m16-sidepanel-run-resync-node.mjs
+not ok 4 - tests/run-m16-sidepanel-run-resync-node.mjs
+  ---
+  duration_ms: 377.974041
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+#   ✅ sorgente reale di startEmailScraping estratto da background/index.js
+# ━━━ S6: doppio start_email_scraping nella finestra TOCTOU ━━━
+# Test 1: secondo/terzo start durante la query DB del primo → single-flight
+#   ✅ primo start parte davvero
+#   ✅ primo start conta i 2 target validi
+#   ✅ secondo start (stesso tick) respinto already_running (S6 CORE)
+#   ✅ terzo start (tick dopo, DB ancora in volo) respinto already_running
+#   ✅ risposta already_running porta pending/active numerici (shape convenzionale)
+#   ✅ addJobsInBatches chiamato UNA SOLA volta (niente job duplicati)
+#   ✅ l'unica accodata copre entrambi i business
+# Test 2: dopo lo start il testimone passa alla guardia queue-status
+#   ✅ coda occupata → already_running (guardia esistente, non regredita)
+#   ✅ riporta i pending reali
+#   ✅ coda svuotata → nuovo start consentito (flag rilasciato dopo il successo)
+#   ✅ nessun addJobsInBatches dal tentativo respinto
+# Test 2b: coda pending senza worker → resumed senza query DB
+#   ✅ pending-only queue returns resumed
+#   ✅ forceRestartWorkers called once
+#   ✅ resume does not query businesses
+#   ✅ resume does not enqueue duplicate jobs
+#   ✅ resume re-arms email keepalive
+#   ✅ resume re-arms phase-2 heartbeat
+# Test 3: DB throw a metà start → throw onesto e flag rilasciato
+#   ✅ lo start fallito rilancia l'errore reale (mai mascherato da already_running)
+#   ✅ start successivo al fallimento parte (flag rilasciato dal finally)
+# Test 4: 0 candidati → no_targets, finestra riaperta per lo start dopo
+#   ✅ 0 candidati → status no_targets
+#   ✅ broadcast email_scraping_finished emesso
+#   ✅ nessun job accodato
+#   ✅ start successivo consentito (flag rilasciato sul percorso no_targets)
+# Test 5: struttura della guardia nel sorgente reale
+#   ✅ dichiarazione module-level `let _emailStartInFlight` presente in index.js
+#   ✅ la guardia è testata PRIMA del primo await reale (check sincrono)
+#   ✅ il flag è armato PRIMA del primo await reale (set sincrono, stesso tick del check)
+#   ✅ rilascio garantito in finally su ogni percorso d'uscita
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Results: 28 passed, 0 failed
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-s6-email-start-single-flight-node.mjs
+ok 5 - tests/run-s6-email-start-single-flight-node.mjs
+  ---
+  duration_ms: 38.9845
+  type: 'test'
+  ...
+1..39
+# tests 39
+# suites 0
+# pass 38
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 390.429833

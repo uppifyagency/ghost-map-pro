@@ -1,0 +1,89 @@
+68f0fd697675801863f5c3a75fb1d7d5bf4210dd pstack/stack-p11 pstack/stack-p17
+TAP version 13
+# === §5.1: ui/sidepanel-reset.js removed (with its test-only suite) ===
+#   PASS: ui/sidepanel-reset.js DOES NOT exist
+#   PASS: tests/sidepanel.test.js DOES NOT exist (tested only the dead module)
+#   PASS: tests/index.html no longer imports sidepanel.test.js (browser module graph stays loadable)
+#   PASS: NON-REGRESSION: resetAll still resets website extraction state inline (M7-MISS7 behavior kept)
+# === §5.2: parseXssiJson removed from detail-fetcher.js ===
+#   PASS: detail-fetcher.js has NO parseXssiJson declaration/call
+#   PASS: NON-REGRESSION: extractFieldsFromBody (the real parser) still present
+# === §5.3: checkForCaptcha ALIVE (census entry superseded by S10) ===
+#   PASS: area-search.js still CALLS CaptchaDetector.checkForCaptcha(
+# === §5.4: orphan sidepanel dispatcher cases removed ===
+#   PASS: sidepanel.js has NO case 'newBusiness'
+#   PASS: sidepanel.js has NO case 'emailFound'
+#   PASS: sidepanel.js has NO case 'emailScrapeProgress'
+#   PASS: sidepanel.js has NO case 'email_scrape_progress'
+#   PASS: sidepanel.js has NO case 'websiteProgress'
+#   PASS: sidepanel.js has NO case 'website_progress'
+#   PASS: sidepanel.js has NO case 'websiteExtractionComplete'
+#   PASS: sidepanel.js has NO case 'website_extraction_complete'
+#   PASS: sidepanel.js has NO case 'scrapingFailed'
+#   PASS: sidepanel.js has NO case 'scraping_failed'
+#   PASS: sidepanel.js has NO case 'statsUpdate'
+#   PASS: sidepanel.js has NO case 'stats_update'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'business_found'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'email_found'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'scraping_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'phase2_heartbeat'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'email_scraping_finished'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'website_extraction_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'website_extraction_finished'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'queue_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'queue_ready'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'reset_complete'
+#   PASS: NON-REGRESSION: SW still sends action: 'email_found'
+#   PASS: NON-REGRESSION: SW still sends action: 'scraping_progress'
+#   PASS: NON-REGRESSION: website-extractor still sends action: 'website_extraction_progress'
+# === §5.5: no-UI-sender SW handlers KEPT (product decision pending) ===
+#   PASS: background/index.js still handles case 'update_config'
+#   PASS: background/index.js still handles case 'export_urls'
+#   PASS: background/index.js still handles case 'get_failed_jobs'
+#   PASS: background/index.js still handles case 'retry_failed_jobs'
+#   PASS: background/index.js still handles case 'get_failed_businesses_count'
+#   PASS: background/index.js still handles case 'stop_website_extraction'
+#   PASS: background/index.js still handles case 'get_website_extraction_status'
+#   PASS: background/index.js still handles case 'get_businesses_without_website'
+#   PASS: background/index.js still handles case 'get_performance_stats'
+#   PASS: background/index.js still handles case 'drain_save_dead_letter'
+#   PASS: background/index.js still handles case 'api_get_key'
+#   PASS: background/index.js still handles case 'api_regenerate_key'
+#   PASS: background/index.js still handles case 'get_all_businesses'
+#   PASS: the 9 audit @deprecated annotations survive (got 9)
+#   PASS: the 4 census annotations present (got 4)
+# === §5.6: offscreenCreating shadow removed from background/index.js ===
+#   PASS: background/index.js has NO offscreenCreating declaration/use
+#   PASS: NON-REGRESSION: the REAL lock still lives in offscreen-manager.js
+# === §5.7: unreachable Cloudflare homepage branch removed from esv2 ===
+#   PASS: esv2 has NO isCloudflareChallenge(homepageHtml) re-check
+#   PASS: NON-REGRESSION: fetchWebsiteHTML still guards with isCloudflareChallenge(html)
+#   PASS: NON-REGRESSION: fetchWebsiteHTML still throws the accounted CLOUDFLARE_PROTECTED
+#   PASS: NON-REGRESSION: isCloudflareChallenge still exported (browser suite imports it)
+# === §5.8: duplicate parseHTMLInOffscreen removed from esv2 ===
+#   PASS: esv2 does NOT export parseHTMLInOffscreen
+#   PASS: background/index.js no longer imports parseHTMLInOffscreenModule
+#   PASS: NON-REGRESSION: the LIVE parser (local to index.js, 15s) still defined
+# === §5.9 / §5.10: deliberate keeps ===
+#   PASS: lib/EmailExtractor.js still exists (DEBT-1 canonical baseline)
+#   PASS: maps-state-watcher.js still defines getFirstValid (W1 dormant fallback intact)
+# === §5.11: phantom stats.withEmail removed from area-search.js ===
+#   PASS: area-search.js has NO withEmail
+#   PASS: NON-REGRESSION: withWebsite accumulator still applied
+#   PASS: NON-REGRESSION: withPhone accumulator still applied
+# === SUMMARY: 61 passed, 0 failed ===
+# Subtest: tests/run-census-dead-code-node.mjs
+ok 1 - tests/run-census-dead-code-node.mjs
+  ---
+  duration_ms: 39.385709
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 44.233834

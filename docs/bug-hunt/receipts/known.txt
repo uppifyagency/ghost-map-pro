@@ -1,0 +1,25 @@
+Area exit=1
+{"first":"started","second":"started","loops":2}
+AssertionError [ERR_ASSERTION]: Il secondo avvio deve essere respinto
+Queue exit=0
+5. Arm {"pending":0,"active":0,"backoff":1,"isPaused":true,"toasts":[{"message":"✓ Email extraction complete: 0 emails found","type":"success"}]}
+After timer, pending = 1
+Extraction exit=0
+1. Pause {"isRunning":true,"isPaused":true,"shouldStop":false}
+3. Wake {"isRunning":true,"isPaused":false,"shouldStop":false}
+4. Popup ["https://fixture.invalid/place"]
+Outcome exit=1
+8 { consecutiveLowYield: 0, consecutiveEmpty: 8, stop: 'empty' }
+9 no_results ✅ Area Search Complete!
+AssertionError [ERR_ASSERTION]: HonestOutcome
+Sync exit=1
+  enabled: true,
+  hasToken: true,
+  status: '⏭ Skipped: opportuni_disabled'
+verdict { result: 'FAIL', reason: 'EnabledButSkipped' }
+AssertionError [ERR_ASSERTION]: EnabledButSkipped
+Reset exit=1
+  announced: true,
+  survivors: [ 'https://alpha.example', 'https://beta.example' ]
+verdict { result: 'FAIL', reason: 'ResetAnnouncedWithSurvivors' }
+AssertionError [ERR_ASSERTION]: ResetAnnouncedWithSurvivors

@@ -1,0 +1,78 @@
+
+━━━ Load: ui/sidepanel.js headless ━━━
+  ✅ m16a ui/sidepanel.js imports headless
+
+━━━ Scenario 1: SW idle ⇒ UI Idle ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16b statusText NOT flipped to Extracting
+  ✅ m16c Start Extraction button stays enabled
+  ✅ m16d no error boundary triggered
+  ✅ m16e zero raw chrome.runtime.sendMessage calls (B10-3)
+
+━━━ Scenario 2: MESSAGE_TIMEOUT ⇒ UI Idle, init resolves ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Failed to load stats: Error: MESSAGE_TIMEOUT: Background not responding
+    at get_stats (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:251:30)
+    at sendMessageWithTimeout (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:162:38)
+    at loadStats (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/ui/sidepanel.js:780:13)
+    at initialize (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/ui/sidepanel.js:238:15)
+    at fireInit (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:225:45)
+    at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:255:7
+[GhostMap] Sidepanel initialized
+  ✅ m16f initialize() resolved despite timeout (no hang)
+  ✅ m16g UI stays Idle on timeout
+  ✅ m16h Start button still enabled on timeout
+  ✅ m16i error boundary NOT triggered by resync timeout
+  ✅ m16j message listener still registered (init completed past the resync)
+
+━━━ Scenario 3: paused queue (user Stop) ⇒ UI Idle ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16k paused run NOT resynced as active
+  ✅ m16l Resume stays enabled while paused
+  ✅ pause offers Resume
+  ✅ reopening never starts or resumes work
+
+━━━ Scenario 4: ACTIVE run ⇒ UI shows Extracting (M16 core) ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16m statusText resynced to Extracting
+  ✅ m16n Start Extraction button disabled (no duplicate start)
+  ✅ m16o Stop button enabled
+  ✅ m16p progress label shows the run
+  ✅ m16q shimmer active
+  ✅ m16r one bounded queue read
+  ✅ m16s listen before the first read
+  ✅ one stats timer
+
+━━━ Scenario 5: fresher push wins over resync ━━━
+  ✅ m16t background listener captured
+[GhostMap] Received message: email_scraping_finished
+  ✅ m16u push flipped UI back to Idle
+  ✅ m16v Start button re-enabled by push
+  ✅ m16w Idle state NOT overwritten by stale resync afterwards
+
+━━━ Scenario 6: backoff-only ⇒ active (R2) ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16x backoff-only run resynced as Extracting
+  ✅ m16y Start button disabled during backoff window
+  ✅ BH27 website-only preview
+  ✅ BH27 preview updates while Export stays open
+  ✅ BH27 quality follows the preview
+  ✅ BH27 quality label follows the preview
+  ✅ BH27 one stats read per refresh
+file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:346
+await polls[0]();
+              ^
+
+TypeError: polls[0] is not a function
+    at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-638lnlrf/app/tests/run-m16-sidepanel-run-resync-node.mjs:346:15
+
+Node.js v22.22.1

@@ -1,0 +1,35 @@
+---
+title: "Consultazione e integrazioni MV3"
+---
+stateDiagram-v2
+  s0: Richiesta interna
+  s1: Servizio pronto
+  s2: Messaggio respinto
+  s3: Avvio in corso
+  s4: Consultazione negata
+  s5: Consultazione ammessa
+  s6: Operazione fallita
+  s7: Iscrizioni lette
+  s8: Iscrizione registrata
+  s9: Iscrizione rimossa
+  s10: Risposta dati
+  s11: Record selezionati
+  s12: Pagina pronta
+  s13: Esportazione prodotta
+  [*] --> s0
+  s0 --> s1: verifichi disponibilità e origine
+  s0 --> s2: verifichi disponibilità e origine
+  s0 --> s3: verifichi disponibilità e origine
+  s1 --> s4: il servizio instrada la richiesta
+  s1 --> s5: il servizio instrada la richiesta
+  s1 --> s6: il servizio instrada la richiesta
+  s1 --> s7: il servizio instrada la richiesta
+  s1 --> s8: il servizio instrada la richiesta
+  s1 --> s9: il servizio instrada la richiesta
+  s1 --> s10: il servizio instrada la richiesta
+  s5 --> s11: filtri e ordini i record
+  s5 --> s6: leggi il dato
+  s5 --> s10: leggi il dato
+  s11 --> s12: applichi offset e limite
+  s12 --> s13: ricevi il risultato
+  s12 --> s10: ricevi il risultato

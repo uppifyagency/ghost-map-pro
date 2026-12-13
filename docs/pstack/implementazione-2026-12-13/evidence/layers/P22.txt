@@ -1,0 +1,163 @@
+3ed15ab086b57db133c54b2bbb988da7ac837feb pstack/stack-p21 pstack/stack-p22
+TAP version 13
+# (node:13696) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpb8un174u/lib/opportuni-auth.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpb8un174u/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: manual confirmation sends only metadata once to the displayed destination
+ok 1 - manual confirmation sends only metadata once to the displayed destination
+  ---
+  duration_ms: 17.956417
+  type: 'test'
+  ...
+# Subtest: consent revoked before click prevents sending and survives a stale click
+ok 2 - consent revoked before click prevents sending and survives a stale click
+  ---
+  duration_ms: 1.324375
+  type: 'test'
+  ...
+# Subtest: consent revoked during batch prevents sending and survives a stale click
+ok 3 - consent revoked during batch prevents sending and survives a stale click
+  ---
+  duration_ms: 1.54425
+  type: 'test'
+  ...
+# Subtest: token removed before click prevents sending and survives a stale click
+ok 4 - token removed before click prevents sending and survives a stale click
+  ---
+  duration_ms: 0.832583
+  type: 'test'
+  ...
+# Subtest: token removed during batch prevents sending and survives a stale click
+ok 5 - token removed during batch prevents sending and survives a stale click
+  ---
+  duration_ms: 1.385583
+  type: 'test'
+  ...
+# Subtest: token replaced before click prevents sending and survives a stale click
+ok 6 - token replaced before click prevents sending and survives a stale click
+  ---
+  duration_ms: 0.805208
+  type: 'test'
+  ...
+# Subtest: token replaced during batch prevents sending and survives a stale click
+ok 7 - token replaced during batch prevents sending and survives a stale click
+  ---
+  duration_ms: 0.903292
+  type: 'test'
+  ...
+# Subtest: destination changed before click prevents sending and survives a stale click
+ok 8 - destination changed before click prevents sending and survives a stale click
+  ---
+  duration_ms: 0.663875
+  type: 'test'
+  ...
+# Subtest: destination changed during batch prevents sending and survives a stale click
+ok 9 - destination changed during batch prevents sending and survives a stale click
+  ---
+  duration_ms: 1.418041
+  type: 'test'
+  ...
+# Subtest: editing one field cannot restore consent or a removed token
+ok 10 - editing one field cannot restore consent or a removed token
+  ---
+  duration_ms: 1.652333
+  type: 'test'
+  ...
+# Subtest: a network failure is one attempt without a success message
+ok 11 - a network failure is one attempt without a success message
+  ---
+  duration_ms: 1.077625
+  type: 'test'
+  ...
+# Subtest: no manual confirmation means no upload, even with a token and consent
+ok 12 - no manual confirmation means no upload, even with a token and consent
+  ---
+  duration_ms: 0.621875
+  type: 'test'
+  ...
+# Subtest: a remote plain HTTP endpoint cannot receive the bearer token
+ok 13 - a remote plain HTTP endpoint cannot receive the bearer token
+  ---
+  duration_ms: 0.774834
+  type: 'test'
+  ...
+# Subtest: a later endpoint save cannot hide a failed token write, even on a second click
+ok 14 - a later endpoint save cannot hide a failed token write, even on a second click
+  ---
+  duration_ms: 1.0175
+  type: 'test'
+  ...
+# (node:13705) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpb8un174u/lib/opportuni-auth.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpb8un174u/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: extractPlaceId pulls hex CID from canonical Maps URL
+ok 15 - extractPlaceId pulls hex CID from canonical Maps URL
+  ---
+  duration_ms: 0.864416
+  type: 'test'
+  ...
+# Subtest: extractPlaceId returns null for empty input
+ok 16 - extractPlaceId returns null for empty input
+  ---
+  duration_ms: 0.066
+  type: 'test'
+  ...
+# Subtest: extractPlaceId falls back to encoded place identifier
+ok 17 - extractPlaceId falls back to encoded place identifier
+  ---
+  duration_ms: 0.252333
+  type: 'test'
+  ...
+# Subtest: deidentifyBusiness drops PII keys
+ok 18 - deidentifyBusiness drops PII keys
+  ---
+  duration_ms: 0.60975
+  type: 'test'
+  ...
+# Subtest: buildSyncPayload de-identifies + drops entries without place_id
+ok 19 - buildSyncPayload de-identifies + drops entries without place_id
+  ---
+  duration_ms: 0.518875
+  type: 'test'
+  ...
+# Subtest: syncToOpportuni skips when CONFIG.opportuni.enabled is false (default)
+ok 20 - syncToOpportuni skips when CONFIG.opportuni.enabled is false (default)
+  ---
+  duration_ms: 0.393542
+  type: 'test'
+  ...
+# Subtest: syncToOpportuni POSTs payload when enabled + token set
+ok 21 - syncToOpportuni POSTs payload when enabled + token set
+  ---
+  duration_ms: 0.422375
+  type: 'test'
+  ...
+# Subtest: syncToOpportuni throws on HTTP error
+ok 22 - syncToOpportuni throws on HTTP error
+  ---
+  duration_ms: 0.345875
+  type: 'test'
+  ...
+# Subtest: canonical Maps rows with the same slug keep distinct CIDs and original keys
+ok 23 - canonical Maps rows with the same slug keep distinct CIDs and original keys
+  ---
+  duration_ms: 0.712834
+  type: 'test'
+  ...
+# Subtest: a malformed CID never becomes the valid hex prefix
+ok 24 - a malformed CID never becomes the valid hex prefix
+  ---
+  duration_ms: 0.455083
+  type: 'test'
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 134.19675

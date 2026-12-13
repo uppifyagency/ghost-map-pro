@@ -1,0 +1,46 @@
+---
+title: "Ricerca conclusa o interrotta"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HonestOutcome
+    lg1: Path to the HonestOutcome bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Ricerca in corso
+  s1: Errore
+  s2: Completata
+  s3: Interrotta
+  s4: Lotti vuoti consecutivi
+  s5: Resa bassa
+  s6: Saturata
+  s7: Stop dopo otto lotti vuoti
+  s8: Titolo di successo senza risultati
+  [*] --> s0
+  s0 --> s1: fine ciclo
+  s0 --> s2: fine ciclo
+  s0 --> s3: fine ciclo
+  s0 --> s4: lotto senza schede
+  s0 --> s5: poche aziende nuove
+  s4 --> s0: sopra la soglia
+  s4 --> s5: poche aziende nuove
+  s4 --> s1: fine ciclo
+  s4 --> s2: fine ciclo
+  s4 --> s3: fine ciclo
+  s4 --> s4: lotto senza schede
+  s5 --> s0: sopra la soglia
+  s5 --> s1: fine ciclo
+  s5 --> s2: fine ciclo
+  s5 --> s3: fine ciclo
+  s5 --> s4: lotto senza schede
+  s5 --> s6: poche aziende nuove
+  s4 --> s6: poche aziende nuove
+  s4 --> s7: lotto senza schede
+  s7 --> s8: leggi il riepilogo
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s4 bugPath
+  class s7 bugPath
+  class s8 breaks
+  class s8 bugPath

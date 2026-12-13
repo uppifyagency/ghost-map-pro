@@ -1,0 +1,17 @@
+[
+  [
+    "IF row THEN \"ready\" ELSE \"early\"",
+    "\"ready\"",
+    "NoOrphan"
+  ],
+  [
+    "IF scenario = \"same\" /\\ keys # {} THEN",
+    "IF FALSE THEN",
+    "SameCid"
+  ],
+  [
+    "target # \"none\" /\\ site # \"new\"",
+    "target # \"none\"",
+    "ChangedSite"
+  ]
+]

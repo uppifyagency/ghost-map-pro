@@ -1,0 +1,49 @@
+tests/run-atp-low-lc1-w1-w2-br4-node.mjs exit=0
+Passed: 15  Failed: 0
+tests/run-autoscaler-pure-logic-node.mjs exit=0
+28/28 passed
+tests/run-export-api-limit-clamp-node.mjs exit=0
+Passed: 12
+tests/run-export-api-status-filter-bug5-node.mjs exit=0
+=== SUMMARY: 13 passed, 0 failed ===
+tests/run-fullput-race-bug4-node.mjs exit=0
+✅ PASS — 46 passed, 0 failed
+tests/run-h01-strip-on-question-node.mjs exit=0
+57/57 passed
+tests/run-jobqueue-pure-logic-node.mjs exit=0
+24/24 passed
+tests/run-m16-sidepanel-run-resync-node.mjs exit=0
+Passed: 30  Failed: 0
+tests/run-m9-m10-settings-clamp-boundaries-node.mjs exit=0
+Passed: 25
+tests/run-new1-settings-key-node.mjs exit=0
+Passed: 19
+tests/run-phantom-config-family-node.mjs exit=0
+Passed: 26
+tests/run-r2-keepalive-backoff-resume-node.mjs exit=0
+Results: 37 passed, 0 failed
+tests/run-reviews-count-bug2-node.mjs exit=0
+Passed: 21  Failed: 0
+tests/run-s11-failed-modal-slim-payload-node.mjs exit=0
+Passed: 41  Failed: 0
+tests/run-s12-export-api-csv-parity-node.mjs exit=0
+Passed: 23
+tests/run-website-extractor-already-running-idx01-node.mjs exit=0
+=== SUMMARY: 5 passed, 0 failed ===
+tests/run-website-extractor-circuit-breaker-node.mjs exit=0
+tests/run-website-extractor-sorry-node.mjs exit=0
+Passed: 39
+tests/run-website-extractor-state-eviction-safe-node.mjs exit=0
+tests/run-icp-campaign-node.mjs exit=0
+  ok   icp-geo-enrich.test.mjs  (33 assertions)
+  ok   icp-region-filter.test.mjs  (23 assertions)
+  ok   icp-gate-audit.test.mjs  (12 assertions)
+  ok   icp-province-matrix.test.mjs  (13 assertions)
+  ok   icp-area-run.test.mjs  (7 assertions)
+  ok   icp-campaign-run.test.mjs  (8 assertions)
+  ok   icp-site-signals.test.mjs  (23 assertions)
+  ok   icp-vies-identity.test.mjs  (17 assertions)
+  ok   icp-cert-funnel.test.mjs  (17 assertions)
+  ok   icp-merge-exports.test.mjs  (9 assertions)
+  ok   icp-mail-list.test.mjs  (17 assertions)
+=== RESULT ===  passed=11  failed=0

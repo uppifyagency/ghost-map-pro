@@ -1,0 +1,32 @@
+[
+  [
+    "Reject == /\\ phase = \"starting\" /\\ phase' = \"refused\" /\\ locked' = FALSE",
+    "Reject == /\\ phase = \"starting\" /\\ phase' = \"refused\" /\\ locked' = TRUE",
+    "ReleaseOwner"
+  ],
+  [
+    "result' = \"error\"",
+    "result' = \"empty\"",
+    "ExplicitRefusal"
+  ],
+  [
+    "visible' = visible",
+    "visible' = visible + 1",
+    "HonestProgress"
+  ],
+  [
+    "IF email THEN \"ok\"",
+    "IF email THEN \"empty\"",
+    "AccuratePatch"
+  ],
+  [
+    "IF summaries = 0 THEN 1 ELSE summaries",
+    "summaries + 1",
+    "OneSummary"
+  ],
+  [
+    "-> \"partial\"",
+    "-> \"success\"",
+    "HonestSummary"
+  ]
+]

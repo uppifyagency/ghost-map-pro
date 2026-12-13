@@ -1,0 +1,43 @@
+First 0 source      First.csv  (1 rows)
+
+in region   1  →  regional.csv
+excluded    0  →  regional.csv.excluded.csv
+
+by province
+       0  PC  Provincia di Piacenza
+       0  PR  Provincia di Parma
+       0  RE  Provincia di Reggio Emilia
+       0  MO  Provincia di Modena
+       1  BO  Città Metropolitana di Bologna
+       0  FE  Provincia di Ferrara
+       0  RA  Provincia di Ravenna
+       0  FC  Provincia di Forlì-Cesena
+       0  RN  Provincia di Rimini
+
+province resolved via
+       1  Province (code)
+   wrote     1  split/BO-Bologna.csv 
+Slow 0 source      Slow.csv  (1 rows)
+Fast exit 2
+
+in region   1  →  regional.csv
+excluded    0  →  regional.csv.excluded.csv
+
+by province
+       0  PC  Provincia di Piacenza
+       0  PR  Provincia di Parma
+       0  RE  Provincia di Reggio Emilia
+       0  MO  Provincia di Modena
+       1  BO  Città Metropolitana di Bologna
+       0  FE  Provincia di Ferrara
+       0  RA  Provincia di Ravenna
+       0  FC  Provincia di Forlì-Cesena
+       0  RN  Provincia di Rimini
+
+province resolved via
+       1  Province (code)
+   wrote     1  split/BO-Bologna.csv 
+regional.csv Title,Province
+Slow,BO
+split/BO-Bologna.csv Title,Province
+Slow,BO

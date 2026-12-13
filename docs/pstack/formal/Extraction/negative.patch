@@ -1,0 +1,11 @@
+--- Extraction.tla	2026-12-12 19:04:46
++++ negative/Extraction.tla	2026-12-12 19:05:28
+@@ -47,7 +47,7 @@
+ TabEmpty == /\ phase = "tab" /\ phase' = "merge"
+             /\ UNCHANGED <<paused,intent,email,fault,status>>
+ Commit == /\ phase = "merge" /\ phase' = "end"
+-          /\ status' = IF email THEN "ok" ELSE IF fault THEN "error" ELSE "empty"
++          /\ status' = IF email THEN "empty" ELSE IF fault THEN "error" ELSE "empty"
+           /\ UNCHANGED <<paused,intent,email,fault>>
+ End == /\ phase \in {"end","retry"} /\ UNCHANGED vars
+ Next == Pause \/ Resume \/ Stop \/ Evict \/ Wake \/ Drain \/ Popup \/ NotFound

@@ -1,0 +1,15 @@
+[campaign 2026-12-12 18:08:38] profile      /Users/vladvrinceanu/.t3/scratch/ghost-map-1d362ad.hV9083/fixture
+[campaign 2026-12-12 18:08:38] state        /Users/vladvrinceanu/.t3/scratch/ghost-map-1d362ad.hV9083/fixture/campaign-state.json
+[campaign 2026-12-12 18:08:38] tier         T1  (9 keywords, 1 per run)
+[campaign 2026-12-12 18:08:38] work units   9 to run of 9
+[campaign 2026-12-12 18:08:38] sourcing cap 180 min per unit
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [fotovoltaico]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [impianti elettrici]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [serramenti]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [infissi]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [ristrutturazioni]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [impianti termoidraulici]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [formazione professionale]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [piscine]
+[campaign 2026-12-12 18:08:38]   would source Rimini (radius 25 km) x [arredamento su misura]
+[campaign 2026-12-12 18:08:38]   would then run phase 2 once (cap 600 min) and export to /Users/vladvrinceanu/Desktop/ghost-map-pro/icp-emilia-romagna.csv

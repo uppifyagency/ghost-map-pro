@@ -1,0 +1,13 @@
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-9fj79ei0
+Api 0 OK
+Area 1 SingleLoop
+Campaign 0 OK
+Discovery 0 OK
+Extraction 1 PauseSurvivesWake
+Lifecycle 0 OK
+Outcome 1 HonestOutcome
+Pipeline 0 OK
+Queue 1 NoPrematureFinish
+Reset 1 TruthfulToast
+Store 0 OK
+Sync 1 EnabledHonored

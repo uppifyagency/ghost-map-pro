@@ -1,0 +1,82 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -8910249266988860920 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 33121] (Mac OS X 27.0 aarch64, Eclipse Adoptium 25.0.5 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/vladvrinceanu/.t3/scratch/ghost-map-1d362ad.hV9083/models/Outcome/Outcome.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-q19Ip8/statechart-W8iZQz/tmp-verdict-1/Naturals.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-q19Ip8/statechart-W8iZQz/tmp-verdict-1/FiniteSets.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-q19Ip8/statechart-W8iZQz/tmp-verdict-1/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Outcome
+Starting... (2026-12-12 19:14:02)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-12 19:14:02.
+Error: Invariant HonestOutcome is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ low = 0
+/\ empty = 0
+/\ alert = "none"
+/\ reason = "run"
+
+State 2: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 1
+/\ alert = "none"
+/\ reason = "run"
+
+State 3: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 2
+/\ alert = "none"
+/\ reason = "run"
+
+State 4: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 3
+/\ alert = "none"
+/\ reason = "run"
+
+State 5: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 4
+/\ alert = "none"
+/\ reason = "run"
+
+State 6: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 5
+/\ alert = "none"
+/\ reason = "run"
+
+State 7: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 6
+/\ alert = "none"
+/\ reason = "run"
+
+State 8: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 7
+/\ alert = "none"
+/\ reason = "run"
+
+State 9: <Empty line 6, col 10 to line 7, col 65 of module Outcome>
+/\ low = 0
+/\ empty = 8
+/\ alert = "none"
+/\ reason = "no_results"
+
+State 10: <Display line 12, col 12 to line 13, col 76 of module Outcome>
+/\ low = 0
+/\ empty = 8
+/\ alert = "completed"
+/\ reason = "no_results"
+
+229 states generated, 144 distinct states found, 20 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 4).
+Finished in 00s at (2026-12-12 19:14:02)
+

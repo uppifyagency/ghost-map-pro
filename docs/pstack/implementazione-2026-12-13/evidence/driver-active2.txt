@@ -1,0 +1,49 @@
+empty 0 11:59:55 repo         /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-_mae_uvf/app
+11:59:55 extension id abmbnckijkolckhkpmgoknfcdnkonkeh
+11:59:55 profile      /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/profile (persistent — DB carries over)
+11:59:55 run config   {"city":"Rimini","radiusKm":25,"keywords":["fotovoltaico","serramenti"],"spacingKm":8,"parallelTabs":6,"port":63907,"out":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/result.csv","maxMinutes":30,"consent":"reject","swLog":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/worker.log","scrapeSites":1,"extractWebsites":1,"websiteMinutes":1,"scrapeMinutes":1,"profile":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/profile","skipSourcing":1}
+11:59:55 sw cache     no Default/Service Worker to purge
+11:59:55 chrome       Chrome/131.0.6778.204
+Chrome 131 loaded via --load-extension abmbnckijkolckhkpmgoknfcdnkonkeh
+11:59:56 loaded ext   abmbnckijkolckhkpmgoknfcdnkonkeh
+11:59:56 sw console   capturing to /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/worker.log
+11:59:59 build        verified — 46 extension scripts match disk
+11:59:59 consent      no wall shown
+11:59:59 ext target   page chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/welcome.html
+11:59:59 panel target 97D1952B273F69C7B5BC518283789874 chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/sidepanel.html
+11:59:59 page ready   {"href":"chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/sidepanel.html","hasChrome":true,"rid":"abmbnckijkolckhkpmgoknfcdnkonkeh"}
+11:59:59 sw ping      {"success":true,"saved":1,"duplicates":0,"errors":0,"quotaFailures":0}
+11:59:59 phase1       skipped by --skipSourcing 1
+11:59:59 websites     starting 9ab7003e-7915-402b-89cb-93be7fc8ed86
+12:00:04 websites     processed=0/0 found=0 outcome=empty
+12:00:04 phase2 start {"status":"no_targets","batchId":"fa47e212-7ad1-4645-9010-a6f46b3f5e47","count":0,"reason":"no_scrapable_websites"}
+12:00:04 phase2 stats {"total":1,"withEmail":0,"withPhone":0,"withWebsite":1,"scraped":1,"pending":0,"failed":1,"succeeded":0,"emailDiscoveryRate":0,"successRatePercent":0,"avgEmailsPerBusiness":"0.0","avgScrapingTimeSeconds":0,"cloudflareBlocks":0,"totalEmailCount":0,"storageSizeMB":1.2,"storageQuotaMB":569150.5,"storageUsedPercent":0,"queue":0,"active":0,"queueStats":{"processed":0,"succeeded":0,"failed":0,"retried":0,"dedupSkipped":0}}
+12:00:04 csv written  /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-vpl4mck5/result.csv 1 rows, 0 discarded (sourcing skipped)
+12:00:04 sw console   79 lines captured
+12:00:04 chrome exited 0
+
+empty ['skipped_invalid_url']
+paused 3 12:00:05 repo         /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-_mae_uvf/app
+12:00:05 extension id abmbnckijkolckhkpmgoknfcdnkonkeh
+12:00:05 profile      /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/profile (persistent — DB carries over)
+12:00:05 run config   {"city":"Rimini","radiusKm":25,"keywords":["fotovoltaico","serramenti"],"spacingKm":8,"parallelTabs":6,"port":63930,"out":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/result.csv","maxMinutes":30,"consent":"reject","swLog":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/worker.log","scrapeSites":1,"extractWebsites":1,"websiteMinutes":1,"scrapeMinutes":1,"profile":"/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/profile","skipSourcing":1}
+12:00:05 sw cache     no Default/Service Worker to purge
+12:00:06 chrome       Chrome/131.0.6778.204
+Chrome 131 loaded via --load-extension abmbnckijkolckhkpmgoknfcdnkonkeh
+12:00:07 loaded ext   abmbnckijkolckhkpmgoknfcdnkonkeh
+12:00:07 sw console   capturing to /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/worker.log
+12:00:10 build        verified — 46 extension scripts match disk
+12:00:10 consent      no wall shown
+12:00:10 ext target   page chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/welcome.html
+12:00:10 panel target 599D006D70A0EBB919C443CC68A74E63 chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/sidepanel.html
+12:00:10 page ready   {"href":"chrome-extension://abmbnckijkolckhkpmgoknfcdnkonkeh/ui/sidepanel.html","hasChrome":true,"rid":"abmbnckijkolckhkpmgoknfcdnkonkeh"}
+12:00:10 sw ping      {"status":"paused"}
+12:00:10 phase1       skipped by --skipSourcing 1
+12:00:10 websites     starting e9db3b8f-5af9-4b4a-b61c-3c15d3c02183
+12:00:15 websites     processed=0/0 found=0 outcome=empty
+12:00:15 phase2 stats {"total":2,"withEmail":0,"withPhone":0,"withWebsite":2,"scraped":0,"pending":2,"failed":0,"succeeded":0,"emailDiscoveryRate":0,"successRatePercent":0,"avgEmailsPerBusiness":"0.0","avgScrapingTimeSeconds":0,"cloudflareBlocks":0,"totalEmailCount":0,"storageSizeMB":1.2,"storageQuotaMB":569150.5,"storageUsedPercent":0,"queue":1,"active":1,"queueStats":{"processed":0,"succeeded":0,"failed":0,"retried":0,"dedupSkipped":0}}
+12:00:15 csv written  /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-cli-0bx8nr8g/result.csv 2 rows, 0 discarded (PARTIAL: email paused by user)
+12:00:15 sw console   172 lines captured
+12:00:15 chrome exited 0
+
+paused ['pending', 'pending']

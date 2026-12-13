@@ -1,0 +1,6 @@
+P09 3e549db test(area-search): reproduce overlapping starts and late work after Stop
+P09 9c32abf fix(area-search): reserve starts and drain the loop before restart
+P10 a17f1bc test(area-search): reproduce lost coverage and skipped campaign retries
+P10 106e9cc fix(area-search): persist coverage and retry unconfirmed campaign units
+tree a182ace7539014bd583c2d481aa8b5c9e89f3266
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnknauul/app

@@ -1,0 +1,103 @@
+8148fbc9eb0cd5a4587a003ec77716070e7acc3a pstack/p01-ghost pstack/p02-ghost
+TAP version 13
+# W1 — social merge UNION for arrays, found-wins for scalars
+#   ✅ w1a mergeSocialMaps SSOT exported
+#   ✅ w1b array subset re-scrape KEEPS the previously-acquired URL
+#   ✅ w1c intra-job array accumulation unions (no loss, deduped)
+#   ✅ w1d scalar-vs-scalar: found still wins (BUG-3.5 preserved)
+#   ✅ w1e single-sided platforms preserved (BUG-3.2 preserved)
+#   ✅ w1f mixed scalar-existing + array-found unions & dedups
+# W2 — enrichment requires the original row
+#   ✅ w2a enrichment uses the physical key
+#   ✅ w2b the existing-row writer passes no fallback
+# BR-4 — post-save drain re-enqueues instead of losing the payload
+# [Ghost Map] [RETRY] drained k1 via post-save hook (waited 0ms)
+#   ✅ br4a takeIfReady drops the entry (size 0 after take)
+#   ✅ br4b taken payload carries the fields
+#   ✅ br4c re-enqueue restores the entry (size 1)
+#   ✅ br4-guard post-save drain found
+#   ✅ br4d drain catch re-enqueues the payload
+#   ✅ br4e shared onRetry handler referenced at >= 2 sites (found 3)
+# ────────────────────────────────
+# Passed: 14  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-atp-low-lc1-w1-w2-br4-node.mjs
+ok 1 - tests/run-atp-low-lc1-w1-w2-br4-node.mjs
+  ---
+  duration_ms: 38.547083
+  type: 'test'
+  ...
+# ━━━ Static: observer.js _maybeFireDetailFetch forwarding ━━━
+#   ✅ forwarding block located
+#   ✅ forwards reviewCount with != null guard (0 reviews is a value)
+#   ✅ forwards hoursRaw (truthy guard, mirrors merge)
+#   ✅ forwards hoursDaysFound with != null guard (0 days is a value)
+#   ✅ original 4-field whitelist untouched
+#   ✅ EXP-01 coords forwarding untouched
+#   ✅ detail-fetcher still extracts reviewCount
+#   ✅ detail-fetcher still extracts hoursRaw
+#   ✅ detail-fetcher still extracts hoursDaysFound
+# ━━━ Static: lib/enrichmentMerge.js computeEnrichmentPatch consumers ━━━
+#   ✅ index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateExistingBusiness (atomic)
+#   ✅ merge consumes f.reviewCount (hole-filling guard intact)
+#   ✅ merge consumes f.hoursRaw (hole-filling guard intact)
+#   ✅ merge consumes f.hoursDaysFound (hole-filling guard intact)
+#   ✅ hours telemetry still keyed on f.hoursRaw (stays in index.js _doEnrichmentMerge)
+#   ✅ merge type-guards f.reviewCount (number, finite, >= 0 — formula-injection hardening)
+#   ✅ merge type-guards f.hoursDaysFound (number, finite)
+# ━━━ Real module: generateCSV (fallbacks ROLLED BACK) ━━━
+#   ✅ Reviews and Opening Hours columns exist (no schema change)
+#   ✅ column count = 57 (BUG-8 raw-P.IVA + W2 order-online/creditCards appended; no DEBT-CSV-1 near-dupes)
+#   ✅ detail-only row: reviewCount does NOT surface in Reviews (rollback)
+#   ✅ detail-only row: hoursRaw does NOT surface in Opening Hours (raw JSPB slice)
+#   ✅ card-wins row: card reviews kept (55, not 999)
+#   ✅ card-wins row: card openingHours kept
+#   ✅ zero-reviews row: historical 0 → empty cell, detail 777 NOT surfaced
+#   ✅ neither row: Reviews cell empty
+#   ✅ neither row: Opening Hours cell empty
+# ━━━ Static: lib/ExportAPI.js exportAsCSV Reviews (rollback) ━━━
+#   ✅ ExportAPI has no reviewCount fallback and delegates CSV to generateCSV
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Passed: 26
+# Failed: 0
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-debt-csv1-detail-fields-node.mjs
+ok 2 - tests/run-debt-csv1-detail-fields-node.mjs
+  ---
+  duration_ms: 41.0965
+  type: 'test'
+  ...
+#   ✅ _doEnrichmentMerge source extracted from index.js
+#   ✅ _doEnrichmentMerge applies computeEnrichmentPatch inside updateExistingBusiness (atomic, BUG-4 inverse)
+# === EXP-01: coords fill holes (real merge policy) ===
+#   ✅ latitude filled when absent
+#   ✅ longitude filled when absent
+#   ✅ coords filled when keys entirely missing (== null covers undefined)
+# === EXP-01: existing coords are NEVER overwritten (fill-holes) ===
+#   ✅ existing latitude preserved
+#   ✅ existing longitude preserved
+# === EXP-01: invalid coords rejected at the SW trust boundary ===
+#   ✅ string coords rejected
+#   ✅ NaN latitude rejected
+#   ✅ out-of-range coords rejected
+# === EXP-01: observer propagates coords on both enrichment paths ===
+#   ✅ detail-fetch path maps ids.lat → fields.latitude
+#   ✅ detail-panel path adds URL coords
+#   ✅ panel coords added AFTER the not-populated gate (defer semantics intact)
+#   ✅ exporter radius filter consumes b.latitude/b.longitude (name contract)
+# === SUMMARY: 14 passed, 0 failed ===
+# Subtest: tests/run-enrichment-coords-exp01-node.mjs
+ok 3 - tests/run-enrichment-coords-exp01-node.mjs
+  ---
+  duration_ms: 41.312292
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 125.959375

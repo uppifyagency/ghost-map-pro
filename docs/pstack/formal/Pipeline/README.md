@@ -1,0 +1,5 @@
+# Dalla scoperta al file
+
+Una riga e tre classi geografiche. [Le fasi](../../../../ui/sidepanel.js#L425) sono navigabili con dati disponibili, inclusa l’esportazione prima della ricerca email. Maps rappresenta un salvataggio già riuscito, Import una [riga con sito](../../../../background/index.js#L1609), Website il recupero del sito, Scrape la conclusione dalla fase Extract, Retry il ritorno tra i candidati. La coda effettiva può terminare anche fuori da Extract, vedi [Queue](../Queue/README.md).
+
+OnlyAfterData vieta una navigazione prematura. Radius e KeepUnknown controllano il filtro del [CSV](../../../../background/data-exporter.js#L239). MailRequired richiede un indirizzo per il [Markdown](../../../../background/data-exporter.js#L504). Un indirizzo qui è già ripulito e valido. L’esito è quello dell’ultimo comando, non viene azzerato al cambio schermata. La proiezione raggruppa le classi geografiche. Nessuna cancellazione in parallelo, download fallito, interazione durante il debounce o garanzia di consegna sul disco. Vedi le prove F07 e F12–F14.

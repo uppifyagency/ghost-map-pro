@@ -1,0 +1,56 @@
+---
+title: "Ricerca per area - avvio, lotti e recupero"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks SingleLoop
+    lg1: Path to the SingleLoop bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Configurazione
+  s1: Ricerca del centro
+  s2: Avvio respinto
+  s3: Ricerca attiva
+  s4: Due richieste in attesa
+  s5: Arresto richiesto
+  s6: Pausa richiesta durante il lotto
+  s7: Primo ciclo partito, seconda richiesta pendente
+  s8: Ripristino della sessione
+  s9: Chiusura e riepilogo
+  s10: Due cicli sulla stessa griglia
+  s11: Ricerca terminata
+  s12: Pausa tra lotti
+  [*] --> s0
+  s0 --> s1: avvia
+  s0 --> s2: parametri non validi
+  s1 --> s2: centro assente
+  s1 --> s3: centro trovato
+  s1 --> s4: avvia da un altro contesto
+  s3 --> s5: stop
+  s3 --> s6: pausa
+  s3 --> s8: riavvio del worker
+  s4 --> s7: centro trovato
+  s5 --> s9: chiudi il lotto or soglia di arresto raggiunta
+  s6 --> s3: riprendi
+  s6 --> s5: stop
+  s6 --> s8: riavvio del worker
+  s7 --> s10: arriva anche il secondo centro
+  s8 --> s3: ripristina il cursore
+  s9 --> s11: pubblica esito e termina
+  s6 --> s12: chiudi le schede e conta il lotto
+  s3 --> s12: pausa
+  s8 --> s12: ripristina il cursore
+  s12 --> s3: riprendi
+  s12 --> s8: riavvio del worker
+  s12 --> s5: stop
+  s3 --> s9: soglia di arresto raggiunta or fine griglia
+  s6 --> s9: soglia di arresto raggiunta
+  s12 --> s9: fine griglia
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s7 bugPath
+  class s10 breaks
+  class s10 bugPath

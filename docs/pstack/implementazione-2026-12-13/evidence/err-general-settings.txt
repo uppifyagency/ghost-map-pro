@@ -1,0 +1,187 @@
+TAP version 13
+# Subtest: valid saved preferences survive opening and saving unchanged
+not ok 1 - valid saved preferences survive opening and saving unchanged
+  ---
+  duration_ms: 6.547792
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:78:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   {
+    -     ghostMapSettings: {
+    -       maxConcurrent: 1,
+    -       rateLimit: 12,
+    -       timeout: 30
+    -     }
+    -   }
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      ghostMapSettings:
+        rateLimit: 12
+        maxConcurrent: 1
+        timeout: 30
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:83:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: Cancel discards 4 and a timeout-only save keeps concurrency at 1
+not ok 2 - Cancel discards 4 and a timeout-only save keeps concurrency at 1
+  ---
+  duration_ms: 1.230667
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:88:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   {
+    -     ghostMapSettings: {
+    -       maxConcurrent: 1,
+    -       rateLimit: 12,
+    -       timeout: 30
+    -     }
+    -   }
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      ghostMapSettings:
+        rateLimit: 12
+        maxConcurrent: 1
+        timeout: 30
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:93:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: out-of-range, empty and fractional inputs never reach storage or the worker
+ok 3 - out-of-range, empty and fractional inputs never reach storage or the worker
+  ---
+  duration_ms: 5.174167
+  type: 'test'
+  ...
+# Subtest: a fresh profile keeps the 1200 ms mean delay when only the timeout changes
+not ok 4 - a fresh profile keeps the 1200 ms mean delay when only the timeout changes
+  ---
+  duration_ms: 1.668625
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:121:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   {
+    -     ghostMapSettings: {
+    -       maxConcurrent: 5,
+    -       rateLimit: 50,
+    -       timeout: 120
+    -     }
+    -   }
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      ghostMapSettings:
+        rateLimit: 50
+        maxConcurrent: 5
+        timeout: 120
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:126:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: legacy values follow worker limits without a write on open, newer settings win on reopen
+ok 5 - legacy values follow worker limits without a write on open, newer settings win on reopen
+  ---
+  duration_ms: 0.861292
+  type: 'test'
+  ...
+# Subtest: a negative or missing worker acknowledgement keeps the editor open without saving
+ok 6 - a negative or missing worker acknowledgement keeps the editor open without saving
+  ---
+  duration_ms: 3.143458
+  type: 'test'
+  ...
+# Subtest: a late reply to panel A cannot overwrite a newer save from panel B
+not ok 7 - a late reply to panel A cannot overwrite a newer save from panel B
+  ---
+  duration_ms: 5.946709
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:156:1'
+  failureType: 'cancelledByParent'
+  error: 'Promise resolution is still pending but the event loop has already resolved'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    process.emit (node:events:519:28)
+  ...
+# Subtest: overlapping saves wait for storage before applying in order
+not ok 8 - overlapping saves wait for storage before applying in order
+  ---
+  duration_ms: 0
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:179:1'
+  failureType: 'cancelledByParent'
+  error: 'Promise resolution is still pending but the event loop has already resolved'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    process.emit (node:events:519:28)
+  ...
+# Subtest: a failed write leaves the live values unchanged and permits retry
+not ok 9 - a failed write leaves the live values unchanged and permits retry
+  ---
+  duration_ms: 0
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:198:1'
+  failureType: 'cancelledByParent'
+  error: 'Promise resolution is still pending but the event loop has already resolved'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    process.emit (node:events:519:28)
+  ...
+# Subtest: only explicit complete valid saves persist, temporary updates still clamp
+not ok 10 - only explicit complete valid saves persist, temporary updates still clamp
+  ---
+  duration_ms: 0
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-general-settings-node.mjs:217:1'
+  failureType: 'cancelledByParent'
+  error: 'Promise resolution is still pending but the event loop has already resolved'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    process.emit (node:events:519:28)
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 3
+# fail 3
+# cancelled 4
+# skipped 0
+# todo 0
+# duration_ms 28.016541

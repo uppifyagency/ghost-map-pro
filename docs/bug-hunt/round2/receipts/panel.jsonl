@@ -1,0 +1,12 @@
+{"event":"runtime","scenario":"preferences","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"initial","display":[12,1,30],"valid":[true,true,true],"saved":{"maxConcurrent":1,"rateLimit":12,"timeout":30}}
+{"event":"reopened","display":[12,4,30],"valid":[true,true,true],"saved":{"maxConcurrent":1,"rateLimit":12,"timeout":30}}
+{"event":"save-timeout-only","display":[12,4,45],"valid":[true,true,true],"saved":{"maxConcurrent":4,"rateLimit":12,"timeout":45},"live":4,"ceiling":5}
+{"event":"invalid-after-reload","display":[12,8,45],"valid":[true,false,true],"saved":{"maxConcurrent":8,"rateLimit":12,"timeout":45},"live":5}
+{"event":"runtime","scenario":"quality","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"no-attempt","pending":1,"scraped":0,"text":"✅\n                No failed businesses - all scraping successful!"}
+{"event":"quality","before":{"score":"30%","label":"Needs Improvement","email":"0","phone":"0","total":"1","website":"1"},"live":{"score":"30%","label":"Needs Improvement","email":"1","phone":"1","total":"2","website":"2"},"reopened":{"score":"65%","label":"Good Quality","email":"1","phone":"1","total":"2","website":"2"}}
+{"event":"runtime","scenario":"failed export","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"failed-links","links":[{"title":"Skipped","site":"https://box.com.example","maps":"https://www.google.com/maps/place/Skipped?cid=0x5%3A0x6","target":"www.google.com"},{"title":"one.example","site":"https://one.example","maps":"https://import://one.example/2c0a6246","target":"import"}]}
+{"event":"skipped-reason","main":"skipped_invalid_url","failed":"Scraped but no email found"}
+{"event":"read-failure","loaded":"2","status":"error","error":"fixture read unavailable","dialog":"No failed businesses to export"}

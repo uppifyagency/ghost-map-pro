@@ -1,0 +1,26 @@
+{"event":"runtime","scenario":"side panel","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+{"event":"import","badge":"3 URLs","rows":3,"withWebsite":3}
+{"event":"cancel","max":"5"}
+{"event":"resetReply","dialog":["confirm"],"result":{"status":"success","message":"Factory reset complete. Extension is now fresh."},"screen":"3"}
+{"event":"reset","dialogs":["confirm"],"after":0,"settled":"3"}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+'3' !== '0'
+
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/implementazione-2026-12-13/native.mjs:75:12
+    at async fixture (file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/bug-hunt/round2/chrome.mjs:58:9)
+    at async file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/implementazione-2026-12-13/native.mjs:4:1 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: '3',
+  expected: '0',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.1

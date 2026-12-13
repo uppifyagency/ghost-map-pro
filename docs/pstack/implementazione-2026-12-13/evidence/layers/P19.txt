@@ -1,0 +1,283 @@
+aeed0497d052fcaedb5448cd402c98061944170d pstack/stack-p18 pstack/stack-p19
+TAP version 13
+# ━━━ Static: observer.js _maybeFireDetailFetch forwarding ━━━
+#   ✅ forwarding block located
+#   ✅ forwards reviewCount with != null guard (0 reviews is a value)
+#   ✅ forwards hoursRaw (truthy guard, mirrors merge)
+#   ✅ forwards hoursDaysFound with != null guard (0 days is a value)
+#   ✅ original 4-field whitelist untouched
+#   ✅ EXP-01 coords forwarding untouched
+#   ✅ detail-fetcher still extracts reviewCount
+#   ✅ detail-fetcher still extracts hoursRaw
+#   ✅ detail-fetcher still extracts hoursDaysFound
+# ━━━ Static: lib/enrichmentMerge.js computeEnrichmentPatch consumers ━━━
+#   ✅ index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateExistingBusiness (atomic)
+#   ✅ merge consumes f.reviewCount (hole-filling guard intact)
+#   ✅ merge consumes f.hoursRaw (hole-filling guard intact)
+#   ✅ merge consumes f.hoursDaysFound (hole-filling guard intact)
+#   ✅ hours telemetry still keyed on f.hoursRaw (stays in index.js _doEnrichmentMerge)
+#   ✅ merge type-guards f.reviewCount (number, finite, >= 0 — formula-injection hardening)
+#   ✅ merge type-guards f.hoursDaysFound (number, finite)
+# ━━━ Real module: generateCSV (fallbacks ROLLED BACK) ━━━
+#   ✅ Reviews and Opening Hours columns exist (no schema change)
+#   ✅ column count = 57 (BUG-8 raw-P.IVA + W2 order-online/creditCards appended; no DEBT-CSV-1 near-dupes)
+#   ✅ detail-only row: reviewCount does NOT surface in Reviews (rollback)
+#   ✅ detail-only row: hoursRaw does NOT surface in Opening Hours (raw JSPB slice)
+#   ✅ card-wins row: card reviews kept (55, not 999)
+#   ✅ card-wins row: card openingHours kept
+#   ✅ zero-reviews row keeps the card value 0 over detail reviewCount 777
+#   ✅ neither row: Reviews cell empty
+#   ✅ neither row: Opening Hours cell empty
+# ━━━ Static: lib/ExportAPI.js exportAsCSV Reviews (rollback) ━━━
+#   ✅ ExportAPI has no reviewCount fallback and delegates CSV to generateCSV
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Passed: 26
+# Failed: 0
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-debt-csv1-detail-fields-node.mjs
+ok 1 - tests/run-debt-csv1-detail-fields-node.mjs
+  ---
+  duration_ms: 43.581291
+  type: 'test'
+  ...
+# ━━━ E5 root: escapeMarkdownCell SSOT (executable) ━━━
+#   ✅ escapeMarkdownCell is exported from exportSanitize.js
+#   ✅ pipe `|` neutralised (column-shift killed)
+#   ✅ newline collapsed to space (row-break killed)
+#   ✅ null → empty string
+#   ✅ undefined → empty string
+# ━━━ E1+E3 (post-S12): exportAsCSV delegates to the UI generator ━━━
+#   ✅ exportAsCSV delegates: ExportAPI imports generateCSV from background/data-exporter.js
+#   ✅ the hand-rolled 13-column API header is gone
+# ━━━ E1: delegated generator escapes Rating/Reviews ━━━
+#   ✅ commas stay within cells
+#   ✅ Rating neutralises formulas and preserves commas
+#   ✅ Reviews neutralises formulas and preserves commas and zero
+# ━━━ E3: delegated generator uses the Excel formatters (source-pin) ━━━
+#   ✅ generator imports the phone-normalizer formatters
+#   ✅ Phone cell uses formatPhoneForCsv(b.phone)
+#   ✅ P.IVA cell uses formatPartitaIvaForCsv(b.partitaIva ...)
+#   ✅ C.F. cell uses formatPartitaIvaForCsv(b.codiceFiscale ...)
+# ━━━ E5: exportAsMarkdown escapes ALL cells via the SSOT (source-pin) ━━━
+#   ✅ ExportAPI imports escapeMarkdownCell from exportSanitize
+#   ✅ Markdown website cell escaped (was raw → column-shift)
+#   ✅ Markdown phone cell escaped (was raw → column-shift)
+# === SUMMARY: 17 passed, 0 failed ===
+# Subtest: tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
+ok 2 - tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
+  ---
+  duration_ms: 40.745041
+  type: 'test'
+  ...
+# ━━━ Load: ui/sidepanel.js headless ━━━
+#   ✅ m16a ui/sidepanel.js imports headless
+# ━━━ Scenario 1: SW idle ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16b statusText NOT flipped to Extracting
+#   ✅ m16c Start Extraction button stays enabled
+#   ✅ m16d no error boundary triggered
+#   ✅ m16e zero raw chrome.runtime.sendMessage calls (B10-3)
+# ━━━ Scenario 2: MESSAGE_TIMEOUT ⇒ UI Idle, init resolves ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Failed to load stats: Error: MESSAGE_TIMEOUT: Background not responding
+#     at get_stats (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-m16-sidepanel-run-resync-node.mjs:251:30)
+#     at sendMessageWithTimeout (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-m16-sidepanel-run-resync-node.mjs:162:38)
+#     at loadStats (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/sidepanel.js:778:13)
+#     at initialize (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/sidepanel.js:236:28)
+#     at fireInit (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-m16-sidepanel-run-resync-node.mjs:225:45)
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-m16-sidepanel-run-resync-node.mjs:255:7
+# [GhostMap] Sidepanel initialized
+#   ✅ m16f initialize() resolved despite timeout (no hang)
+#   ✅ m16g UI stays Idle on timeout
+#   ✅ m16h Start button still enabled on timeout
+#   ✅ m16i error boundary NOT triggered by resync timeout
+#   ✅ m16j message listener still registered (init completed past the resync)
+# ━━━ Scenario 3: paused queue (user Stop) ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16k paused run NOT resynced as active
+#   ✅ m16l Resume stays enabled while paused
+#   ✅ pause offers Resume
+#   ✅ reopening never starts or resumes work
+# ━━━ Scenario 4: ACTIVE run ⇒ UI shows Extracting (M16 core) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16m statusText resynced to Extracting
+#   ✅ m16n Start Extraction button disabled (no duplicate start)
+#   ✅ m16o Stop button enabled
+#   ✅ m16p progress label shows the run
+#   ✅ m16q shimmer active
+#   ✅ m16r one bounded queue read
+#   ✅ m16s listen before the first read
+#   ✅ one stats timer
+# ━━━ Scenario 5: fresher push wins over resync ━━━
+#   ✅ m16t background listener captured
+# [GhostMap] Received message: email_scraping_finished
+#   ✅ m16u push flipped UI back to Idle
+#   ✅ m16v Start button re-enabled by push
+#   ✅ m16w Idle state NOT overwritten by stale resync afterwards
+# ━━━ Scenario 6: backoff-only ⇒ active (R2) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16x backoff-only run resynced as Extracting
+#   ✅ m16y Start button disabled during backoff window
+#   ✅ BH27 website-only preview
+#   ✅ BH27 preview updates while Export stays open
+#   ✅ BH27 quality follows the preview
+#   ✅ BH27 quality label follows the preview
+#   ✅ BH27 one stats read per refresh
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ open admission starts from one registered poll
+#   ✅ open admission keeps Start disabled
+#   ✅ poll repairs a missed finish
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Received message: email_scraping_finished
+# [GhostMap] Received message: website_extraction_finished
+#   ✅ finish visible before release of get_queue_status
+# [GhostMap] Sidepanel initialized
+#   ✅ stale read cannot reactivate email get_queue_status
+#   ✅ stale read cannot reactivate sites get_queue_status
+#   ✅ site finish survives get_queue_status
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+# [GhostMap] Received message: email_scraping_finished
+# [GhostMap] Received message: website_extraction_finished
+#   ✅ finish visible before release of get_website_extraction_status
+#   ✅ stale read cannot reactivate email get_website_extraction_status
+#   ✅ stale read cannot reactivate sites get_website_extraction_status
+#   ✅ site finish survives get_website_extraction_status
+#   ✅ m16z SW routes get_queue_status as a pure query (getEmailQueueStatus())
+#   ✅ m16ad zero raw `await chrome.runtime.sendMessage(` introduced (B10-3 intact)
+# ────────────────────────────────
+# Passed: 46  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-m16-sidepanel-run-resync-node.mjs
+ok 3 - tests/run-m16-sidepanel-run-resync-node.mjs
+  ---
+  duration_ms: 375.094584
+  type: 'test'
+  ...
+# ━━━ F8-b: Rating/Reviews escaped at the CSV mouth (header=57 cols) ━━━
+#   ✅ (1) hostile rating="4,4" + reviews="1,234" → row keeps the header column count (no shift)
+#   ✅ (1) the hostile "4,4" survives as a SINGLE Rating cell
+#   ✅ (1) the hostile "1,234" survives as a SINGLE Reviews cell
+#   ✅ (2) numeric rating 4.7 emits exactly "4.7" (unchanged)
+#   ✅ (2) numeric reviews 55 emits exactly "55" (unchanged)
+#   ✅ (2) numeric row keeps the header column count
+#   ✅ (3) absent rating → empty Rating cell
+#   ✅ (3) absent reviews → empty Reviews cell
+#   ✅ BH33 numeric reviews=0 survives export
+#   ✅ BH33 numeric reviews=17 survives export
+#   ✅ (4) formula rating "=1+1" is prefixed with a quote guard
+#   ✅ (4) formula reviews "@SUM(A1)" is prefixed with a quote guard
+#   ✅ (4) formula row keeps the header column count
+# ────────────────────────────────
+# Passed: 13  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-rating-reviews-escape-f8b-node.mjs
+ok 4 - tests/run-rating-reviews-escape-f8b-node.mjs
+  ---
+  duration_ms: 42.788334
+  type: 'test'
+  ...
+# ━━━ Static: no raw sendMessage, no whole-DB action, shared predicate ━━━
+#   ✅ s11a ui/failed-modal.js has ZERO raw chrome.runtime.sendMessage calls
+#   ✅ s11b ui/failed-modal.js never requests the whole DB (get_all_businesses absent)
+#   ✅ s11c modal routes messages through the shared UI-3/B10-3 wrapper (window.sendMessageWithTimeout)
+#   ✅ s11d modal imports the shared predicate from lib/failedCategories.js
+#   ✅ s11e background/index.js handles get_failed_businesses
+#   ✅ s11f background/index.js filters with the SAME shared predicate (imports lib/failedCategories.js)
+#   ✅ s11g compat: get_all_businesses action is NOT removed from the SW
+#   ✅ s11h lib/db.js retry-set predicate unchanged (replica in this test still valid)
+# ━━━ Predicate: lib/failedCategories.categorizeFailure vs SW retry-set ━━━
+#   ✅ s11i lib/failedCategories.js exists and exports categorizeFailure
+#   ✅ s11j S8 circuit_open row is displayed as "error"
+#   ✅ s11j2 …and IS in the SW retry-set
+#   ✅ s11k scraped-no-email row displayed as "noEmail"
+#   ✅ s11k2 …and IS in the SW retry-set
+#   ✅ s11l cloudflare row displayed as "cloudflare"
+#   ✅ s11l2 …and IS in the SW retry-set
+#   ✅ s11m EXTRA: no-website row displayed as "noWebsite" (not retryable — nothing to fetch)
+#   ✅ s11m2 …and is NOT in the SW retry-set
+#   ✅ s11n EXTRA: skipped_invalid_url row displayed (BUG-7 keeps it OUT of the retry-set)
+#   ✅ s11n2 …and is NOT in the SW retry-set
+#   ✅ s11o EXTRA (E6): blacklisted-only email row displayed as "noEmail"
+#   ✅ s11o2 …and is NOT in the SW retry-set (raw-email check — pre-existing, documented)
+#   ✅ s11p healthy row is not a failure
+#   ✅ s11q pending row is not a failure
+#   ✅ s11r usable-email+scrapeError row is NOT displayed
+#   ✅ s11r2 …but IS retried by the SW (documented divergence)
+#   ✅ s11s every no-usable-email retry-set member is displayed by the modal
+# ━━━ Behavioral: ui/failed-modal.js loaded headless ━━━
+#   ✅ s11t ui/failed-modal.js imports headless
+#   ✅ s11u exactly ONE message sent per modal load
+#   ✅ s11v …with the failed-only action
+#   ✅ s11w NO raw chrome.runtime.sendMessage call happened
+#   ✅ s11x total failed count rendered
+#   ✅ s11x2 S8 circuit_open row counted under Errors
+#   ✅ s11x3 noWebsite row counted
+#   ✅ s11x4 circuit_open business rendered in the list
+#   ✅ s11y empty DB (total=0) keeps the "No businesses in database yet" message
+#   ✅ s11z non-empty DB with zero failures reports no failures
+#   ✅ BH28 pending work is not reported as successful
+#   ✅ BH31 successful empty read
+# [FailedModal] Export error: Error: read unavailable
+#     at fetchFailedBusinesses (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/failed-modal.js:146:15)
+#     at async Object.exportFailedBusinesses (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/failed-modal.js:441:32)
+#     at async file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-s11-failed-modal-slim-payload-node.mjs:295:5
+#   ✅ BH31 export reports the read error
+#   ✅ BH31 no downloads for empty or failed reads
+#   ✅ BH29 imported website remains clickable
+#   ✅ BH29 synthetic key is not a Maps link
+#   ✅ BH29 real Maps link retains its CID
+# [FailedModal] Exported 2 failed businesses
+#   ✅ BH31 one download on success
+#   ✅ BH30 skipped URL with quoted title
+#   ✅ BH30 attempted site without email
+# [FailedModal] Attempt 1/3 failed: MESSAGE_TIMEOUT: Background not responding
+# (node:13674) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/lib/failedCategories.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [FailedModal] Attempt 2/3 failed: MESSAGE_TIMEOUT: Background not responding
+# [FailedModal] Attempt 3/3 failed: MESSAGE_TIMEOUT: Background not responding
+# [FailedModal] Failed to load businesses: Error: MESSAGE_TIMEOUT: Background not responding
+#     at wrapperImpl (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-s11-failed-modal-slim-payload-node.mjs:317:39)
+#     at Object.sendMessageWithTimeout (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-s11-failed-modal-slim-payload-node.mjs:160:16)
+#     at sendMessageWithRetry (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/failed-modal.js:238:43)
+#     at async fetchFailedBusinesses (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/failed-modal.js:144:22)
+#     at async Object.loadFailedBusinesses (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/ui/failed-modal.js:163:39)
+#     at async file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpp4llirua/tests/run-s11-failed-modal-slim-payload-node.mjs:319:5
+#   ✅ s11aa timeout renders the error state (modal not hung)
+#   ✅ s11ab error state carries the CSP-safe Retry button (UI-4 convention)
+#   ✅ s11ac error message surfaced to the user
+#   ✅ s11ad load settled in bounded time (3005ms < 20s)
+#   ✅ s11ae zero failure counts rendered on error
+# ────────────────────────────────
+# Passed: 51  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-s11-failed-modal-slim-payload-node.mjs
+ok 5 - tests/run-s11-failed-modal-slim-payload-node.mjs
+  ---
+  duration_ms: 3049.970833
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3558.407958

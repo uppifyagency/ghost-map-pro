@@ -1,0 +1,62 @@
+---
+title: "Copertura, ripresa e conferma delle fasi"
+---
+stateDiagram-v2
+  s0: Piano
+  s1: Sola anteprima
+  s2: Raccolta
+  s3: Esito ricevuto
+  s4: Cella mancante
+  s5: Recupero siti
+  s6: Estrazione email
+  s7: Fase incompleta
+  s8: Pausa utente
+  s9: Attesa conferma siti
+  s10: Ripresa automatica in attesa
+  s11: CSV parziale
+  s12: Scrittura fallita
+  s13: Fasi confermate
+  s14: CSV completo
+  s15: Fascia A o B
+  s16: Altra fascia
+  s17: Ricalcolo delle unità mancanti
+  s18: In lista
+  s19: Esclusa
+  [*] --> s0
+  s0 --> s1: solo anteprima
+  s0 --> s2: inizia
+  s2 --> s3: leggi copertura
+  s2 --> s4: leggi copertura
+  s3 --> s2: aggiorna il checkpoint
+  s4 --> s2: aggiorna il checkpoint
+  s2 --> s5: richiedi i siti
+  s5 --> s6: siti confermati
+  s5 --> s7: conferma assente o non valida or avvio respinto or tempo esaurito
+  s5 --> s8: stop manuale
+  s5 --> s9: canale scaduto
+  s6 --> s7: conferma assente o non valida or avvio respinto or tempo esaurito or tentativo in attesa or lavori pendenti
+  s6 --> s8: stop manuale
+  s6 --> s10: pausa automatica
+  s6 --> s13: nessun residuo
+  s7 --> s11: scrivi CSV
+  s7 --> s12: scrivi CSV
+  s8 --> s11: scrivi CSV
+  s8 --> s12: scrivi CSV
+  s9 --> s6: siti confermati
+  s9 --> s7: conferma assente o non valida or tempo esaurito
+  s9 --> s8: stop manuale
+  s10 --> s6: circuito richiuso
+  s10 --> s7: tempo esaurito
+  s11 --> s15: valuta una riga
+  s11 --> s16: valuta una riga
+  s11 --> s17: riprova solo il lavoro incompleto
+  s12 --> s17: riprova solo il lavoro incompleto
+  s13 --> s14: scrivi CSV
+  s13 --> s12: scrivi CSV
+  s13 --> s11: scrivi CSV
+  s14 --> s15: valuta una riga
+  s14 --> s16: valuta una riga
+  s15 --> s18: applica i criteri postali
+  s15 --> s19: applica i criteri postali
+  s16 --> s19: applica i criteri postali
+  s17 --> s2: usa il checkpoint

@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: reopen after the last active job drained under Stop, then explicitly Resume once
+ok 1 - reopen after the last active job drained under Stop, then explicitly Resume once
+  ---
+  duration_ms: 1400.755916
+  type: 'test'
+  ...
+# Subtest: second IndexedDB get fails during Retry, one job runs and only the other row remains retryable
+ok 2 - second IndexedDB get fails during Retry, one job runs and only the other row remains retryable
+  ---
+  duration_ms: 1408.798292
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3551.199542

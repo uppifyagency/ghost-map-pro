@@ -1,0 +1,5 @@
+# Opportuni e configurazione effettiva
+
+[Pannello](../../../../ui/sidepanel.js#L2206) → [snapshot](../../../../background/index.js#L1537) → [controllo](../../../../lib/opportuni-auth.js#L137). Un profilo nuovo con due righe importate, una modifica per campo, eventi change già persistiti al clic. L’opzione locale opportuni_settings non aggiorna il valore [CONFIG.opportuni.enabled](../../../../lib/config.js#L419). Il comando legge fino a 1000 righe recenti quando manca una lista. L’esito disabilitato ha precedenza sul controllo token e sull’invio.
+
+EnabledHonored richiede che, con consenso e token salvati, la richiesta non venga ignorata per opzione spenta. NoPostWithoutConsent è vacua sul percorso attuale, dato che il worker resta spento. Il controllo negativo forza un invio e dimostra che la seconda regola rileva il caso. Nessuna ipotesi su validità del token, raggiungibilità o risposta HTTP. Il replay parte dopo l’import, apre le impostazioni, attiva il flag, digita un token fittizio e preme Sync. Il profilo temporaneo viene distrutto. Vedi [smoke](../../../../.cursor/skills/verify-ghost-map/smoke.mjs) con --sync-replay.

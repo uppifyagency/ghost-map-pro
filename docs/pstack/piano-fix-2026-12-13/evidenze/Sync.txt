@@ -1,0 +1,57 @@
+Evidence /var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-evidence-g4ujUe
+doctor {
+  name: 'Ghost Map Pro',
+  version: '9.13.0',
+  chrome: 'Chrome/131.0.6778.204'
+}
+click [data-phase="3"]
+click #settingsBtn
+click [data-tab="opportuni"]
+click #cancelSettingsBtn
+click #areaSearchBtn
+estimate 491
+click #closeAreaSearchBtn
+click #btnImportFile
+preview 2 URLs
+click #btnConfirmImport
+IDB after reload [ 'https://alpha.example', 'https://beta.example' ]
+click [data-phase="2"]
+click #liveStatsToggle
+click #liveStatsToggle
+click [data-phase="3"]
+quality 30%
+click #exportCsvBtn
+CSV 2 rows, both sites
+click #exportMdBtn
+Markdown No emails to export
+click #viewFailedBtn
+click #closeFailedModalBtn
+click #storageDetailsBtn
+click #closeStorageModalBtn
+dialogs failed + storage open/close
+smokeBase PASS
+click #settingsBtn
+click [data-tab="opportuni"]
+click #opportuniEnabled
+click #opportuniSyncNowBtn
+Opportuni {
+  enabled: true,
+  hasToken: true,
+  status: '⏭ Skipped: opportuni_disabled'
+}
+verdict { result: 'FAIL', reason: 'EnabledButSkipped' }
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: EnabledButSkipped
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/.cursor/skills/verify-ghost-map/smoke.mjs:125:5 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v22.22.1

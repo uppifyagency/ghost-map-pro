@@ -1,0 +1,5 @@
+[
+  "IF ~worker THEN \"disabled\" ELSE IF ~token THEN \"auth\" ELSE \"post\"",
+  "\"post\"",
+  "NoPostWithoutConsent"
+]

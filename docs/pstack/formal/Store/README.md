@@ -1,0 +1,5 @@
+# Persistenza e dettagli in anticipo
+
+Un record valido di batch con chiave canonica, un dettaglio valido, nessuna cancellazione concorrente. [Scrittura](../../../../background/index.js#L1718) e [contabilità degli errori](../../../../background/index.js#L1914). Il ramo quota non prova ad accodare altri dati. Per gli altri errori [la coda persistente](../../../../lib/saveDeadLetter.js#L59) ammette fallimento, scadenza, ripetizione o recupero. [Arricchimento](../../../../background/index.js#L1816) e [recupero dopo inserimento](../../../../background/index.js#L1762) usano invece un’attesa in memoria. Take riunisce recupero immediato e rilettura temporizzata. Merge rappresenta l’aggiornamento atomico o la sua rimessa in coda.
+
+NoOrphan impedisce un dettaglio senza scheda, QuotaSeparate separa quota dal fallimento della seconda scrittura, NoFalseSave distingue la presenza effettiva dall’attesa. Al livello astratto il dettaglio può scadere prima della scheda e il recupero può ripetersi. Nessuna garanzia di consegna eventuale, di equivalenza tra chiavi legacy e canoniche o di assenza di perdite con più scrittori.

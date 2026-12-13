@@ -1,0 +1,196 @@
+
+> ghost-map-pro@9.13.0 test
+> node tests/run-all-node.mjs
+
+
+Running 180 runner(s) under tests …
+
+  ✅ tests/run-area-search-finish-honesty-node.mjs
+  ✅ tests/run-area-search-geocode-node.mjs
+  ✅ tests/run-area-search-idle-guards-as02-as03-node.mjs
+  ✅ tests/run-area-search-orphan-cleanup-as01-node.mjs
+  ✅ tests/run-area-search-single-loop-node.mjs
+  ✅ tests/run-area-search-tiling-strict-bounds-node.mjs
+  ✅ tests/run-area-search-turbo-state-persistence-node.mjs
+  ✅ tests/run-area-search-warning-handlers-node.mjs
+  ✅ tests/run-area-search-window-marker-node.mjs
+  ✅ tests/run-area-search-yield-counter-node.mjs
+  ✅ tests/run-area-search-yield-verdict-node.mjs
+  ✅ tests/run-atp-low-lc1-w1-w2-br4-node.mjs
+  ✅ tests/run-atp-low-lc2-f4-lc5-lc6-node.mjs
+  ✅ tests/run-atp-low-lc3-x3-x4-e4-e6-node.mjs
+  ✅ tests/run-atp-low-lc4-as3-node.mjs
+  ✅ tests/run-atp-medium-as1-as2-br2-br3-node.mjs
+  ✅ tests/run-atp-medium-lc2-lc3-node.mjs
+  ✅ tests/run-atp-medium-x1-x2-node.mjs
+  ✅ tests/run-autoscaler-pure-logic-node.mjs
+  ✅ tests/run-bg16-trackactivetab-silent-fail-orphan-node.mjs
+  ✅ tests/run-browser-harness-integrity-node.mjs
+  ✅ tests/run-bulk-falsy-defaults-lint-node.mjs
+  ✅ tests/run-business-found-backlog-node.mjs
+  ✅ tests/run-business-updates-piva01-node.mjs
+  ✅ tests/run-business-updates-social-bug3-node.mjs
+  ✅ tests/run-cb-cooldown-errortype-propagation-node.mjs
+  ✅ tests/run-census-dead-code-node.mjs
+  ✅ tests/run-circuit-breaker-eviction-safe-node.mjs
+  ✅ tests/run-circuitbreaker-namespace-rename-node.mjs
+  ✅ tests/run-confirm-clear-all-await-node.mjs
+  ✅ tests/run-csv-radius-columns-node.mjs
+  ✅ tests/run-ct1-detail-fetcher-killswitch-double-increment-node.mjs
+  ✅ tests/run-ct4-observer-origin-check-falsy-node.mjs
+  ✅ tests/run-cycle-break-circuit-hooks-node.mjs
+  ✅ tests/run-dead-racy-primitive-item5-node.mjs
+  ✅ tests/run-debt-csv1-detail-fields-node.mjs
+  ✅ tests/run-debt-new-6-rfc-5737-2544-ipv4-node.mjs
+  ✅ tests/run-detail-fetcher-killswitch-signal-node.mjs
+  ✅ tests/run-detail-fetcher-payload-validation-sec01-node.mjs
+  ✅ tests/run-detail-fields-parser-node.mjs
+  ✅ tests/run-email-circuit-breaker-persistence-node.mjs
+  ✅ tests/run-email-queue-restart-node.mjs
+  ✅ tests/run-email-scraper-no-robots-gate-node.mjs
+  ✅ tests/run-email-validator-tier1-node.mjs
+  ✅ tests/run-enrichment-coords-exp01-node.mjs
+  ✅ tests/run-enrichment-rating-guard-f8-node.mjs
+  ✅ tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
+  ✅ tests/run-export-api-limit-clamp-node.mjs
+  ✅ tests/run-export-api-ssrf-ipv6-node.mjs
+  ✅ tests/run-export-api-status-filter-bug5-node.mjs
+  ✅ tests/run-export-api-webhook-host-structured-log-node.mjs
+  ✅ tests/run-export-api-webhook-revalidation-node.mjs
+  ✅ tests/run-export-blacklist-suffix-exp02-node.mjs
+  ✅ tests/run-export-radius-discard-node.mjs
+  ✅ tests/run-export-toast-message-bug6-node.mjs
+  ✅ tests/run-exportdata-count-bug6-node.mjs
+  ✅ tests/run-f01b-wake-outcome-node.mjs
+  ✅ tests/run-f02-drain-deadtab-node.mjs
+  ✅ tests/run-f03-stop-race-node.mjs
+  ✅ tests/run-failed-modal-csv-injection-bug5-node.mjs
+  ✅ tests/run-fill-holes-merge-node.mjs
+  ✅ tests/run-fingerprintgenerator-pure-logic-node.mjs
+  ✅ tests/run-force-https-man01-node.mjs
+  ✅ tests/run-forensic-phase0-residuals-node.mjs
+  ✅ tests/run-fullput-race-bug4-node.mjs
+  ❌ tests/run-general-settings-node.mjs  (exit 1)  # duration_ms 13.298083
+  ✅ tests/run-h01-area-search-payload-node.mjs
+  ✅ tests/run-h01-strip-on-question-node.mjs
+  ✅ tests/run-h02-stats-apply-node.mjs
+  ✅ tests/run-hygiene-utl01-tld02-mutex01-node.mjs
+  ✅ tests/run-icp-campaign-node.mjs
+  ✅ tests/run-infrastructure-mis-wiring-defensive-warn-node.mjs
+  ✅ tests/run-infrastructure-miswire-telemetry-node.mjs
+  ✅ tests/run-init-gate-pattern-node.mjs
+  ✅ tests/run-jobqueue-active-job-persistence-node.mjs
+  ✅ tests/run-jobqueue-circuit-restart-node.mjs
+  ✅ tests/run-jobqueue-persist-atomic-node.mjs
+  ✅ tests/run-jobqueue-pure-logic-node.mjs
+  ✅ tests/run-jobqueue-timeout-reaper-node.mjs
+  ✅ tests/run-keepalive-alarm-config-node.mjs
+  ✅ tests/run-lib4-webhook-stats-race-node.mjs
+  ✅ tests/run-list-card-extractor-node.mjs
+  ✅ tests/run-looks-like-domain-tld-bound-node.mjs
+  ✅ tests/run-m1-killswitch-halfopen-node.mjs
+  ✅ tests/run-m11-keepalive-derived-holders-node.mjs
+  ✅ tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs
+  ✅ tests/run-m15-crashed-cell-accounting-node.mjs
+  ✅ tests/run-m16-sidepanel-run-resync-node.mjs
+  ✅ tests/run-m17-honesty-quartet-node.mjs
+  ✅ tests/run-m2-m5-watcher-drift-ship-poll-survival-node.mjs
+  ✅ tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs
+  ✅ tests/run-m9-m10-settings-clamp-boundaries-node.mjs
+  ✅ tests/run-mailto-node.mjs
+  ✅ tests/run-manifest-permissions-node.mjs
+  ✅ tests/run-message-router-payload-safety-node.mjs
+  ✅ tests/run-new1-settings-key-node.mjs
+  ✅ tests/run-no-toplevel-state-lint-node.mjs
+  ✅ tests/run-obs3-strip-identifier-prefix-node.mjs
+  ✅ tests/run-of1-bg13-emailextractor-cleantld-node.mjs
+  ✅ tests/run-of1-bg13-tabscraperfallback-cleantld-node.mjs
+  ✅ tests/run-of1-parser-cleantld-uncommon-tld-node.mjs
+  ✅ tests/run-offscreen-manager-lock-pattern-node.mjs
+  ✅ tests/run-opportuni-manual-node.mjs
+  ✅ tests/run-opportuni-node.mjs
+  ✅ tests/run-out-of-radius-count-bug6-node.mjs
+  ✅ tests/run-patch-fn-throw-bug4-node.mjs
+  ✅ tests/run-pending-businesses-queue-node.mjs
+  ✅ tests/run-phantom-config-family-node.mjs
+  ✅ tests/run-phone-csv-injection-br1-node.mjs
+  ✅ tests/run-piva-composite-label-node.mjs
+  ✅ tests/run-piva-raw-export-bug8-node.mjs
+  ✅ tests/run-piva-raw-realpath-bug8-node.mjs
+  ✅ tests/run-piva-redos-timing-node.mjs
+  ✅ tests/run-popup-window-pattern-node.mjs
+  ✅ tests/run-queue-limits-node.mjs
+  ✅ tests/run-r-detail-csv-node.mjs
+  ✅ tests/run-r-detail-e2e-node.mjs
+  ✅ tests/run-r-detail-extraction-node.mjs
+  ✅ tests/run-r1-killswitch-probe-slot-leak-node.mjs
+  ✅ tests/run-r1-node.mjs
+  ✅ tests/run-r10-node.mjs
+  ✅ tests/run-r10-wireup-node.mjs
+  ✅ tests/run-r15-node.mjs
+  ✅ tests/run-r16-node.mjs
+  ✅ tests/run-r2-keepalive-backoff-resume-node.mjs
+  ✅ tests/run-r20-e2e-node.mjs
+  ✅ tests/run-r3-observer-watcher-completions-node.mjs
+  ✅ tests/run-r5-residuals-node.mjs
+  ✅ tests/run-r6-append-sync-durability-node.mjs
+  ✅ tests/run-r7-node.mjs
+  ✅ tests/run-rating-locale-bug1-node.mjs
+  ✅ tests/run-rating-reviews-escape-f8b-node.mjs
+  ✅ tests/run-rdetail-spa-trigger-node.mjs
+  ✅ tests/run-reviews-count-bug2-node.mjs
+  ✅ tests/run-s1-accumulator-version-poll-node.mjs
+  ✅ tests/run-s10-area-search-captcha-cell-audit-node.mjs
+  ✅ tests/run-s10bis-captcha-evidence-sticky-node.mjs
+  ✅ tests/run-s11-failed-modal-slim-payload-node.mjs
+  ✅ tests/run-s12-export-api-csv-parity-node.mjs
+  ✅ tests/run-s2-detail-request-flag-gate-node.mjs
+  ✅ tests/run-s3-pending-queue-status-node.mjs
+  ✅ tests/run-s4-cross-tab-queue-lock-node.mjs
+  ✅ tests/run-s5-open-blocked-versionchange-node.mjs
+  ✅ tests/run-s6-email-start-single-flight-node.mjs
+  ✅ tests/run-s7-retry-backoff-eviction-node.mjs
+  ✅ tests/run-s8-circuit-open-retry-node.mjs
+  ✅ tests/run-s9-area-search-session-theater-node.mjs
+  ✅ tests/run-save-dead-letter-node.mjs
+  ✅ tests/run-scrape-status-bug5-node.mjs
+  ✅ tests/run-server-side-cleanup-filter-node.mjs
+  ✅ tests/run-sessionpool-pure-logic-node.mjs
+  ✅ tests/run-sidepanel-html-integrity-node.mjs
+  ✅ tests/run-sidepanel-message-timeout-node.mjs
+  ✅ tests/run-skipped-invalid-url-bug7-node.mjs
+  ✅ tests/run-state-watcher-rearm-node.mjs
+  ✅ tests/run-statistics-ghost-config-lc4-node.mjs
+  ✅ tests/run-statistics-pure-logic-node.mjs
+  ✅ tests/run-storage-modal-truthful-labels-node.mjs
+  ✅ tests/run-strip-identifier-parity-ci.mjs
+  ✅ tests/run-sw-state-helper-node.mjs
+  ✅ tests/run-swstate-patch-atomic-node.mjs
+  ✅ tests/run-systemmonitor-ghost-config-lc1-node.mjs
+  ✅ tests/run-tab-fallback-active-tabs-storage-node.mjs
+  ✅ tests/run-tab-fallback-piva-extraction-bug8-node.mjs
+  ✅ tests/run-ui-sw-message-contracts-node.mjs
+  ✅ tests/run-ui2-area-search-warning-timer-cleanup-node.mjs
+  ✅ tests/run-url-import-node.mjs
+  ✅ tests/run-url-normalizer-bug2-node.mjs
+  ❌ tests/run-w2-order-online-creditcards-node.mjs  (exit 1)  Node.js v22.22.1
+  ❌ tests/run-watcher-index-fallback-node.mjs  (exit 1)  Node.js v22.22.1
+  ✅ tests/run-wave4-cleanup-node.mjs
+  ✅ tests/run-website-extractor-already-running-idx01-node.mjs
+  ✅ tests/run-website-extractor-circuit-breaker-node.mjs
+  ✅ tests/run-website-extractor-sorry-node.mjs
+  ✅ tests/run-website-extractor-state-eviction-safe-node.mjs
+  ✅ tests/run-website-extractor-timeout-node.mjs
+  ✅ tests/run-website-index-key-node.mjs
+  ✅ tests/run-yield-compliance-wave-node.mjs
+  ❌ tests/runtime/run-detail-fetcher-replay-node.mjs  (exit 1)  Node.js v22.22.1
+  ❌ tests/runtime/run-watcher-replay-node.mjs  (exit 1)  Node.js v22.22.1
+
+────────────────────────────────────────
+SUITE: 175/180 passed, 5 failed
+Failing runners:
+  - tests/run-general-settings-node.mjs (exit 1)
+  - tests/run-w2-order-online-creditcards-node.mjs (exit 1)
+  - tests/run-watcher-index-fallback-node.mjs (exit 1)
+  - tests/runtime/run-detail-fetcher-replay-node.mjs (exit 1)
+  - tests/runtime/run-watcher-replay-node.mjs (exit 1)

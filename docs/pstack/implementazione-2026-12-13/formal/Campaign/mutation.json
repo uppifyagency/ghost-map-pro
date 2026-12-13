@@ -1,0 +1,1 @@
+["IF evidence \\in Accepted THEN done", "IF evidence \\in Accepted \\cup {\"missed\"} THEN done", "OnlyCovered"]

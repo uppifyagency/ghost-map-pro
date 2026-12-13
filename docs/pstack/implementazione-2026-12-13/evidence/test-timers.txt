@@ -1,0 +1,2740 @@
+TAP version 13
+# Subtest: the script cache is gone after a purge
+ok 1 - the script cache is gone after a purge
+  ---
+  duration_ms: 3.155333
+  type: 'test'
+  ...
+# Subtest: IndexedDB survives — the purge must never cost sourced businesses
+ok 2 - IndexedDB survives — the purge must never cost sourced businesses
+  ---
+  duration_ms: 2.455208
+  type: 'test'
+  ...
+# Subtest: the rest of the profile is untouched
+ok 3 - the rest of the profile is untouched
+  ---
+  duration_ms: 2.701125
+  type: 'test'
+  ...
+# Subtest: a profile with no script cache reports false rather than throwing
+ok 4 - a profile with no script cache reports false rather than throwing
+  ---
+  duration_ms: 1.03825
+  type: 'test'
+  ...
+# Subtest: a profile directory that does not exist at all is not an error
+ok 5 - a profile directory that does not exist at all is not an error
+  ---
+  duration_ms: 0.382583
+  type: 'test'
+  ...
+# Subtest: purging twice is idempotent
+ok 6 - purging twice is idempotent
+  ---
+  duration_ms: 2.199666
+  type: 'test'
+  ...
+# Subtest: it targets Default, not the profile root — a sibling copy is left alone
+ok 7 - it targets Default, not the profile root — a sibling copy is left alone
+  ---
+  duration_ms: 2.609875
+  type: 'test'
+  ...
+# Subtest: site-signals keeps the first result after a torn line across restarts
+ok 8 - site-signals keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 106.885542
+  type: 'test'
+  ...
+# Subtest: site-signals reads a valid last record without changing its bytes
+ok 9 - site-signals reads a valid last record without changing its bytes
+  ---
+  duration_ms: 139.7195
+  type: 'test'
+  ...
+# Subtest: site-signals preserves an unterminated record on concurrent appends
+ok 10 - site-signals preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 155.110334
+  type: 'test'
+  ...
+# Subtest: geo-enrich keeps the first result after a torn line across restarts
+ok 11 - geo-enrich keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 93.155959
+  type: 'test'
+  ...
+# Subtest: geo-enrich reads a valid last record without changing its bytes
+ok 12 - geo-enrich reads a valid last record without changing its bytes
+  ---
+  duration_ms: 164.604666
+  type: 'test'
+  ...
+# Subtest: geo-enrich preserves an unterminated record on concurrent appends
+ok 13 - geo-enrich preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 137.188583
+  type: 'test'
+  ...
+# Subtest: vies-identity keeps the first result after a torn line across restarts
+ok 14 - vies-identity keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 91.079542
+  type: 'test'
+  ...
+# Subtest: vies-identity reads a valid last record without changing its bytes
+ok 15 - vies-identity reads a valid last record without changing its bytes
+  ---
+  duration_ms: 131.77475
+  type: 'test'
+  ...
+# Subtest: vies-identity preserves an unterminated record on concurrent appends
+ok 16 - vies-identity preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 141.609958
+  type: 'test'
+  ...
+# Subtest: the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+ok 17 - the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+  ---
+  duration_ms: 262.355667
+  type: 'test'
+  ...
+# Subtest: chunk splits without losing or duplicating anything
+ok 18 - chunk splits without losing or duplicating anything
+  ---
+  duration_ms: 3.130375
+  type: 'test'
+  ...
+# Subtest: one keyword per run gives province x keyword units
+ok 19 - one keyword per run gives province x keyword units
+  ---
+  duration_ms: 0.235375
+  type: 'test'
+  ...
+# Subtest: every province x keyword pair is covered exactly once, at any group size
+ok 20 - every province x keyword pair is covered exactly once, at any group size
+  ---
+  duration_ms: 0.269042
+  type: 'test'
+  ...
+# Subtest: keys are unique — the state file uses them as identity
+ok 21 - keys are unique — the state file uses them as identity
+  ---
+  duration_ms: 0.151666
+  type: 'test'
+  ...
+# Subtest: a resumed campaign skips exactly the done units and nothing else
+ok 22 - a resumed campaign skips exactly the done units and nothing else
+  ---
+  duration_ms: 0.14425
+  type: 'test'
+  ...
+# Subtest: units are grouped by province so the browser stays on one city at a time
+ok 23 - units are grouped by province so the browser stays on one city at a time
+  ---
+  duration_ms: 0.140458
+  type: 'test'
+  ...
+# Subtest: index and total describe the keyword groups, not the provinces
+ok 24 - index and total describe the keyword groups, not the provinces
+  ---
+  duration_ms: 0.125541
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults keywordsPerRun to 1 and rejects nonsense
+ok 25 - parseArgs defaults keywordsPerRun to 1 and rejects nonsense
+  ---
+  duration_ms: 0.422042
+  type: 'test'
+  ...
+# Subtest: the observable ceiling and the human-only points add up to the formula
+ok 26 - the observable ceiling and the human-only points add up to the formula
+  ---
+  duration_ms: 1.596584
+  type: 'test'
+  ...
+# Subtest: a team page link is worth 3, not the 10 that counting people is worth
+ok 27 - a team page link is worth 3, not the 10 that counting people is worth
+  ---
+  duration_ms: 0.207125
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT is rejected before any point is awarded
+ok 28 - an unregistered VAT is rejected before any point is awarded
+  ---
+  duration_ms: 0.135208
+  type: 'test'
+  ...
+# Subtest: only a binary observable fact can reject
+ok 29 - only a binary observable fact can reject
+  ---
+  duration_ms: 0.138208
+  type: 'test'
+  ...
+# Subtest: a sole trader is parked as anti-ICP likely, not deleted
+ok 30 - a sole trader is parked as anti-ICP likely, not deleted
+  ---
+  duration_ms: 0.181792
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT still outranks every other verdict
+ok 31 - an unregistered VAT still outranks every other verdict
+  ---
+  duration_ms: 0.053
+  type: 'test'
+  ...
+# Subtest: a head office outside the region goes to review, not to reject
+ok 32 - a head office outside the region goes to review, not to reject
+  ---
+  duration_ms: 0.107625
+  type: 'test'
+  ...
+# Subtest: a shop cart is a judgment about revenue mix, never a reject
+ok 33 - a shop cart is a judgment about revenue mix, never a reject
+  ---
+  duration_ms: 0.071542
+  type: 'test'
+  ...
+# Subtest: a domain we never fetched is inconclusive, never a zero
+ok 34 - a domain we never fetched is inconclusive, never a zero
+  ---
+  duration_ms: 0.252208
+  type: 'test'
+  ...
+# Subtest: a bot wall is inconclusive and a dead domain is rejected
+ok 35 - a bot wall is inconclusive and a dead domain is rejected
+  ---
+  duration_ms: 0.324625
+  type: 'test'
+  ...
+# Subtest: a company with no website is still a scored phone lead
+ok 36 - a company with no website is still a scored phone lead
+  ---
+  duration_ms: 0.129917
+  type: 'test'
+  ...
+# Subtest: a directory listing is scored as having no site of its own
+ok 37 - a directory listing is scored as having no site of its own
+  ---
+  duration_ms: 0.051083
+  type: 'test'
+  ...
+# Subtest: every awarded point names the signal that produced it
+ok 38 - every awarded point names the signal that produced it
+  ---
+  duration_ms: 0.115375
+  type: 'test'
+  ...
+# Subtest: a criterion pays once however many of its signals fire
+ok 39 - a criterion pays once however many of its signals fire
+  ---
+  duration_ms: 0.048625
+  type: 'test'
+  ...
+# Subtest: only an incorporated form earns the company points
+ok 40 - only an incorporated form earns the company points
+  ---
+  duration_ms: 0.039917
+  type: 'test'
+  ...
+# Subtest: the tier cuts sit on the observable ceiling, not on the formula 100
+ok 41 - the tier cuts sit on the observable ceiling, not on the formula 100
+  ---
+  duration_ms: 0.041333
+  type: 'test'
+  ...
+# Subtest: parseArgs derives both cache paths from the input file
+ok 42 - parseArgs derives both cache paths from the input file
+  ---
+  duration_ms: 0.233375
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a fresh cache
+ok 43 - denied and temporary HTTP responses stay inconclusive with a fresh cache
+  ---
+  duration_ms: 155.4855
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a legacy cache
+ok 44 - denied and temporary HTTP responses stay inconclusive with a legacy cache
+  ---
+  duration_ms: 127.435584
+  type: 'test'
+  ...
+# Subtest: permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+ok 45 - permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+  ---
+  duration_ms: 142.281083
+  type: 'test'
+  ...
+# Subtest: quoted commas and embedded newlines count as one logical row
+ok 46 - quoted commas and embedded newlines count as one logical row
+  ---
+  duration_ms: 40.203583
+  type: 'test'
+  ...
+# Subtest: doubled quotes decode before exact empty-sentinel detection
+ok 47 - doubled quotes decode before exact empty-sentinel detection
+  ---
+  duration_ms: 35.321166
+  type: 'test'
+  ...
+# Subtest: an initial UTF-8 BOM is removed from the first header
+ok 48 - an initial UTF-8 BOM is removed from the first header
+  ---
+  duration_ms: 34.474208
+  type: 'test'
+  ...
+# Subtest: an initial BOM before a quoted first header is removed before parsing
+ok 49 - an initial BOM before a quoted first header is removed before parsing
+  ---
+  duration_ms: 43.534167
+  type: 'test'
+  ...
+# Subtest: whitespace and exact ="" cells are empty without normalizing other text
+ok 50 - whitespace and exact ="" cells are empty without normalizing other text
+  ---
+  duration_ms: 35.598958
+  type: 'test'
+  ...
+# Subtest: normal mode sorts every column by descending fill rate and exits 1 on gate failure
+ok 51 - normal mode sorts every column by descending fill rate and exits 1 on gate failure
+  ---
+  duration_ms: 36.003875
+  type: 'test'
+  ...
+# Subtest: --min-geo override passes when every gate column equals the threshold
+ok 52 - --min-geo override passes when every gate column equals the threshold
+  ---
+  duration_ms: 39.477208
+  type: 'test'
+  ...
+# Subtest: JSON mode emits only the exact report shape for pass and fail
+ok 53 - JSON mode emits only the exact report shape for pass and fail
+  ---
+  duration_ms: 71.648833
+  type: 'test'
+  ...
+# Subtest: malformed quote states exit 2 without auditing
+ok 54 - malformed quote states exit 2 without auditing
+  ---
+  duration_ms: 108.063459
+  type: 'test'
+  ...
+# Subtest: an unreadable path exits 2 without auditing
+ok 55 - an unreadable path exits 2 without auditing
+  ---
+  duration_ms: 38.625958
+  type: 'test'
+  ...
+# Subtest: invalid usage exits 2 with the documented usage line
+ok 56 - invalid usage exits 2 with the documented usage line
+  ---
+  duration_ms: 241.445417
+  type: 'test'
+  ...
+# Subtest: a header-only CRLF file exits 2 without division by zero
+ok 57 - a header-only CRLF file exits 2 without division by zero
+  ---
+  duration_ms: 32.793417
+  type: 'test'
+  ...
+# Subtest: extractGeo pulls every column from a real response shape
+ok 58 - extractGeo pulls every column from a real response shape
+  ---
+  duration_ms: 1.155167
+  type: 'test'
+  ...
+# Subtest: countryCode survives the absence of the watcher path [243]
+ok 59 - countryCode survives the absence of the watcher path [243]
+  ---
+  duration_ms: 0.19875
+  type: 'test'
+  ...
+# Subtest: coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+ok 60 - coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+  ---
+  duration_ms: 0.085875
+  type: 'test'
+  ...
+# Subtest: Category Names joins with " | " and neutralizes embedded pipes
+ok 61 - Category Names joins with " | " and neutralizes embedded pipes
+  ---
+  duration_ms: 0.063666
+  type: 'test'
+  ...
+# Subtest: Admin Regions is never written — that subtree is absent from this response
+ok 62 - Admin Regions is never written — that subtree is absent from this response
+  ---
+  duration_ms: 0.120417
+  type: 'test'
+  ...
+# Subtest: a drifted index yields no field rather than a wrong one
+ok 63 - a drifted index yields no field rather than a wrong one
+  ---
+  duration_ms: 1.62575
+  type: 'test'
+  ...
+# Subtest: coordinates are all-or-nothing: a missing longitude drops both
+ok 64 - coordinates are all-or-nothing: a missing longitude drops both
+  ---
+  duration_ms: 0.171458
+  type: 'test'
+  ...
+# Subtest: extractGeo tolerates a body with no [6] at all
+ok 65 - extractGeo tolerates a body with no [6] at all
+  ---
+  duration_ms: 0.067625
+  type: 'test'
+  ...
+# Subtest: parseCid reads the short ?cid= form Area Search actually stores
+ok 66 - parseCid reads the short ?cid= form Area Search actually stores
+  ---
+  duration_ms: 0.387
+  type: 'test'
+  ...
+# Subtest: parseCid also reads the long !1s form, and a literal colon
+ok 67 - parseCid also reads the long !1s form, and a literal colon
+  ---
+  duration_ms: 0.398167
+  type: 'test'
+  ...
+# Subtest: parseCid returns null rather than a partial id
+ok 68 - parseCid returns null rather than a partial id
+  ---
+  duration_ms: 0.13975
+  type: 'test'
+  ...
+# Subtest: buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+ok 69 - buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+  ---
+  duration_ms: 0.119584
+  type: 'test'
+  ...
+# Subtest: mergeRow fills empty cells and leaves populated ones alone
+ok 70 - mergeRow fills empty cells and leaves populated ones alone
+  ---
+  duration_ms: 0.114708
+  type: 'test'
+  ...
+# Subtest: a bare Excel guard counts as empty and gets filled
+ok 71 - a bare Excel guard counts as empty and gets filled
+  ---
+  duration_ms: 0.047917
+  type: 'test'
+  ...
+# Subtest: --overwrite replaces a conflicting cell, and still reports the conflict
+ok 72 - --overwrite replaces a conflicting cell, and still reports the conflict
+  ---
+  duration_ms: 0.129167
+  type: 'test'
+  ...
+# Subtest: an identical value is neither a fill nor a conflict
+ok 73 - an identical value is neither a fill nor a conflict
+  ---
+  duration_ms: 0.079667
+  type: 'test'
+  ...
+# Subtest: a column absent from the header is skipped, not appended
+ok 74 - a column absent from the header is skipped, not appended
+  ---
+  duration_ms: 0.045083
+  type: 'test'
+  ...
+# Subtest: the Excel guard on Phone / Partita IVA survives a parse → write cycle
+ok 75 - the Excel guard on Phone / Partita IVA survives a parse → write cycle
+  ---
+  duration_ms: 0.148042
+  type: 'test'
+  ...
+# Subtest: quoted fields with newlines and doubled quotes round-trip
+ok 76 - quoted fields with newlines and doubled quotes round-trip
+  ---
+  duration_ms: 0.0535
+  type: 'test'
+  ...
+# Subtest: a UTF-8 BOM is stripped from the header
+ok 77 - a UTF-8 BOM is stripped from the header
+  ---
+  duration_ms: 0.038667
+  type: 'test'
+  ...
+# Subtest: escapeField quotes only when it must
+ok 78 - escapeField quotes only when it must
+  ---
+  duration_ms: 0.033417
+  type: 'test'
+  ...
+# Subtest: a trailing newline does not produce a phantom row
+ok 79 - a trailing newline does not produce a phantom row
+  ---
+  duration_ms: 0.033583
+  type: 'test'
+  ...
+# Subtest: fillRates counts empty, whitespace and bare-guard cells as unfilled
+ok 80 - fillRates counts empty, whitespace and bare-guard cells as unfilled
+  ---
+  duration_ms: 0.086833
+  type: 'test'
+  ...
+# Subtest: fillRates skips columns the CSV does not have
+ok 81 - fillRates skips columns the CSV does not have
+  ---
+  duration_ms: 0.089458
+  type: 'test'
+  ...
+# Subtest: a 400 is permanent and is not retried
+ok 82 - a 400 is permanent and is not retried
+  ---
+  duration_ms: 0.201042
+  type: 'test'
+  ...
+# Subtest: a 429 is transient and is retried up to the budget
+ok 83 - a 429 is transient and is retried up to the budget
+  ---
+  duration_ms: 1504.268125
+  type: 'test'
+  ...
+# Subtest: a 500 that recovers on retry returns the geo
+ok 84 - a 500 that recovers on retry returns the geo
+  ---
+  duration_ms: 503.114333
+  type: 'test'
+  ...
+# Subtest: the XSSI prefix is stripped before parsing
+ok 85 - the XSSI prefix is stripped before parsing
+  ---
+  duration_ms: 0.268
+  type: 'test'
+  ...
+# Subtest: a 200 carrying no geo is a permanent miss, not an error to retry forever
+ok 86 - a 200 carrying no geo is a permanent miss, not an error to retry forever
+  ---
+  duration_ms: 0.119041
+  type: 'test'
+  ...
+# Subtest: an unparseable body is permanent — retrying repeats the same miss
+ok 87 - an unparseable body is permanent — retrying repeats the same miss
+  ---
+  duration_ms: 0.103625
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out, and derives the cache path
+ok 88 - parseArgs requires --in and --out, and derives the cache path
+  ---
+  duration_ms: 0.394417
+  type: 'test'
+  ...
+# Subtest: parseArgs rejects unknown flags and non-numeric numbers
+ok 89 - parseArgs rejects unknown flags and non-numeric numbers
+  ---
+  duration_ms: 0.228792
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case form of report-only
+ok 90 - parseArgs accepts the kebab-case form of report-only
+  ---
+  duration_ms: 0.048125
+  type: 'test'
+  ...
+# Subtest: the addressee is the legal name, and never Owner Name
+ok 91 - the addressee is the legal name, and never Owner Name
+  ---
+  duration_ms: 1.011083
+  type: 'test'
+  ...
+# Subtest: a pipe qualifier is stripped off the commercial name
+ok 92 - a pipe qualifier is stripped off the commercial name
+  ---
+  duration_ms: 0.138
+  type: 'test'
+  ...
+# Subtest: a row with no name at all is excluded, not posted blank
+ok 93 - a row with no name at all is excluded, not posted blank
+  ---
+  duration_ms: 0.492042
+  type: 'test'
+  ...
+# Subtest: a missing CAP is named, not hidden inside the formatted line
+ok 94 - a missing CAP is named, not hidden inside the formatted line
+  ---
+  duration_ms: 0.173542
+  type: 'test'
+  ...
+# Subtest: every missing postal field is reported together
+ok 95 - every missing postal field is reported together
+  ---
+  duration_ms: 0.124875
+  type: 'test'
+  ...
+# Subtest: two companies at one street number get one letter
+ok 96 - two companies at one street number get one letter
+  ---
+  duration_ms: 0.209542
+  type: 'test'
+  ...
+# Subtest: the same street name with two postcodes is two letters
+ok 97 - the same street name with two postcodes is two letters
+  ---
+  duration_ms: 0.151041
+  type: 'test'
+  ...
+# Subtest: street type and comune distinguish letterboxes even within one CAP
+ok 98 - street type and comune distinguish letterboxes even within one CAP
+  ---
+  duration_ms: 0.245417
+  type: 'test'
+  ...
+# Subtest: a different street name or house number still gets its own letter
+ok 99 - a different street name or house number still gets its own letter
+  ---
+  duration_ms: 0.314375
+  type: 'test'
+  ...
+# Subtest: spacing and punctuation in the comune do not add a second letter
+ok 100 - spacing and punctuation in the comune do not add a second letter
+  ---
+  duration_ms: 0.412292
+  type: 'test'
+  ...
+# Subtest: dedupe can be turned off without changing anything else
+ok 101 - dedupe can be turned off without changing anything else
+  ---
+  duration_ms: 0.142167
+  type: 'test'
+  ...
+# Subtest: only the requested tiers are posted
+ok 102 - only the requested tiers are posted
+  ---
+  duration_ms: 0.077375
+  type: 'test'
+  ...
+# Subtest: the output is an envelope, not a database dump
+ok 103 - the output is an envelope, not a database dump
+  ---
+  duration_ms: 0.054209
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to A+B, deduped, report-only
+ok 104 - parseArgs defaults to A+B, deduped, report-only
+  ---
+  duration_ms: 0.35975
+  type: 'test'
+  ...
+# Subtest: the province on the envelope is two letters, whatever the source called it
+ok 105 - the province on the envelope is two letters, whatever the source called it
+  ---
+  duration_ms: 0.05275
+  type: 'test'
+  ...
+# Subtest: the CAP decides the province when the string is unusable
+ok 106 - the CAP decides the province when the string is unusable
+  ---
+  duration_ms: 0.069459
+  type: 'test'
+  ...
+# Subtest: the province code is not printed twice under the comune
+ok 107 - the province code is not printed twice under the comune
+  ---
+  duration_ms: 0.034792
+  type: 'test'
+  ...
+# Subtest: a whole address in the street cell is cut back to the street
+ok 108 - a whole address in the street cell is cut back to the street
+  ---
+  duration_ms: 0.035083
+  type: 'test'
+  ...
+# Subtest: a cell that was only a CAP and a town is not a street
+ok 109 - a cell that was only a CAP and a town is not a street
+  ---
+  duration_ms: 0.054833
+  type: 'test'
+  ...
+# Subtest: dedupe sees through the two address formats
+ok 110 - dedupe sees through the two address formats
+  ---
+  duration_ms: 0.667125
+  type: 'test'
+  ...
+# Subtest: the short and long CID forms resolve to the same key
+ok 111 - the short and long CID forms resolve to the same key
+  ---
+  duration_ms: 1.012917
+  type: 'test'
+  ...
+# Subtest: both CLIs accept complete CIDs at Maps URL boundaries
+ok 112 - both CLIs accept complete CIDs at Maps URL boundaries
+  ---
+  duration_ms: 0.263125
+  type: 'test'
+  ...
+# Subtest: neither CLI uses the hex prefix of a malformed CID
+ok 113 - neither CLI uses the hex prefix of a malformed CID
+  ---
+  duration_ms: 0.07375
+  type: 'test'
+  ...
+# Subtest: merge and geo keep email and municipality with their own company
+ok 114 - merge and geo keep email and municipality with their own company
+  ---
+  duration_ms: 85.781708
+  type: 'test'
+  ...
+# Subtest: the merged header is the union, in first-seen order
+ok 115 - the merged header is the union, in first-seen order
+  ---
+  duration_ms: 0.150125
+  type: 'test'
+  ...
+# Subtest: an empty cell is filled and a filled one is never overwritten
+ok 116 - an empty cell is filled and a filled one is never overwritten
+  ---
+  duration_ms: 0.106792
+  type: 'test'
+  ...
+# Subtest: a geo-enriched file and an email-scraped file both keep what they knew
+ok 117 - a geo-enriched file and an email-scraped file both keep what they knew
+  ---
+  duration_ms: 0.28725
+  type: 'test'
+  ...
+# Subtest: the report says how many companies each file actually added
+ok 118 - the report says how many companies each file actually added
+  ---
+  duration_ms: 0.257375
+  type: 'test'
+  ...
+# Subtest: a row with no CID is kept, not dropped and not deduped
+ok 119 - a row with no CID is kept, not dropped and not deduped
+  ---
+  duration_ms: 0.352917
+  type: 'test'
+  ...
+# Subtest: a fully blank row is skipped
+ok 120 - a fully blank row is skipped
+  ---
+  duration_ms: 0.235041
+  type: 'test'
+  ...
+# Subtest: fillRates counts a filled cell per column
+ok 121 - fillRates counts a filled cell per column
+  ---
+  duration_ms: 0.08
+  type: 'test'
+  ...
+# Subtest: parseArgs refuses a single file and defaults to report-only
+ok 122 - parseArgs refuses a single file and defaults to report-only
+  ---
+  duration_ms: 0.252584
+  type: 'test'
+  ...
+# Subtest: parses all six SECURITY_LIMITS values and MIN_OPTIMAL_SPACING from the real source
+ok 123 - parses all six SECURITY_LIMITS values and MIN_OPTIMAL_SPACING from the real source
+  ---
+  duration_ms: 6.948791
+  type: 'test'
+  ...
+# Subtest: missing objects or properties produce status 2 and name every missing constant
+ok 124 - missing objects or properties produce status 2 and name every missing constant
+  ---
+  duration_ms: 0.437542
+  type: 'test'
+  ...
+# Subtest: an expression in place of a required numeric literal is reported as missing
+ok 125 - an expression in place of a required numeric literal is reported as missing
+  ---
+  duration_ms: 0.580833
+  type: 'test'
+  ...
+# Subtest: province, radius, tier keyword, and combined order are exact
+ok 126 - province, radius, tier keyword, and combined order are exact
+  ---
+  duration_ms: 0.302833
+  type: 'test'
+  ...
+# Subtest: effective spacing raises a below-optimal request and formulas use exact 3.14 arithmetic
+ok 127 - effective spacing raises a below-optimal request and formulas use exact 3.14 arithmetic
+  ---
+  duration_ms: 0.220792
+  type: 'test'
+  ...
+# Subtest: strict per-configuration limits keep equality OK and report every exceeded reason
+ok 128 - strict per-configuration limits keep equality OK and report every exceeded reason
+  ---
+  duration_ms: 1.336458
+  type: 'test'
+  ...
+# Subtest: synthetic above-grid configuration is REJECTED and the testable CLI path returns status 1
+ok 129 - synthetic above-grid configuration is REJECTED and the testable CLI path returns status 1
+  ---
+  duration_ms: 0.349792
+  type: 'test'
+  ...
+# Subtest: --tier all validates provinces independently even when campaign totals exceed the per-run limit
+ok 130 - --tier all validates provinces independently even when campaign totals exceed the per-run limit
+  ---
+  duration_ms: 4.241833
+  type: 'test'
+  ...
+# Subtest: real JSON mode emits only a valid array with the exact required keys
+ok 131 - real JSON mode emits only a valid array with the exact required keys
+  ---
+  duration_ms: 42.394625
+  type: 'test'
+  ...
+# Subtest: default, T1, and T2 modes each emit nine configurations with the selected tier
+ok 132 - default, T1, and T2 modes each emit nine configurations with the selected tier
+  ---
+  duration_ms: 113.033208
+  type: 'test'
+  ...
+# Subtest: normal output contains all table fields, totals, and the measured per-batch timing
+ok 133 - normal output contains all table fields, totals, and the measured per-batch timing
+  ---
+  duration_ms: 37.49475
+  type: 'test'
+  ...
+# Subtest: invalid usage exits 2, writes only stderr, and accepts no duplicate options
+ok 134 - invalid usage exits 2, writes only stderr, and accepts no duplicate options
+  ---
+  duration_ms: 205.676
+  type: 'test'
+  ...
+# Subtest: source lookup remains script-relative when the caller uses another working directory
+ok 135 - source lookup remains script-relative when the caller uses another working directory
+  ---
+  duration_ms: 36.974708
+  type: 'test'
+  ...
+# Subtest: the long JSPB form resolves
+ok 136 - the long JSPB form resolves
+  ---
+  duration_ms: 0.755959
+  type: 'test'
+  ...
+# Subtest: the bare 2-letter code resolves too — both appear in the same column
+ok 137 - the bare 2-letter code resolves too — both appear in the same column
+  ---
+  duration_ms: 0.139125
+  type: 'test'
+  ...
+# Subtest: accents and case do not matter
+ok 138 - accents and case do not matter
+  ---
+  duration_ms: 0.07775
+  type: 'test'
+  ...
+# Subtest: Reggio nell'Emilia resolves to Reggio Emilia
+ok 139 - Reggio nell'Emilia resolves to Reggio Emilia
+  ---
+  duration_ms: 0.061458
+  type: 'test'
+  ...
+# Subtest: all nine provinces resolve from their own long form and code
+ok 140 - all nine provinces resolve from their own long form and code
+  ---
+  duration_ms: 0.168166
+  type: 'test'
+  ...
+# Subtest: a province outside the nine is a real answer, not an unresolved one
+ok 141 - a province outside the nine is a real answer, not an unresolved one
+  ---
+  duration_ms: 0.055
+  type: 'test'
+  ...
+# Subtest: an empty Province falls back to the trailing code in Comune
+ok 142 - an empty Province falls back to the trailing code in Comune
+  ---
+  duration_ms: 0.1595
+  type: 'test'
+  ...
+# Subtest: then to the trailing code in the formatted address
+ok 143 - then to the trailing code in the formatted address
+  ---
+  duration_ms: 0.077917
+  type: 'test'
+  ...
+# Subtest: then to the CAP band
+ok 144 - then to the CAP band
+  ---
+  duration_ms: 0.494416
+  type: 'test'
+  ...
+# Subtest: the CAP bands of Forlì-Cesena and Rimini do not overlap
+ok 145 - the CAP bands of Forlì-Cesena and Rimini do not overlap
+  ---
+  duration_ms: 0.402542
+  type: 'test'
+  ...
+# Subtest: nothing resolvable at all is "unresolved", not "foreign"
+ok 146 - nothing resolvable at all is "unresolved", not "foreign"
+  ---
+  duration_ms: 0.117958
+  type: 'test'
+  ...
+# Subtest: a foreign trailing code short-circuits rather than falling through to CAP
+ok 147 - a foreign trailing code short-circuits rather than falling through to CAP
+  ---
+  duration_ms: 0.096458
+  type: 'test'
+  ...
+# Subtest: a foreign Country Code excludes the row on the strongest signal available
+ok 148 - a foreign Country Code excludes the row on the strongest signal available
+  ---
+  duration_ms: 0.130708
+  type: 'test'
+  ...
+# Subtest: San Marino is caught even when its CAP would resolve to Rimini
+ok 149 - San Marino is caught even when its CAP would resolve to Rimini
+  ---
+  duration_ms: 0.049583
+  type: 'test'
+  ...
+# Subtest: unresolved rows are excluded with their own reason, not lumped in with foreign
+ok 150 - unresolved rows are excluded with their own reason, not lumped in with foreign
+  ---
+  duration_ms: 0.048
+  type: 'test'
+  ...
+# Subtest: --keep-unresolved keeps them in the main output but still reports them
+ok 151 - --keep-unresolved keeps them in the main output but still reports them
+  ---
+  duration_ms: 0.042083
+  type: 'test'
+  ...
+# Subtest: the excluded CSV gains exactly one column, the reason
+ok 152 - the excluded CSV gains exactly one column, the reason
+  ---
+  duration_ms: 0.082833
+  type: 'test'
+  ...
+# Subtest: byProvince buckets carry the rows and sum to the kept count
+ok 153 - byProvince buckets carry the rows and sum to the kept count
+  ---
+  duration_ms: 0.183333
+  type: 'test'
+  ...
+# Subtest: an empty Country Code does not exclude — absence is not foreignness
+ok 154 - an empty Country Code does not exclude — absence is not foreignness
+  ---
+  duration_ms: 0.038917
+  type: 'test'
+  ...
+# Subtest: a missing Country Code column does not break the partition
+ok 155 - a missing Country Code column does not break the partition
+  ---
+  duration_ms: 0.035583
+  type: 'test'
+  ...
+# Subtest: the via tally accounts for every non-foreign-country row
+ok 156 - the via tally accounts for every non-foreign-country row
+  ---
+  duration_ms: 0.06
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out and derives the excluded path
+ok 157 - parseArgs requires --in and --out and derives the excluded path
+  ---
+  duration_ms: 1.183875
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case split-dir and keep-unresolved
+ok 158 - parseArgs accepts the kebab-case split-dir and keep-unresolved
+  ---
+  duration_ms: 0.081458
+  type: 'test'
+  ...
+# Subtest: Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+ok 159 - Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+  ---
+  duration_ms: 0.517542
+  type: 'test'
+  ...
+# Subtest: a concurrent export cannot mix the aggregate, exclusions and province splits
+ok 160 - a concurrent export cannot mix the aggregate, exclusions and province splits
+  ---
+  duration_ms: 174.484958
+  type: 'test'
+  ...
+# Subtest: retry after RN writeFileSync failure updates both splits in the same directory
+ok 161 - retry after RN writeFileSync failure updates both splits in the same directory
+  ---
+  duration_ms: 133.234334
+  type: 'test'
+  ...
+# Subtest: retry after RN renameSync failure updates both splits in the same directory
+ok 162 - retry after RN renameSync failure updates both splits in the same directory
+  ---
+  duration_ms: 129.393375
+  type: 'test'
+  ...
+# Subtest: retry refuses a replacement with identical bytes after a partial publish
+ok 163 - retry refuses a replacement with identical bytes after a partial publish
+  ---
+  duration_ms: 161.304458
+  type: 'test'
+  ...
+# Subtest: reusing a split directory reports stale RN separately and publishes only current BO
+ok 164 - reusing a split directory reports stale RN separately and publishes only current BO
+  ---
+  duration_ms: 81.535375
+  type: 'test'
+  ...
+# Subtest: R3: an inactive split with the same header and a hard link to input both survive
+ok 165 - R3: an inactive split with the same header and a hard link to input both survive
+  ---
+  duration_ms: 78.069584
+  type: 'test'
+  ...
+# Subtest: rejects hard link to input before changing any output
+ok 166 - rejects hard link to input before changing any output
+  ---
+  duration_ms: 38.895875
+  type: 'test'
+  ...
+# Subtest: rejects inactive hard link to input before changing any output
+ok 167 - rejects inactive hard link to input before changing any output
+  ---
+  duration_ms: 37.718459
+  type: 'test'
+  ...
+# Subtest: rejects symbolic link to input before changing any output
+ok 168 - rejects symbolic link to input before changing any output
+  ---
+  duration_ms: 39.591875
+  type: 'test'
+  ...
+# Subtest: rejects hard link to another file before changing any output
+ok 169 - rejects hard link to another file before changing any output
+  ---
+  duration_ms: 37.57425
+  type: 'test'
+  ...
+# Subtest: rejects independent active split with matching header before changing any output
+ok 170 - rejects independent active split with matching header before changing any output
+  ---
+  duration_ms: 41.972917
+  type: 'test'
+  ...
+# Subtest: rejects directory at the final split before changing any output
+ok 171 - rejects directory at the final split before changing any output
+  ---
+  duration_ms: 36.81125
+  type: 'test'
+  ...
+# Subtest: rejects hard link to the split registry before changing any output
+ok 172 - rejects hard link to the split registry before changing any output
+  ---
+  duration_ms: 38.858417
+  type: 'test'
+  ...
+# Subtest: rejects unrelated split registry before changing any output
+ok 173 - rejects unrelated split registry before changing any output
+  ---
+  duration_ms: 36.657166
+  type: 'test'
+  ...
+# Subtest: rejects input as output before changing any output
+ok 174 - rejects input as output before changing any output
+  ---
+  duration_ms: 37.187833
+  type: 'test'
+  ...
+# Subtest: rejects same missing aggregates before changing any output
+ok 175 - rejects same missing aggregates before changing any output
+  ---
+  duration_ms: 37.499708
+  type: 'test'
+  ...
+# Subtest: rejects excluded as inactive split before changing any output
+ok 176 - rejects excluded as inactive split before changing any output
+  ---
+  duration_ms: 39.145875
+  type: 'test'
+  ...
+# Subtest: rejects missing split through a directory alias before changing any output
+ok 177 - rejects missing split through a directory alias before changing any output
+  ---
+  duration_ms: 39.731125
+  type: 'test'
+  ...
+# Subtest: a later run leaves edited splits and all other outputs untouched
+ok 178 - a later run leaves edited splits and all other outputs untouched
+  ---
+  duration_ms: 99.120416
+  type: 'test'
+  ...
+# Subtest: a read-only excluded CSV prevents the aggregate write
+ok 179 - a read-only excluded CSV prevents the aggregate write
+  ---
+  duration_ms: 36.081708
+  type: 'test'
+  ...
+# Subtest: unwrapCell strips the spreadsheet-safe export wrapper
+ok 180 - unwrapCell strips the spreadsheet-safe export wrapper
+  ---
+  duration_ms: 0.64075
+  type: 'test'
+  ...
+# Subtest: classifyWebsite separates a company site from somebody else page
+ok 181 - classifyWebsite separates a company site from somebody else page
+  ---
+  duration_ms: 0.535417
+  type: 'test'
+  ...
+# Subtest: a franchise subdomain is still the company own site
+ok 182 - a franchise subdomain is still the company own site
+  ---
+  duration_ms: 0.072333
+  type: 'test'
+  ...
+# Subtest: classifyPage refuses to measure a page we were never shown
+ok 183 - classifyPage refuses to measure a page we were never shown
+  ---
+  duration_ms: 0.310459
+  type: 'test'
+  ...
+# Subtest: every page marker is anchored to a real interstitial, not a guess
+ok 184 - every page marker is anchored to a real interstitial, not a guess
+  ---
+  duration_ms: 0.909542
+  type: 'test'
+  ...
+# Subtest: collectHrefs takes link targets and ignores prose
+ok 185 - collectHrefs takes link targets and ignores prose
+  ---
+  duration_ms: 0.606209
+  type: 'test'
+  ...
+# Subtest: a page that talks about a team without linking one scores no team page
+ok 186 - a page that talks about a team without linking one scores no team page
+  ---
+  duration_ms: 1.240041
+  type: 'test'
+  ...
+# Subtest: the paid-acquisition signals fire on installed tags
+ok 187 - the paid-acquisition signals fire on installed tags
+  ---
+  duration_ms: 0.091667
+  type: 'test'
+  ...
+# Subtest: GA4 and Tag Manager are digital maturity, never paid acquisition
+ok 188 - GA4 and Tag Manager are digital maturity, never paid acquisition
+  ---
+  duration_ms: 0.289875
+  type: 'test'
+  ...
+# Subtest: a WooCommerce theme asset alone is not a pure e-commerce
+ok 189 - a WooCommerce theme asset alone is not a pure e-commerce
+  ---
+  duration_ms: 0.442125
+  type: 'test'
+  ...
+# Subtest: a checkout path without a shop platform is not a reject either
+ok 190 - a checkout path without a shop platform is not a reject either
+  ---
+  duration_ms: 0.145
+  type: 'test'
+  ...
+# Subtest: a product catalog menu is not a checkout
+ok 191 - a product catalog menu is not a checkout
+  ---
+  duration_ms: 0.107375
+  type: 'test'
+  ...
+# Subtest: a promo path is digital maturity, not proof somebody is buying traffic
+ok 192 - a promo path is digital maturity, not proof somebody is buying traffic
+  ---
+  duration_ms: 0.065083
+  type: 'test'
+  ...
+# Subtest: an ordinary phrase deep in the body does not reclassify a live site
+ok 193 - an ordinary phrase deep in the body does not reclassify a live site
+  ---
+  duration_ms: 0.062875
+  type: 'test'
+  ...
+# Subtest: parseArgs takes retry-failed so a one-minute outage is not permanent
+ok 194 - parseArgs takes retry-failed so a one-minute outage is not permanent
+  ---
+  duration_ms: 0.094542
+  type: 'test'
+  ...
+# Subtest: criteriaFromSignals gathers every signal behind one criterion
+ok 195 - criteriaFromSignals gathers every signal behind one criterion
+  ---
+  duration_ms: 0.065417
+  type: 'test'
+  ...
+# Subtest: the quote CTA reads Italian sales language, not any occurrence of preventivo
+ok 196 - the quote CTA reads Italian sales language, not any occurrence of preventivo
+  ---
+  duration_ms: 0.054625
+  type: 'test'
+  ...
+# Subtest: stratifiedSample spans categories before it deepens one
+ok 197 - stratifiedSample spans categories before it deepens one
+  ---
+  duration_ms: 0.228041
+  type: 'test'
+  ...
+# Subtest: the same seed picks the same sample, a different seed does not
+ok 198 - the same seed picks the same sample, a different seed does not
+  ---
+  duration_ms: 0.181708
+  type: 'test'
+  ...
+# Subtest: fetchSite retries a dropped connection and gives up on a 404
+ok 199 - fetchSite retries a dropped connection and gives up on a 404
+  ---
+  duration_ms: 0.360292
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to report-only so a bare run cannot overwrite a CSV
+ok 200 - parseArgs defaults to report-only so a bare run cannot overwrite a CSV
+  ---
+  duration_ms: 0.222209
+  type: 'test'
+  ...
+# Subtest: the CSV columns stay in step with the signal table
+ok 201 - the CSV columns stay in step with the signal table
+  ---
+  duration_ms: 0.100541
+  type: 'test'
+  ...
+# Subtest: no compound criterion is also claimed by a single rule
+ok 202 - no compound criterion is also claimed by a single rule
+  ---
+  duration_ms: 0.049167
+  type: 'test'
+  ...
+# Subtest: a spelled-out company form is never read as a sole trader
+ok 203 - a spelled-out company form is never read as a sole trader
+  ---
+  duration_ms: 6.247375
+  type: 'test'
+  ...
+# Subtest: the abbreviated forms still classify
+ok 204 - the abbreviated forms still classify
+  ---
+  duration_ms: 2.990834
+  type: 'test'
+  ...
+# Subtest: a legal abbreviation must stand alone in a name
+ok 205 - a legal abbreviation must stand alone in a name
+  ---
+  duration_ms: 2.026916
+  type: 'test'
+  ...
+# Subtest: the simplified form wins over the plain one it contains
+ok 206 - the simplified form wins over the plain one it contains
+  ---
+  duration_ms: 0.104792
+  type: 'test'
+  ...
+# Subtest: a cooperative abbreviation is not a sole trader
+ok 207 - a cooperative abbreviation is not a sole trader
+  ---
+  duration_ms: 0.065709
+  type: 'test'
+  ...
+# Subtest: a foreign corporation is placed, not read as a person
+ok 208 - a foreign corporation is placed, not read as a person
+  ---
+  duration_ms: 0.050833
+  type: 'test'
+  ...
+# Subtest: an institution is never a sole trader, whatever shape its name has
+ok 209 - an institution is never a sole trader, whatever shape its name has
+  ---
+  duration_ms: 0.350125
+  type: 'test'
+  ...
+# Subtest: the sole-trader verdict needs a positive tell, not a failed match
+ok 210 - the sole-trader verdict needs a positive tell, not a failed match
+  ---
+  duration_ms: 0.181417
+  type: 'test'
+  ...
+# Subtest: the head-office province comes off the VIES address block
+ok 211 - the head-office province comes off the VIES address block
+  ---
+  duration_ms: 0.411666
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT number is a hard identity reject
+ok 212 - an unregistered VAT number is a hard identity reject
+  ---
+  duration_ms: 0.373208
+  type: 'test'
+  ...
+# Subtest: a legal head office outside Emilia-Romagna is flagged, not certified
+ok 213 - a legal head office outside Emilia-Romagna is flagged, not certified
+  ---
+  duration_ms: 0.141083
+  type: 'test'
+  ...
+# Subtest: a VIES outage is inconclusive, never a reject
+ok 214 - a VIES outage is inconclusive, never a reject
+  ---
+  duration_ms: 0.2645
+  type: 'test'
+  ...
+# Subtest: only VALID and INVALID are treated as conclusive answers
+ok 215 - only VALID and INVALID are treated as conclusive answers
+  ---
+  duration_ms: 0.17625
+  type: 'test'
+  ...
+# Subtest: a transport failure is inconclusive, never a reject
+ok 216 - a transport failure is inconclusive, never a reject
+  ---
+  duration_ms: 0.038959
+  type: 'test'
+  ...
+# Subtest: an empty VIES status records a reason instead of a registration verdict
+ok 217 - an empty VIES status records a reason instead of a registration verdict
+  ---
+  duration_ms: 12.566792
+  type: 'test'
+  ...
+# Subtest: an empty cached error cannot override an explicit VIES verdict
+ok 218 - an empty cached error cannot override an explicit VIES verdict
+  ---
+  duration_ms: 0.069583
+  type: 'test'
+  ...
+# Subtest: normalizePiva keeps only the eleven-digit numbers
+ok 219 - normalizePiva keeps only the eleven-digit numbers
+  ---
+  duration_ms: 0.1535
+  type: 'test'
+  ...
+# Subtest: fetchIdentity retries a throttle and returns a 400 as an answer
+ok 220 - fetchIdentity retries a throttle and returns a 400 as an answer
+  ---
+  duration_ms: 0.475875
+  type: 'test'
+  ...
+# Subtest: VIES placeholder values do not become a legal name
+ok 221 - VIES placeholder values do not become a legal name
+  ---
+  duration_ms: 0.095791
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to report-only and derives the cache path
+ok 222 - parseArgs defaults to report-only and derives the cache path
+  ---
+  duration_ms: 0.244875
+  type: 'test'
+  ...
+# Subtest: an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+ok 223 - an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+  ---
+  duration_ms: 282.736208
+  type: 'test'
+  ...
+# Subtest: an outage gets another turn and a conclusive retry takes effect immediately
+ok 224 - an outage gets another turn and a conclusive retry takes effect immediately
+  ---
+  duration_ms: 317.779958
+  type: 'test'
+  ...
+# Subtest: persistent outages alternate across restarts with a one-VAT budget
+ok 225 - persistent outages alternate across restarts with a one-VAT budget
+  ---
+  duration_ms: 210.900667
+  type: 'test'
+  ...
+# Subtest: same-day retries use the last recorded attempt and skip VATs outside the input
+ok 226 - same-day retries use the last recorded attempt and skip VATs outside the input
+  ---
+  duration_ms: 147.993
+  type: 'test'
+  ...
+# Subtest: a legacy empty error stays inconclusive until the retry returns INVALID
+ok 227 - a legacy empty error stays inconclusive until the retry returns INVALID
+  ---
+  duration_ms: 434.569375
+  type: 'test'
+  ...
+# [CIRCUIT] 🧹 Cleanup scheduled (every 5min)
+# [Ghost Map] [Statistics] 📊 Reset all metrics (Crawlee features enabled)
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Fixture A',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Fixture A, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Fixture A
+# (node:82322) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/lib/db.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [GEOCODE] ✓ Found: Fixture A → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# {"first":"started","second":"already_running","geocodes":1,"loops":1}
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Missing',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Missing, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Missing
+# Subtest: overlapping starts share one geocode and enter the first batch once
+ok 228 - overlapping starts share one geocode and enter the first batch once
+  ---
+  duration_ms: 11.740667
+  type: 'test'
+  ...
+# [GEOCODE] Error looking up Missing: Geocoding API error: 503
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Unavailable',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Unavailable, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Unavailable
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Old city',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Old city, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Old city
+# Subtest: a failed lookup releases the next start
+ok 229 - a failed lookup releases the next start
+  ---
+  duration_ms: 4.937958
+  type: 'test'
+  ...
+# Subtest: an unexpected exception escaping the geocoder releases the next start
+ok 230 - an unexpected exception escaping the geocoder releases the next start
+  ---
+  duration_ms: 4.022666
+  type: 'test'
+  ...
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'New city',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 New city, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: New city
+# [GEOCODE] ✓ Found: Old city → 45.0000, 12.0000 (city/place; undefined)
+# [GEOCODE] ✓ Found: New city → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Repeat',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Repeat, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Repeat
+# Subtest: a stopped lookup cannot launch or release its replacement
+ok 231 - a stopped lookup cannot launch or release its replacement
+  ---
+  duration_ms: 5.806875
+  type: 'test'
+  ...
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [GEOCODE] ✓ Found: Repeat → 45.0000, 12.0000 (city/place; undefined)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Repeat',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Repeat, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Repeat
+# [GEOCODE] ✓ Found: Repeat → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 Batch 1/1
+# [MULTI-WINDOW] Creating 1 popup windows with human-like delays
+# [TAB] Failed to create tab for "fixture": Offline popup failure
+# [CAPTCHA] Failure count: 1
+# [SECURITY] 1/1 cells failed/abandoned this batch
+# [MULTI-WINDOW] Window creation complete: 0 created, 1 failed
+# [BATCH ERROR] Batch 1 failed: All tab creations failed for this batch
+# [SECURITY] Consecutive batch errors: 1/3
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.0ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# [TURBO] Search ended {
+#   runId: '5905bf09-f984-4b81-a7f9-cacb28e84ba3',
+#   reason: 'completed',
+#   cellsNotSearched: 1,
+#   quotaFailures: 0,
+#   dlqDropped: 0
+# }
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# Subtest: a cancelled result cannot seed the next lookup for the same city
+ok 232 - a cancelled result cannot seed the next lookup for the same city
+  ---
+  duration_ms: 4.891167
+  type: 'test'
+  ...
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'New city',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 New city, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: New city
+# [GEOCODE] ✓ Found: New city → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [MULTI-WINDOW] Creating 1 popup windows with human-like delays
+# [MULTI-WINDOW] Window creation complete: 0 created, 1 failed
+# Subtest: a late Stop cannot cancel a lookup while the previous outcome is still visible
+ok 233 - a late Stop cannot cancel a lookup while the previous outcome is still visible
+  ---
+  duration_ms: 158.146208
+  type: 'test'
+  ...
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [TAB] Failed to create tab for "fixture": Offline popup failure
+# [CAPTCHA] Failure count: 1
+# [SECURITY] 1/1 cells failed/abandoned this batch
+# [BATCH ERROR] Batch 1 failed: All tab creations failed for this batch
+# [SECURITY] Consecutive batch errors: 1/3
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.4ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# [TURBO] Search ended {
+#   runId: '6595cef1-9709-4273-93cd-718824afcc5a',
+#   reason: 'completed',
+#   cellsNotSearched: 1,
+#   quotaFailures: 0,
+#   dlqDropped: 0
+# }
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# Subtest: a finishing loop owns the search until cleanup completes
+ok 234 - a finishing loop owns the search until cleanup completes
+  ---
+  duration_ms: 160.134125
+  type: 'test'
+  ...
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# Subtest: Stop owns its final orphan sweep even when no loop is running
+ok 235 - Stop owns its final orphan sweep even when no loop is running
+  ---
+  duration_ms: 4.566583
+  type: 'test'
+  ...
+# [TURBO_STATE] Restored 5 fields from storage: isRunning=true, currentBatch=0/1, searches=1, openTabs=1
+# [TURBO_STATE] Eviction recovery: respawning run loop
+# [TURBO_STATE respawn] 🧹 Closing 1 tracked tabs
+# [TURBO_STATE respawn] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [TURBO_STATE] Restored 5 fields from storage: isRunning=true, currentBatch=0/1, searches=1, openTabs=1
+# [TURBO_STATE] Eviction recovery: respawning run loop
+# [TURBO_STATE respawn] 🧹 Closing 1 tracked tabs
+# Subtest: a cold start cannot replace a restored loop or race its orphan sweep
+ok 236 - a cold start cannot replace a restored loop or race its orphan sweep
+  ---
+  duration_ms: 6.31575
+  type: 'test'
+  ...
+# [TURBO_STATE respawn] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.0ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# [TURBO] Search ended {
+#   runId: undefined,
+#   reason: 'stopped',
+#   cellsNotSearched: 0,
+#   quotaFailures: 0,
+#   dlqDropped: 0
+# }
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# Subtest: Stop during respawn drains the orphan sweep without opening a batch
+ok 237 - Stop during respawn drains the orphan sweep without opening a batch
+  ---
+  duration_ms: 159.02525
+  type: 'test'
+  ...
+# [MULTI-WINDOW] Creating 1 popup windows with human-like delays
+# [TAB] Failed to create tab for "fixture": Offline popup failure
+# [CAPTCHA] Failure count: 1
+# [SECURITY] 1/1 cells failed/abandoned this batch
+# [MULTI-WINDOW] Window creation complete: 0 created, 1 failed
+# [BATCH ERROR] Batch 1 failed: All tab creations failed for this batch
+# [SECURITY] Consecutive batch errors: 1/3
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.0ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# [TURBO] Search ended {
+#   runId: '55dae480-124d-4628-8711-e0274ab48f54',
+#   reason: 'stopped',
+#   cellsNotSearched: 1,
+#   quotaFailures: 0,
+#   dlqDropped: 0
+# }
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [TURBO_STATE] Restored 14 fields from storage: isRunning=false, currentBatch=0/0, searches=0, openTabs=0
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [CIRCUIT] 🛑 Cleanup timer stopped
+# Subtest: Stop survives cleanup and worker restart until a different run starts
+ok 238 - Stop survives cleanup and worker restart until a different run starts
+  ---
+  duration_ms: 161.620833
+  type: 'test'
+  ...
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# (node:82325) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/background/emailStartDecision.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:82325) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# Subtest: count addresses separately from completed jobs and retain the physical key
+ok 239 - count addresses separately from completed jobs and retain the physical key
+  ---
+  duration_ms: 9.034417
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 3 → 4 (success rate: 100.0%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: Stop between blocks parks admission, Resume executes the eleventh job once
+ok 240 - Stop between blocks parks admission, Resume executes the eleventh job once
+  ---
+  duration_ms: 4.876208
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# Subtest: the last skip commit owns completion even after the queue drains
+ok 241 - the last skip commit owns completion even after the queue drains
+  ---
+  duration_ms: 2.00225
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_govhvsi6q failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: only exclusions produce no_targets after recording skips without a fallback
+ok 242 - only exclusions produce no_targets after recording skips without a fallback
+  ---
+  duration_ms: 1.801167
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: a live retry blocks another Start and cannot finish while paused
+ok 243 - a live retry blocks another Start and cannot finish while paused
+  ---
+  duration_ms: 1.962584
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_d4xg23s6r failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: the last active attempt settles while paused, then Resume closes an empty queue
+ok 244 - the last active attempt settles while paused, then Resume closes an empty queue
+  ---
+  duration_ms: 1.622458
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_d4xg23s6r failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_d4xg23s6r failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_d4xg23s6r failed: permanent
+# [Ghost Map] Job job_1700000000000_d4xg23s6r failed permanently after 4 attempts
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_c2nnew8sb failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: permanent failures count once and do not leak into the next batch
+ok 245 - permanent failures count once and do not leak into the next batch
+  ---
+  duration_ms: 2.635625
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_0lllzabcb failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: Stop while the retry is being saved never publishes a success in backoff
+ok 246 - Stop while the retry is being saved never publishes a success in backoff
+  ---
+  duration_ms: 1.905417
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker open. Pausing queue...
+# [Ghost Map] Job queue paused
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 4 → 5 (success rate: 91.6%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Stop overrides the scheduled circuit restart and preserves the retry
+ok 247 - Stop overrides the scheduled circuit restart and preserves the retry
+  ---
+  duration_ms: 21.236458
+  type: 'test'
+  ...
+# Subtest: two consecutive empty batches each publish their own no_targets event
+ok 248 - two consecutive empty batches each publish their own no_targets event
+  ---
+  duration_ms: 0.677708
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start cannot replace the first batch between its last result and its finish event
+ok 249 - Start cannot replace the first batch between its last result and its finish event
+  ---
+  duration_ms: 1.531458
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start during a live dispatch delay keeps the original batch and cadence
+ok 250 - Start during a live dispatch delay keeps the original batch and cadence
+  ---
+  duration_ms: 8.450917
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_xspky1pxj failed: permanent
+# [Ghost Map] Job job_1700000000000_0k1gs2556 failed: permanent
+# [Ghost Map] Job job_1700000000000_kkcegin18 failed: permanent
+# [Ghost Map] Job job_1700000000000_jadt7wsga failed: permanent
+# [Ghost Map] Job job_1700000000000_65wp7hbm6 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: Start recovers pending work when isProcessing is stale and no worker owns dispatch
+ok 251 - Start recovers pending work when isProcessing is stale and no worker owns dispatch
+  ---
+  duration_ms: 0.716167
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_65wp7hbm6 failed: permanent
+# [Ghost Map] Job job_1700000000000_jadt7wsga failed: permanent
+# [Ghost Map] Job job_1700000000000_kkcegin18 failed: permanent
+# [Ghost Map] Job job_1700000000000_0k1gs2556 failed: permanent
+# [Ghost Map] Job job_1700000000000_xspky1pxj failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_xspky1pxj failed: permanent
+# [Ghost Map] Job job_1700000000000_0k1gs2556 failed: permanent
+# [Ghost Map] Job job_1700000000000_kkcegin18 failed: permanent
+# [Ghost Map] Job job_1700000000000_jadt7wsga failed: permanent
+# [Ghost Map] Job job_1700000000000_65wp7hbm6 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 15s
+# [Ghost Map] Job job_1700000000000_65wp7hbm6 failed: permanent
+# [Ghost Map] Job job_1700000000000_65wp7hbm6 failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_jadt7wsga failed: permanent
+# [Ghost Map] Job job_1700000000000_jadt7wsga failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_kkcegin18 failed: permanent
+# [Ghost Map] Job job_1700000000000_kkcegin18 failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_0k1gs2556 failed: permanent
+# [Ghost Map] Job job_1700000000000_0k1gs2556 failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_xspky1pxj failed: permanent
+# [Ghost Map] Job job_1700000000000_xspky1pxj failed permanently after 4 attempts
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 5 → 4 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 4 → 3 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 3 → 2 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 2 → 1 (low success rate (53.8%))
+# [Ghost Map] Job job_1700000000000_9jtlr0xw4 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] Job job_1700000000000_9jtlr0xw4 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_9jtlr0xw4 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_9jtlr0xw4 failed: permanent
+# [Ghost Map] Job job_1700000000000_9jtlr0xw4 failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_7t2nxfjni failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] Job job_1700000000000_7t2nxfjni failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_7t2nxfjni failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_7t2nxfjni failed: permanent
+# [Ghost Map] Job job_1700000000000_7t2nxfjni failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_vw3epxirq failed: permanent
+# [Ghost Map] Job job_1700000000000_vw3epxirq failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 14s
+# [Ghost Map] Job job_1700000000000_vw3epxirq failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_vw3epxirq failed: permanent
+# [Ghost Map] Job job_1700000000000_vw3epxirq failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_pcdmq4s4z failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pcdmq4s4z failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pcdmq4s4z failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pcdmq4s4z failed: permanent
+# [Ghost Map] Job job_1700000000000_pcdmq4s4z failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_pzh5ljykl failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pzh5ljykl failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pzh5ljykl failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_pzh5ljykl failed: permanent
+# [Ghost Map] Job job_1700000000000_pzh5ljykl failed permanently after 4 attempts
+# [Ghost Map] Circuit breaker opened due to consecutive failures
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: the last permanent failure holds new batches only until the idle circuit expires
+ok 252 - the last permanent failure holds new batches only until the idle circuit expires
+  ---
+  duration_ms: 56.91375
+  type: 'test'
+  ...
+# {"scenario":"miss","exit":3,"done":1,"starts":["fotovoltaico","impianti termoidraulici"],"dry":"1 to run of 2","retry":["fotovoltaico"]}
+# {"scenario":"timeout","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"completed","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# {"scenario":"saturated","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# {"scenario":"quotaFailures","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"dlqDropped","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"saved","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# Subtest: stopped leaves a partial CSV
+ok 253 - stopped leaves a partial CSV
+  ---
+  duration_ms: 63.9735
+  type: 'test'
+  ...
+# Subtest: aborted leaves a partial CSV
+ok 254 - aborted leaves a partial CSV
+  ---
+  duration_ms: 61.659208
+  type: 'test'
+  ...
+# Subtest: no_results leaves a partial CSV
+ok 255 - no_results leaves a partial CSV
+  ---
+  duration_ms: 63.467792
+  type: 'test'
+  ...
+# Subtest: stale leaves a partial CSV
+ok 256 - stale leaves a partial CSV
+  ---
+  duration_ms: 62.582375
+  type: 'test'
+  ...
+# Subtest: missing leaves a partial CSV
+ok 257 - missing leaves a partial CSV
+  ---
+  duration_ms: 78.952958
+  type: 'test'
+  ...
+# Subtest: unknownCoverage leaves a partial CSV
+ok 258 - unknownCoverage leaves a partial CSV
+  ---
+  duration_ms: 63.387708
+  type: 'test'
+  ...
+# Subtest: saturatedWithLoss leaves a partial CSV
+ok 259 - saturatedWithLoss leaves a partial CSV
+  ---
+  duration_ms: 55.912
+  type: 'test'
+  ...
+# Subtest: campaign resume after miss
+ok 260 - campaign resume after miss
+  ---
+  duration_ms: 418.365792
+  type: 'test'
+  ...
+# Subtest: campaign resume after timeout
+ok 261 - campaign resume after timeout
+  ---
+  duration_ms: 347.768791
+  type: 'test'
+  ...
+# Subtest: campaign resume after completed
+ok 262 - campaign resume after completed
+  ---
+  duration_ms: 261.282917
+  type: 'test'
+  ...
+# Subtest: campaign resume after saturated
+ok 263 - campaign resume after saturated
+  ---
+  duration_ms: 281.391208
+  type: 'test'
+  ...
+# Subtest: campaign resume after quotaFailures
+ok 264 - campaign resume after quotaFailures
+  ---
+  duration_ms: 490.308042
+  type: 'test'
+  ...
+# Subtest: campaign resume after dlqDropped
+ok 265 - campaign resume after dlqDropped
+  ---
+  duration_ms: 456.417666
+  type: 'test'
+  ...
+# Subtest: campaign resume after saved
+ok 266 - campaign resume after saved
+  ---
+  duration_ms: 307.387541
+  type: 'test'
+  ...
+# Subtest: the panel reports eight empty batches and incomplete coverage without a success title
+ok 267 - the panel reports eight empty batches and incomplete coverage without a success title
+  ---
+  duration_ms: 2.079708
+  type: 'test'
+  ...
+# Subtest: BH12: a rejected email pass preserves the CSV and completed areas on resume
+ok 268 - BH12: a rejected email pass preserves the CSV and completed areas on resume
+  ---
+  duration_ms: 187.181333
+  type: 'test'
+  ...
+# Subtest: R6: auto-recovery at 62 seconds drains the queue without another start
+ok 269 - R6: auto-recovery at 62 seconds drains the queue without another start
+  ---
+  duration_ms: 59.075833
+  type: 'test'
+  ...
+# Subtest: a user pause during cooldown takes precedence over automatic recovery
+ok 270 - a user pause during cooldown takes precedence over automatic recovery
+  ---
+  duration_ms: 56.249625
+  type: 'test'
+  ...
+# Subtest: an open circuit cannot extend the cap or start another round
+ok 271 - an open circuit cannot extend the cap or start another round
+  ---
+  duration_ms: 72.99
+  type: 'test'
+  ...
+# Subtest: email phase: completed despite historical failures
+ok 272 - email phase: completed despite historical failures
+  ---
+  duration_ms: 54.780416
+  type: 'test'
+  ...
+# Subtest: email phase: permanent failure already accounted for
+ok 273 - email phase: permanent failure already accounted for
+  ---
+  duration_ms: 55.753584
+  type: 'test'
+  ...
+# Subtest: email phase: no targets
+ok 274 - email phase: no targets
+  ---
+  duration_ms: 55.874
+  type: 'test'
+  ...
+# Subtest: email phase: wrong batch
+ok 275 - email phase: wrong batch
+  ---
+  duration_ms: 55.284166
+  type: 'test'
+  ...
+# Subtest: email phase: missing outcome
+ok 276 - email phase: missing outcome
+  ---
+  duration_ms: 57.971958
+  type: 'test'
+  ...
+# Subtest: email phase: no targets with pending rows
+ok 277 - email phase: no targets with pending rows
+  ---
+  duration_ms: 62.754416
+  type: 'test'
+  ...
+# Subtest: email phase: failed skip
+ok 278 - email phase: failed skip
+  ---
+  duration_ms: 55.92625
+  type: 'test'
+  ...
+# Subtest: email phase: permanent failure still pending
+ok 279 - email phase: permanent failure still pending
+  ---
+  duration_ms: 54.136209
+  type: 'test'
+  ...
+# Subtest: email phase: unknown stats
+ok 280 - email phase: unknown stats
+  ---
+  duration_ms: 52.342792
+  type: 'test'
+  ...
+# Subtest: email phase: unavailable queue
+ok 281 - email phase: unavailable queue
+  ---
+  duration_ms: 50.946375
+  type: 'test'
+  ...
+# Subtest: email phase: retry outstanding
+ok 282 - email phase: retry outstanding
+  ---
+  duration_ms: 69.08825
+  type: 'test'
+  ...
+# Subtest: email phase: producer still open
+ok 283 - email phase: producer still open
+  ---
+  duration_ms: 76.238458
+  type: 'test'
+  ...
+# Subtest: email phase: unprocessed targets
+ok 284 - email phase: unprocessed targets
+  ---
+  duration_ms: 58.419667
+  type: 'test'
+  ...
+# Subtest: the current batch survives a circuit pause without a second start
+ok 285 - the current batch survives a circuit pause without a second start
+  ---
+  duration_ms: 61.266458
+  type: 'test'
+  ...
+# Subtest: a retry with no pending or active jobs must finish before export
+ok 286 - a retry with no pending or active jobs must finish before export
+  ---
+  duration_ms: 57.560458
+  type: 'test'
+  ...
+# Subtest: website phase: R10 refused
+ok 287 - website phase: R10 refused
+  ---
+  duration_ms: 56.219708
+  type: 'test'
+  ...
+# Subtest: website phase: concurrent
+ok 288 - website phase: concurrent
+  ---
+  duration_ms: 52.638667
+  type: 'test'
+  ...
+# Subtest: website phase: channel timeout
+ok 289 - website phase: channel timeout
+  ---
+  duration_ms: 53.42525
+  type: 'test'
+  ...
+# Subtest: website phase: late response
+ok 290 - website phase: late response
+  ---
+  duration_ms: 51.435458
+  type: 'test'
+  ...
+# Subtest: website phase: empty
+ok 291 - website phase: empty
+  ---
+  duration_ms: 51.326917
+  type: 'test'
+  ...
+# Subtest: website phase: old confirmation
+ok 292 - website phase: old confirmation
+  ---
+  duration_ms: 51.404416
+  type: 'test'
+  ...
+# Subtest: website phase: unknown
+ok 293 - website phase: unknown
+  ---
+  duration_ms: 52.9885
+  type: 'test'
+  ...
+# Subtest: website phase: paused
+ok 294 - website phase: paused
+  ---
+  duration_ms: 50.826
+  type: 'test'
+  ...
+# Subtest: website phase: error
+ok 295 - website phase: error
+  ---
+  duration_ms: 52.30275
+  type: 'test'
+  ...
+# Subtest: website phase: partial
+ok 296 - website phase: partial
+  ---
+  duration_ms: 51.646625
+  type: 'test'
+  ...
+# Subtest: website phase: stopped
+ok 297 - website phase: stopped
+  ---
+  duration_ms: 54.398459
+  type: 'test'
+  ...
+# Subtest: a website refusal stays partial after successful sourcing and an empty email phase
+ok 298 - a website refusal stays partial after successful sourcing and an empty email phase
+  ---
+  duration_ms: 64.194875
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: paused
+ok 299 - a start without an accepted email batch stays partial: paused
+  ---
+  duration_ms: 54.177042
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: error
+ok 300 - a start without an accepted email batch stays partial: error
+  ---
+  duration_ms: 51.632458
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: timeout
+ok 301 - a start without an accepted email batch stays partial: timeout
+  ---
+  duration_ms: 51.607
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: already_running
+ok 302 - a start without an accepted email batch stays partial: already_running
+  ---
+  duration_ms: 50.133334
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: started
+ok 303 - a start without an accepted email batch stays partial: started
+  ---
+  duration_ms: 50.81075
+  type: 'test'
+  ...
+# Subtest: the last database read catches work queued just before export
+ok 304 - the last database read catches work queued just before export
+  ---
+  duration_ms: 55.652292
+  type: 'test'
+  ...
+# Subtest: the website cap pauses only the current run
+ok 305 - the website cap pauses only the current run
+  ---
+  duration_ms: 57.597833
+  type: 'test'
+  ...
+# Subtest: a late area stop addresses the run that reached its cap
+ok 306 - a late area stop addresses the run that reached its cap
+  ---
+  duration_ms: 55.347334
+  type: 'test'
+  ...
+# Subtest: a late sourcing-only stop addresses the email batch seen at startup
+ok 307 - a late sourcing-only stop addresses the email batch seen at startup
+  ---
+  duration_ms: 51.74325
+  type: 'test'
+  ...
+# Subtest: a zero website budget cannot start a background run
+ok 308 - a zero website budget cannot start a background run
+  ---
+  duration_ms: 50.1725
+  type: 'test'
+  ...
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_u9bbjej5m added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_8ausdcphj added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_bygkre5jm added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_47v6oeftq added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_86h5c11cy added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_o9o4rzqhz added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_gsne7kjo3 added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_u9bbjej5m (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_u9bbjej5m completed successfully
+# (node:82387) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/background/jobQueue.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:82387) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_8ausdcphj (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_8ausdcphj completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_bygkre5jm (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_bygkre5jm completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_47v6oeftq (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_47v6oeftq completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_86h5c11cy (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_86h5c11cy completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_o9o4rzqhz (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_o9o4rzqhz completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_gsne7kjo3 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_gsne7kjo3 completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 2/2 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_e6j9paeyg added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_bq79vd92w added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_e6j9paeyg (attempt 1/4)
+# Subtest: five successes cannot raise the saved maximum
+ok 309 - five successes cannot raise the saved maximum
+  ---
+  duration_ms: 10.321166
+  type: 'test'
+  ...
+# {"starts":[0,1000,2000,3000,4000,5000,6600],"peak":1,"processed":7,"succeeded":7,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_bq79vd92w (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_bq79vd92w completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_e6j9paeyg completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_5dhhuwq4s added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_22a6l75qe added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ef972kj8g added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_5dhhuwq4s (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_5dhhuwq4s completed successfully
+# Subtest: raising the saved maximum from one to two permits overlap
+ok 310 - raising the saved maximum from one to two permits overlap
+  ---
+  duration_ms: 2.937125
+  type: 'test'
+  ...
+# {"starts":[0,1000],"peak":2,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_22a6l75qe (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_22a6l75qe completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ef972kj8g (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ef972kj8g completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_sc43uq71d added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_sc43uq71d (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_sc43uq71d completed successfully
+# Subtest: two per minute spaces three independent starts by 30 seconds
+ok 311 - two per minute spaces three independent starts by 30 seconds
+  ---
+  duration_ms: 18.455416
+  type: 'test'
+  ...
+# {"starts":[0,30000,60000],"peak":1,"processed":3,"succeeded":3,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_gsil03qgw added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_oh9gtqriy added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_gsil03qgw (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_gsil03qgw completed successfully
+# Subtest: a single job releases the queue without a final rate delay
+ok 312 - a single job releases the queue without a final rate delay
+  ---
+  duration_ms: 1.032292
+  type: 'test'
+  ...
+# {"starts":[0],"peak":1,"processed":1,"succeeded":1,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_oh9gtqriy (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_oh9gtqriy completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: panel Stop interrupts the wait and leaves the next job for resume
+ok 313 - panel Stop interrupts the wait and leaves the next job for resume
+  ---
+  duration_ms: 21.922084
+  type: 'test'
+  ...
+# {"starts":[0,31200],"peak":1,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+# (node:82390) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/lib/swState.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: BH24: first session write fails once, retry can finish an empty batch
+ok 314 - BH24: first session write fails once, retry can finish an empty batch
+  ---
+  duration_ms: 9.845917
+  type: 'test'
+  ...
+# Subtest: BH22: progress waits for the lookup and the database, double start has one pool
+ok 315 - BH22: progress waits for the lookup and the database, double start has one pool
+  ---
+  duration_ms: 2.367333
+  type: 'test'
+  ...
+# abort {
+#   calls: 15,
+#   status: {
+#     runId: 'cd0dfbae-0f6e-4841-adb4-d8911a33830e',
+#     isRunning: false,
+#     isPaused: false,
+#     outcome: 'partial',
+#     total: 25,
+#     processed: 0,
+#     found: 0,
+#     errors: 15,
+#     blocked: 0,
+#     current: 15,
+#     remaining: 10
+#   }
+# }
+# Subtest: BH23: abort counts failed attempts and leaves unstarted rows visible
+ok 316 - BH23: abort counts failed attempts and leaves unstarted rows visible
+  ---
+  duration_ms: 3.759125
+  type: 'test'
+  ...
+# wake { pause: true, popups: [] }
+# Subtest: wake keeps the batch and skips settled rows, paused = true
+ok 317 - wake keeps the batch and skips settled rows, paused = true
+  ---
+  duration_ms: 4.502625
+  type: 'test'
+  ...
+# wake {
+#   pause: false,
+#   popups: [
+#     'https://fixture.invalid/0',
+#     'https://fixture.invalid/2',
+#     'https://fixture.invalid/3'
+#   ]
+# }
+# Subtest: wake keeps the batch and skips settled rows, paused = false
+ok 318 - wake keeps the batch and skips settled rows, paused = false
+  ---
+  duration_ms: 3.672708
+  type: 'test'
+  ...
+# [Ghost Map] [WEBSITE EXTRACTOR] State restore failed: Error: read unavailable
+#     at session.get (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/tests/run-website-batch-node.mjs:143:58)
+#     at Object._rawGet [as get] (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/lib/swState.js:107:48)
+#     at restore (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/background/website-extractor.js?10:311:47)
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/background/website-extractor.js?10:322:1
+#     at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+#     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
+#     at async wake (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/tests/run-website-batch-node.mjs:26:17)
+#     at async TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-bnkedwmo/app/tests/run-website-batch-node.mjs:144:17)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# Subtest: stop drains only the active attempts
+ok 319 - stop drains only the active attempts
+  ---
+  duration_ms: 3.285875
+  type: 'test'
+  ...
+# Subtest: a transient restore read failure does not permanently reject commands
+ok 320 - a transient restore read failure does not permanently reject commands
+  ---
+  duration_ms: 4.1555
+  type: 'test'
+  ...
+# Subtest: failure during candidate lookup replaces an earlier confirmation
+ok 321 - failure during candidate lookup replaces an earlier confirmation
+  ---
+  duration_ms: 2.224208
+  type: 'test'
+  ...
+# Subtest: Resume dispatches nothing until the session write commits
+ok 322 - Resume dispatches nothing until the session write commits
+  ---
+  duration_ms: 3.049917
+  type: 'test'
+  ...
+# Subtest: a late database callback cannot write to a new row or release a newer batch
+ok 323 - a late database callback cannot write to a new row or release a newer batch
+  ---
+  duration_ms: 3.502834
+  type: 'test'
+  ...
+1..323
+# tests 323
+# suites 0
+# pass 323
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5817.040708

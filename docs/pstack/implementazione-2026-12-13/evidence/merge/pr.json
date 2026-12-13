@@ -1,0 +1,1359 @@
+[
+  {
+    "number": 81,
+    "link": "[P01 · Scritture tardive · BH20 BH21 R1](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:803b93e991060ba24262fff5ea33772b15a5a3ad07749978eda7a4002fc64e22)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/81",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A803b93e991060ba24262fff5ea33772b15a5a3ad07749978eda7a4002fc64e22:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:47:02.872Z",
+      "startedAt": "2026-12-13T12:47:02.896Z",
+      "completedAt": "2026-12-13T12:47:22.514Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 81,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "c97f6e18424f8f112600bfe743dd35bd2944443c"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 81,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/81",
+      "title": "fix(archive): keep late website and email results on the original record",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p01-ghost",
+      "baseBranch": "main",
+      "headSha": "c97f6e18424f8f112600bfe743dd35bd2944443c",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "642b53fbba5e71468d9da46ebff6d23ecd98b54c"
+  },
+  {
+    "number": 82,
+    "link": "[P02 · Deduplica all'inserimento · BH32](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:8a4cf819ddb4cff1b9088a9431dbe8e65be03ec66c736925d15bb203bd6479ae)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/82",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A8a4cf819ddb4cff1b9088a9431dbe8e65be03ec66c736925d15bb203bd6479ae:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:46:41.201Z",
+      "startedAt": "2026-12-13T12:46:41.224Z",
+      "completedAt": "2026-12-13T12:46:56.990Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 82,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "e4ae7b0a8a04dbc46719c5e5100143da0ff72c76"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 82,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/82",
+      "title": "fix(archive): deduplicate Maps discoveries by CID without redirecting updates",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p02-ghost",
+      "baseBranch": "pstack/p01-ghost",
+      "headSha": "e4ae7b0a8a04dbc46719c5e5100143da0ff72c76",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "c97f6e18424f8f112600bfe743dd35bd2944443c"
+  },
+  {
+    "number": 83,
+    "link": "[P03 · CID validi nei file · BH35](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:81e610410b8961f3516dd422df4e4eb7d875bdef76419ee86306f97f5ac13989)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/83",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A81e610410b8961f3516dd422df4e4eb7d875bdef76419ee86306f97f5ac13989:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:43:33.586Z",
+      "startedAt": "2026-12-13T12:43:33.623Z",
+      "completedAt": "2026-12-13T12:43:50.962Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 83,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "c3af1d6cf597c6e1c6e203d8ce38df51973d6d66"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 83,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/83",
+      "title": "fix(icp): reject truncated CIDs in merge and geo enrichment",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p03-ghost",
+      "baseBranch": "main",
+      "headSha": "c3af1d6cf597c6e1c6e203d8ce38df51973d6d66",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "2a0e283f5dbd71a5256bd90f20481f2deda5e3b1"
+  },
+  {
+    "number": 84,
+    "link": "[P04 · Ripresa delle cache · BH13](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:74a06d565e27b926eeb3c39ee121bc0a6421e003def32249427ee2b1518f405c)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/84",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A74a06d565e27b926eeb3c39ee121bc0a6421e003def32249427ee2b1518f405c:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:43:09.148Z",
+      "startedAt": "2026-12-13T12:43:09.177Z",
+      "completedAt": "2026-12-13T12:43:28.049Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 84,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "90ffed442e88928b4c67778f9c56db85c43242fa"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 84,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/84",
+      "title": "fix(icp): preserve the first cache record after an interrupted export",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p04-ghost",
+      "baseBranch": "pstack/p03-ghost",
+      "headSha": "90ffed442e88928b4c67778f9c56db85c43242fa",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "c3af1d6cf597c6e1c6e203d8ce38df51973d6d66"
+  },
+  {
+    "number": 85,
+    "link": "[P05 · Turnazione VIES e forma legale · BH37 BH38 R2](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:6165559e5878737e20c15f37d698066fbab014ae97569dd97422af93d1d76b95)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/85",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A6165559e5878737e20c15f37d698066fbab014ae97569dd97422af93d1d76b95:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.211Z",
+      "startedAt": "2026-12-13T12:42:08.263Z",
+      "completedAt": "2026-12-13T12:42:29.320Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 85,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "d59c3cb5fc103c86e93643e7716564567dd800a0"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 85,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/85",
+      "title": "fix(icp): rotate VIES retries and match whole legal abbreviations",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p05-ghost",
+      "baseBranch": "pstack/p04-ghost",
+      "headSha": "d59c3cb5fc103c86e93643e7716564567dd800a0",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "a22faf99f5350d004c32b6b4701d17f022ce3cdf"
+  },
+  {
+    "number": 86,
+    "link": "[P06 · Ranking e HTTP · BH14](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:25f1a5a1637af8e7f4a25b04fc126e0f7dd8667ec8d1c087d64911c3b30c35c4)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/86",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A25f1a5a1637af8e7f4a25b04fc126e0f7dd8667ec8d1c087d64911c3b30c35c4:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:42.418Z",
+      "startedAt": "2026-12-13T12:42:42.450Z",
+      "completedAt": "2026-12-13T12:43:03.466Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 86,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "65e5d2109673f4e4ca7944f9013ff032374ff3f7"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 86,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/86",
+      "title": "fix(icp): keep temporary and denied HTTP responses inconclusive",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p06-ghost",
+      "baseBranch": "pstack/p04-ghost",
+      "headSha": "65e5d2109673f4e4ca7944f9013ff032374ff3f7",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "90ffed442e88928b4c67778f9c56db85c43242fa"
+  },
+  {
+    "number": 87,
+    "link": "[P07 · Indirizzi postali · BH15](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9296738bb892db09238903bad4c488a4eef4983a7542258b62c479d8fd69bb8e)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/87",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A9296738bb892db09238903bad4c488a4eef4983a7542258b62c479d8fd69bb8e:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.303Z",
+      "startedAt": "2026-12-13T12:42:08.335Z",
+      "completedAt": "2026-12-13T12:42:28.858Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 87,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "21822788d85779a4873fdcf667905f255d21c3a8"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 87,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/87",
+      "title": "fix(icp): include street type and municipality in letter deduplication",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p07-ghost",
+      "baseBranch": "main",
+      "headSha": "21822788d85779a4873fdcf667905f255d21c3a8",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "b00d48a935acf20be51b58b404af2a20618f4ff4"
+  },
+  {
+    "number": 88,
+    "link": "[P08 · Province e proprietà dei CSV · BH16 BH36 R3](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:e2df23284612bdd939bb60986cc5efbe844b09d3fd1b0d3af892c1ef21de4b19)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/88",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Ae2df23284612bdd939bb60986cc5efbe844b09d3fd1b0d3af892c1ef21de4b19:ordinal:4",
+      "ordinal": 4,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.827Z",
+      "startedAt": "2026-12-13T12:42:10.391Z",
+      "completedAt": "2026-12-13T12:42:48.689Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 2,
+    "merged": {
+      "number": 88,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "6f500056ca86514521400430d675b1e9ff6bfcd5"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 88,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/88",
+      "title": "fix(icp): protect existing CSVs and report stale province splits",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p08-ghost",
+      "baseBranch": "main",
+      "headSha": "6f500056ca86514521400430d675b1e9ff6bfcd5",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "fdd2d9424327238996c27de7dd61f0ad75562db4"
+  },
+  {
+    "number": 89,
+    "link": "[P09 · Proprietà del ciclo area · SingleLoop](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:acc0c76bd4f28edca195d84f6aea793fa3298415176951e0d5a5d6ed1e1e6c9f)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/89",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Aacc0c76bd4f28edca195d84f6aea793fa3298415176951e0d5a5d6ed1e1e6c9f:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:47:32.630Z",
+      "startedAt": "2026-12-13T12:47:32.666Z",
+      "completedAt": "2026-12-13T12:47:52.067Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 89,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "0fbb4f6f241fc1dc4476ffb048f49594c4dfa120"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 89,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/89",
+      "title": "fix(area-search): reserve the search before geocoding",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p09-ghost",
+      "baseBranch": "main",
+      "headSha": "0fbb4f6f241fc1dc4476ffb048f49594c4dfa120",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "a34cacac272d92a1f87c65bd713b0be6b3feed53"
+  },
+  {
+    "number": 90,
+    "link": "[P10 · Esito persistente e checkpoint · HonestOutcome BH11 R7](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:57c5ef51d8437e38579b9380af4df87d64861ee14897cf972a9ab52b1f917094)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/90",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A57c5ef51d8437e38579b9380af4df87d64861ee14897cf972a9ab52b1f917094:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:42.510Z",
+      "startedAt": "2026-12-13T12:42:42.539Z",
+      "completedAt": "2026-12-13T12:43:03.777Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 90,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "0506cc054995351f2114a944cd914be57fcff43b"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 90,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/90",
+      "title": "fix(area-search): retain coverage and retry incomplete campaign units",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p10-ghost",
+      "baseBranch": "pstack/p09-ghost",
+      "headSha": "0506cc054995351f2114a944cd914be57fcff43b",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "0fbb4f6f241fc1dc4476ffb048f49594c4dfa120"
+  },
+  {
+    "number": 91,
+    "link": "[P20 · Contratto hasEmail · BH34](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9e5775398c3316b7eff7c054e2d53621b0b8279fabb72f2902c0c72d646ea96f)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/91",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A9e5775398c3316b7eff7c054e2d53621b0b8279fabb72f2902c0c72d646ea96f:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.706Z",
+      "startedAt": "2026-12-13T12:42:10.296Z",
+      "completedAt": "2026-12-13T12:42:41.280Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 2,
+    "merged": {
+      "number": 91,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "5b497483736cf1335300d1f6154a3b747ea008df"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 91,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/91",
+      "title": "fix(export): filter hasEmail by usable addresses before pagination",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/p20-ghost",
+      "baseBranch": "main",
+      "headSha": "5b497483736cf1335300d1f6154a3b747ea008df",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "a5c1e62021e8a46a041fca4b9edb43a17491c9ea"
+  },
+  {
+    "number": 92,
+    "link": "[P11 · Limiti effettivi della coda · BH18 BH19](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5d8c50f334ecbf830a7504965e7268e83dfd32e24d3ddf68d6da8aa03c217884)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/92",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A5d8c50f334ecbf830a7504965e7268e83dfd32e24d3ddf68d6da8aa03c217884:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:46:18.889Z",
+      "startedAt": "2026-12-13T12:46:18.912Z",
+      "completedAt": "2026-12-13T12:46:35.334Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 92,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "b9c9778b3e90310e25cd9abf7db6290a80a9f793"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 92,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/92",
+      "title": "fix(queue): enforce the user concurrency ceiling and pace starts",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p11",
+      "baseBranch": "pstack/p02-ghost",
+      "headSha": "b9c9778b3e90310e25cd9abf7db6290a80a9f793",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "e4ae7b0a8a04dbc46719c5e5100143da0ff72c76"
+  },
+  {
+    "number": 93,
+    "link": "[P17 · Reset e pulizia · BH01 BH02 BH06 BH10 TruthfulToast](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:a6a59b31064af40bfa8148fa960451fac7a0346d710cb8061feb67cd6d807d38)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/93",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Aa6a59b31064af40bfa8148fa960451fac7a0346d710cb8061feb67cd6d807d38:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:45:54.658Z",
+      "startedAt": "2026-12-13T12:45:54.683Z",
+      "completedAt": "2026-12-13T12:46:12.656Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 93,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "37b21ccfbda4f177462035ad7cde1abb33b52d66"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 93,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/93",
+      "title": "fix(panel): acknowledge resets once and report partial cleanup",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p17",
+      "baseBranch": "pstack/stack-p11",
+      "headSha": "37b21ccfbda4f177462035ad7cde1abb33b52d66",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "b9c9778b3e90310e25cd9abf7db6290a80a9f793"
+  },
+  {
+    "number": 94,
+    "link": "[P12 · Ricerca siti · BH22 BH23 BH24 PauseSurvivesWake](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:3a8e76e720fc7cf6fb5dd93e50f3082644d9dcfd7037bcece068b720774bcfe7)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/94",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A3a8e76e720fc7cf6fb5dd93e50f3082644d9dcfd7037bcece068b720774bcfe7:ordinal:4",
+      "ordinal": 4,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:45:31.831Z",
+      "startedAt": "2026-12-13T12:45:31.860Z",
+      "completedAt": "2026-12-13T12:45:49.385Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 94,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "bac8f0d894fe02d482b7167581119a9f7e7de698"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 94,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/94",
+      "title": "fix(websites): restore paused batches and report settled outcomes",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p12",
+      "baseBranch": "pstack/stack-p17",
+      "headSha": "bac8f0d894fe02d482b7167581119a9f7e7de698",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "37b21ccfbda4f177462035ad7cde1abb33b52d66"
+  },
+  {
+    "number": 95,
+    "link": "[P13 · Fine del lotto email · BH08 BH09 BH17 R8 NoPrematureFinish](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:be76b9385388e1521d9e3cffabc72abe39bb7484d21219a3e99dd8b4677f3450)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/95",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Abe76b9385388e1521d9e3cffabc72abe39bb7484d21219a3e99dd8b4677f3450:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:45:06.427Z",
+      "startedAt": "2026-12-13T12:45:06.456Z",
+      "completedAt": "2026-12-13T12:45:24.727Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 95,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "cb4bfddb749f6d46460a80cca89415ef93961a94"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 95,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/95",
+      "title": "fix(email): finish one batch only after admission and retries settle",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p13",
+      "baseBranch": "pstack/stack-p12",
+      "headSha": "cb4bfddb749f6d46460a80cca89415ef93961a94",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "bac8f0d894fe02d482b7167581119a9f7e7de698"
+  },
+  {
+    "number": 96,
+    "link": "[P14 · Persistenza e cancellazione · BH07 R9](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:e7747171294ab47eae43ff872a7105c7741385f31f147baf18f5ba16f5e6088e)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/96",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Ae7747171294ab47eae43ff872a7105c7741385f31f147baf18f5ba16f5e6088e:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:44:43.084Z",
+      "startedAt": "2026-12-13T12:44:43.113Z",
+      "completedAt": "2026-12-13T12:45:00.815Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 96,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "05480751e76bf763ea4b43fd738338b07dda3e5c"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 96,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/96",
+      "title": "fix(email): persist residual work and invalidate stale jobs on clear",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p14",
+      "baseBranch": "pstack/stack-p13",
+      "headSha": "05480751e76bf763ea4b43fd738338b07dda3e5c",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "cb4bfddb749f6d46460a80cca89415ef93961a94"
+  },
+  {
+    "number": 97,
+    "link": "[P15 · Ripresa e riallineamento del pannello · R4 R5](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5cf1b98061ed8c1695101d3dbc522d10da6ba0e8ec0905457ac65c8f3e30b0f6)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/97",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A5cf1b98061ed8c1695101d3dbc522d10da6ba0e8ec0905457ac65c8f3e30b0f6:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:44:20.280Z",
+      "startedAt": "2026-12-13T12:44:20.309Z",
+      "completedAt": "2026-12-13T12:44:37.828Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 97,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "ae24024c1bf6c4cbf6138342b838baccb6477afd"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 97,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/97",
+      "title": "fix(panel): reconcile extraction events and guard interrupted retries",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p15",
+      "baseBranch": "pstack/stack-p14",
+      "headSha": "ae24024c1bf6c4cbf6138342b838baccb6477afd",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "05480751e76bf763ea4b43fd738338b07dda3e5c"
+  },
+  {
+    "number": 98,
+    "link": "[P16 · Conferma delle fasi ICP · BH12 R6 R10](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:bbb7bc46a7b3580fc726ee213bce318d2cbf6fcc9ea1b9a400fc45429d24b7bb)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/98",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Abbb7bc46a7b3580fc726ee213bce318d2cbf6fcc9ea1b9a400fc45429d24b7bb:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.417Z",
+      "startedAt": "2026-12-13T12:42:08.449Z",
+      "completedAt": "2026-12-13T12:42:27.354Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 98,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "ad2722dad86927d2853202434c7a91e15032c468"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 98,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/98",
+      "title": "fix(icp): confirm area and extraction coverage before completing a campaign",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p16",
+      "baseBranch": "pstack/p10-ghost",
+      "headSha": "ad2722dad86927d2853202434c7a91e15032c468",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "0506cc054995351f2114a944cd914be57fcff43b"
+  },
+  {
+    "number": 99,
+    "link": "[P18 · Import e attività · BH03 BH04 BH05](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:39bbce786b10b91656b37d2e50bcdc73352dc3045523ddc4aa6738996e6338c5)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/99",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A39bbce786b10b91656b37d2e50bcdc73352dc3045523ddc4aa6738996e6338c5:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:43:56.824Z",
+      "startedAt": "2026-12-13T12:43:56.856Z",
+      "completedAt": "2026-12-13T12:44:15.102Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 99,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "4a53781f1aaddf6ca6969df81b67fb2da744ffed"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 99,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/99",
+      "title": "fix(import): keep failed batches retryable and show actual discovery data",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p18",
+      "baseBranch": "pstack/stack-p15",
+      "headSha": "4a53781f1aaddf6ca6969df81b67fb2da744ffed",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "ae24024c1bf6c4cbf6138342b838baccb6477afd"
+  },
+  {
+    "number": 100,
+    "link": "[P19 · Esportazioni coerenti · BH27 BH28 BH29 BH30 BH31 BH33](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9e57888aa3b69164f3853ed004cba2a0efea42d38f45eb43f084303882a4be5c)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/100",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A9e57888aa3b69164f3853ed004cba2a0efea42d38f45eb43f084303882a4be5c:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:43:33.512Z",
+      "startedAt": "2026-12-13T12:43:33.536Z",
+      "completedAt": "2026-12-13T12:43:51.443Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 100,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "4e75581e0bdb0a85cd4279c926015bdcb5871452"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 100,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/100",
+      "title": "fix(export): refresh quality and preserve zero reviews and failure reasons",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p19",
+      "baseBranch": "pstack/stack-p18",
+      "headSha": "4e75581e0bdb0a85cd4279c926015bdcb5871452",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "4a53781f1aaddf6ca6969df81b67fb2da744ffed"
+  },
+  {
+    "number": 101,
+    "link": "[P21 · Preferenze generali · BH25 BH26](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:b213f60c0d9804461de0d0e2501cb09fc9d8d6d4e004051565cb9e97af9427de)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/101",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Ab213f60c0d9804461de0d0e2501cb09fc9d8d6d4e004051565cb9e97af9427de:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:43:09.023Z",
+      "startedAt": "2026-12-13T12:43:09.058Z",
+      "completedAt": "2026-12-13T12:43:27.806Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 101,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "fca180d6ba0415b5a4d3e55bd740f4fa17fd195b"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 101,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/101",
+      "title": "fix(settings): validate and serialize explicit preference saves",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p21",
+      "baseBranch": "pstack/stack-p19",
+      "headSha": "fca180d6ba0415b5a4d3e55bd740f4fa17fd195b",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "4e75581e0bdb0a85cd4279c926015bdcb5871452"
+  },
+  {
+    "number": 102,
+    "link": "[P22 · Sincronizzazione manuale · EnabledHonored](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:d5421fb21df450cdf023cc6933f41f7681061a37e320fccfa3af387881a013f4)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/102",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3Ad5421fb21df450cdf023cc6933f41f7681061a37e320fccfa3af387881a013f4:ordinal:3",
+      "ordinal": 3,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:42.320Z",
+      "startedAt": "2026-12-13T12:42:42.353Z",
+      "completedAt": "2026-12-13T12:43:01.414Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 102,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "c84fc560b81526338f2f4c16615b512a1070d5b7"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 102,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/102",
+      "title": "fix(sync): bind manual Opportuni sync to current consent and credentials",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p22",
+      "baseBranch": "pstack/stack-p21",
+      "headSha": "c84fc560b81526338f2f4c16615b512a1070d5b7",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "fca180d6ba0415b5a4d3e55bd740f4fa17fd195b"
+  },
+  {
+    "number": 103,
+    "link": "[P23 · Controllo aggiuntivo degli indirizzi mailto](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5405a03ccfb172a6227668216f11c88e2f634707958ecf462993f89f7fb22284)",
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/103",
+    "run": {
+      "runId": "run:thread:mcp%3Alaunch%3A5405a03ccfb172a6227668216f11c88e2f634707958ecf462993f89f7fb22284:ordinal:2",
+      "ordinal": 2,
+      "status": "completed",
+      "providerInstanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "executedModel": "claude-opus-5-5",
+      "requestedAt": "2026-12-13T12:42:08.523Z",
+      "startedAt": "2026-12-13T12:42:08.550Z",
+      "completedAt": "2026-12-13T12:42:29.872Z"
+    },
+    "config": {
+      "instanceId": "claudeAgent_2",
+      "model": "claude-opus-5-5",
+      "options": [
+        {
+          "id": "effort",
+          "value": "medium"
+        }
+      ]
+    },
+    "attempts": 1,
+    "merged": {
+      "number": 103,
+      "repository": "uppifyagency/ghost-map-pro",
+      "method": "merge",
+      "stack": false,
+      "auto": false,
+      "expectedHeadSha": "6d825604f0c4fad8e50dfb85edb47e94b81878f6"
+    },
+    "github": {
+      "host": "github.com",
+      "repository": "uppifyagency/ghost-map-pro",
+      "number": 103,
+      "url": "https://github.com/uppifyagency/ghost-map-pro/pull/103",
+      "title": "fix(email): preserve explicit mailto domains and adjacent text boundaries",
+      "state": "merged",
+      "isDraft": false,
+      "author": "uppifyagency",
+      "headBranch": "pstack/stack-p23",
+      "baseBranch": "pstack/stack-p22",
+      "headSha": "6d825604f0c4fad8e50dfb85edb47e94b81878f6",
+      "mergeability": "unknown",
+      "behindBy": null,
+      "autoMergeEnabled": false,
+      "checks": {
+        "passed": 0,
+        "pending": 0,
+        "failed": []
+      },
+      "unresolvedThreads": 0,
+      "checkRuns": []
+    },
+    "mergeCommit": "c84fc560b81526338f2f4c16615b512a1070d5b7"
+  }
+]

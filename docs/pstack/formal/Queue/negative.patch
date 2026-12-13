@@ -1,0 +1,13 @@
+--- Queue.tla	2026-12-12 19:03:40
++++ negative/Queue.tla	2026-12-12 19:05:28
+@@ -31,8 +31,8 @@
+           /\ UNCHANGED <<b,mode,credit,early>>
+ \* The timed-operation wrapper discards a late settlement, even if the
+ \* underlying task can still have side effects outside JobQueue.
+-LateResult == /\ late /\ late' = FALSE
+-              /\ UNCHANGED <<a,b,mode,credit,early>>
++LateResult == /\ late /\ late' = FALSE /\ credit' = credit + 1
++              /\ UNCHANGED <<a,b,mode,early>>
+ Arm == /\ a = "persist" /\ a' = "timer"
+        /\ early' = (mode = "paused" /\ ~b)
+        /\ UNCHANGED <<b,mode,late,credit>>

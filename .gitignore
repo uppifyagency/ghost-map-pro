@@ -73,3 +73,28 @@ icp-*.csv
 icp-*.jsonl
 province/
 docs/campaigns/evidence/*.jsonl
+
+# Evidence folders (docs/pstack, docs/bug-hunt, .cursor): proofs, replays and the
+# Chrome verification skill are versioned; audit them first with
+# `node scripts/check-publishable-evidence.mjs`.
+# Run receipts under docs/ are cited by README/MERGE/verifica-stack.py as
+# evidence, so the global *.log rule above must not drop them (small, audited).
+!docs/pstack/**/*.log
+!docs/bug-hunt/**/*.log
+# Temporary Chrome profiles from verification runs: browser state, cookies,
+# possibly real session data. Never evidence.
+docs/pstack/**/*profile*/
+docs/bug-hunt/**/*profile*/
+.cursor/**/*profile*/
+# Python virtualenvs next to formal-model tooling: regenerable, large.
+docs/pstack/**/.venv/
+docs/pstack/**/venv/
+docs/bug-hunt/**/.venv/
+# Packed extension builds and archives: regenerable from source, binary.
+docs/pstack/**/*.zip
+docs/pstack/**/*.crx
+docs/bug-hunt/**/*.zip
+docs/bug-hunt/**/*.crx
+# TLA+ tools jar and TLC state dirs: downloadable / regenerable, binary.
+docs/pstack/**/*.jar
+docs/pstack/**/states/

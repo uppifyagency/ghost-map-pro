@@ -1,0 +1,58 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -6498869989234761330 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 14640] (Mac OS X 27.0 aarch64, Eclipse Adoptium 25.0.5 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/vladvrinceanu/.t3/scratch/ghost-map-1d362ad.hV9083/models/Sync/Sync.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-HpsNW8/statechart-lD5Zly/tmp-verdict-1/Naturals.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-HpsNW8/statechart-lD5Zly/tmp-verdict-1/FiniteSets.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-HpsNW8/statechart-lD5Zly/tmp-verdict-1/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Sync
+Starting... (2026-12-12 19:05:35)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-12 19:05:35.
+Error: Invariant EnabledHonored is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ token = FALSE
+/\ ui = FALSE
+/\ phase = "settings"
+/\ worker = FALSE
+
+State 2: <Enable line 6, col 11 to line 6, col 88 of module Sync>
+/\ token = FALSE
+/\ ui = TRUE
+/\ phase = "settings"
+/\ worker = FALSE
+
+State 3: <EnterToken line 7, col 15 to line 7, col 95 of module Sync>
+/\ token = TRUE
+/\ ui = TRUE
+/\ phase = "settings"
+/\ worker = FALSE
+
+State 4: <SyncNow line 8, col 12 to line 8, col 84 of module Sync>
+/\ token = TRUE
+/\ ui = TRUE
+/\ phase = "read"
+/\ worker = FALSE
+
+State 5: <ReadBatch line 9, col 14 to line 9, col 83 of module Sync>
+/\ token = TRUE
+/\ ui = TRUE
+/\ phase = "check"
+/\ worker = FALSE
+
+State 6: <Check line 10, col 10 to line 12, col 41 of module Sync>
+/\ token = TRUE
+/\ ui = TRUE
+/\ phase = "disabled"
+/\ worker = FALSE
+
+18 states generated, 16 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-12-12 19:05:35)
+

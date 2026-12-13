@@ -1,0 +1,69 @@
+P01 fd2631c test(archive): reproduce late website and email writes after concurrent edits
+P01 8f01d47 fix(archive): apply delayed results only to the original row and site
+P02 5cc5959 test(archive): reproduce duplicate CID discoveries and legacy key misdirection
+P02 1696ded fix(archive): resolve CID aliases atomically during discovery
+P02 2c0a66c test(archive): reproduce delayed detail loss and redirection after worker restart
+P02 8148fbc fix(archive): keep the committed key with each detail request across worker restarts
+P03 d319488 test(icp): reproduce cross-company data leaks from truncated CIDs
+P03 e9ff8a9 fix(icp): require a complete Maps CID for merge and geo enrichment
+P04 2d6663a test(icp): reproduce lost JSONL records on cache resume
+P04 0330bf0 fix(icp): separate resumed JSONL writes from unterminated records
+P05 3b7b0d1 test(icp): cover VIES retry order and legal abbreviation boundaries
+P05 5d773d1 fix(icp): rotate failed VIES checks and match whole legal abbreviations
+P05 dc8f455 test(icp): cover empty VIES status and retries from legacy caches
+P05 d59c3cb fix(icp): retry empty VIES statuses in new and existing caches
+P06 1060ecc test(icp): reproduce false HTTP rejections in fresh and legacy site caches
+P06 65e5d21 fix(icp): keep denied and unavailable sites inconclusive in the ranking
+P07 3266d1c test(icp): cover distinct letterboxes sharing one postcode
+P07 2182278 fix(icp): keep street type and comune in the mailing address key
+P08 d553bec test(icp): cover empty provinces, stale splits and conflicting CSV destinations
+P08 bd9fc66 fix(icp): validate CSV destinations and report stale province splits
+P08 159ffde test(icp): reproduce interrupted province split writes and retries
+P08 0671186 fix(icp): resume province exports across interrupted split replacements
+P08 2cbe02c test(icp): reproduce concurrent exports mixing regional and province CSVs
+P08 6f50005 fix(icp): prevent overlapping writers from mixing regional and province CSVs
+P09 3e549db test(area-search): reproduce overlapping starts and late work after Stop
+P09 9c32abf fix(area-search): reserve starts and drain the loop before restart
+P10 a17f1bc test(area-search): reproduce lost coverage and skipped campaign retries
+P10 106e9cc fix(area-search): persist coverage and retry unconfirmed campaign units
+P11 49675bb test(queue): reproduce scaling past the saved limit and truncated dispatch intervals
+P11 457f16a fix(queue): honor the saved concurrency ceiling and space dispatches without a trailing wait
+P12 b44ab2c test(websites): reproduce premature progress, lost pauses and false completion
+P12 0b5f948 fix(websites): preserve paused batches and report settled outcomes once
+P12 1b4a243 test(panel): reproduce reset and cleanup failures in offline Chrome
+P12 1a082d0 test(panel): hold the import animation frame until reset replies
+P12 f058420 fix(panel): reset only on confirmed success and report cleanup failures
+P12 8617dbf test(websites): reproduce stale reset writes and dispatch before Resume commits
+P12 bfadfd1 fix(websites): invalidate batches on reset and wait for Resume persistence
+P13 duplicate patch omitted c37897adad1bbfc8b8b0289557696c7d4c093a1b
+P13 duplicate patch omitted 71191207f362299546c31c66b4740e3b847d28bb
+P13 ce82cc4 test(email): reproduce missing and premature batch completion across pause and retry
+P13 f5007b0 fix(email): finish each batch once after admission, skips and retries settle
+P13 ca89470 test(email): reproduce overlapping starts during queue drain and rate waits
+P13 aff180a fix(email): reject overlapping starts while the queue owns dispatch
+P13 821e0a5 test(queue): cover cooldown expiry after the last failure and during user pause
+P13 50fd895 fix(queue): honor circuit expiry even when the last failure drains the queue
+P16 462d87e test(icp): reproduce false campaign success and guard automatic recovery
+P16 2878b2c fix(icp): confirm website and email batches before reporting a complete CSV
+P17 duplicate patch omitted 33d21577e5fc4df6425df434428b040f86128707
+P17 duplicate patch omitted cf99fe15fbd9150afae5c4a029c5e3bf6d89e003
+P17 duplicate patch omitted c8b0cfd28789c46e65aaf0ab838f9a36844fb7b7
+P17 22b5345 test(panel): reproduce late reset completion and reordered replies
+P17 ff0c68c fix(panel): accept late reset broadcasts and deduplicate by request
+P18 a5e5b4e test(import): cover quota retries, host filters and discovery activity
+P18 e101cfb fix(import): keep failed batches retryable and report discovery sites
+P19 efbc3c8 test(export): reproduce stale quality, misleading failures and missing zero reviews
+P19 cb6b47f fix(export): refresh quality with preview and preserve failure reasons and zero reviews
+P19 b885dc1 test(export): check CSV escaping and zero reviews in the generated cells
+P21 23e6292 test(ui): reproduce cancelled and invalid general settings saves
+P21 a8484ad fix(ui): reload and validate general preferences before saving
+P21 786288e test(settings): reproduce overlapping saves and storage failures across panels
+P21 2c0f289 fix(settings): serialize explicit saves in the worker before applying preferences
+P22 ace35aa test(opportuni): reproduce lost consent and skipped manual sync
+P22 24923a6 fix(opportuni): honor current consent and confirm each manual destination
+P22 9568fb6 test(opportuni): cover stale credentials and colliding Maps place IDs
+P22 d1fd302 fix(opportuni): bind sync to the confirmed token and use complete Maps CIDs
+P23 f639011 test(email): reproduce mailto truncation and adjacent text in both parsers
+P23 0a0ea78 fix(email): preserve mailto domains and separate adjacent link text
+tree 32667df694d53d427be958627a74d43ef1c5bcb5
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-_mae_uvf/app

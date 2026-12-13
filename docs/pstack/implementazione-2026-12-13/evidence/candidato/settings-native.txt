@@ -1,0 +1,5 @@
+{"event":"runtime","scenario":"P21 native stale reply","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"second saved","active":4,"stored":4,"first":"","second":"Settings saved"}
+{"event":"both saved","active":4,"stored":4,"first":"Settings saved","second":"Settings saved"}
+{"event":"reopened","display":"4"}
+{"event":"failed storage","active":4,"stored":4,"first":"Settings saved\nFailed to save settings","second":"Settings saved"}

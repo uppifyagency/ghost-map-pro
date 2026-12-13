@@ -1,0 +1,6 @@
+{"event":"runtime","mode":"finished","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"email_found","payload":{"id":"import://one.example/1","email":"box@one.example"},"progress":"0 / 0","feed":{"items":["✓ box@one.example +email now"],"empty":false},"toasts":[]}
+{"event":"scraping_progress","payload":{"current":1,"total":1},"progress":"1 / 1","feed":{"items":["✓ box@one.example +email now"],"empty":false},"toasts":[]}
+{"event":"email_scraping_finished","payload":{"stats":{"pending":0,"active":0,"backoff":0,"stats":{"completed":1}}},"progress":"0 / 0","feed":{"items":["✓ box@one.example +email now"],"empty":false},"toasts":[["toast success","✓ Email extraction complete: 0 emails found"]]}
+{"event":"independent-check","heroEmail":"1","withEmail":1,"md":1,"body":"box@one.example"}
+{"event":"empty render only","count":0,"stale":{"items":["✓ box@one.example +email now"],"empty":false}}

@@ -1,0 +1,275 @@
+6f500056ca86514521400430d675b1e9ff6bfcd5 1d362ad pstack/p08-ghost
+TAP version 13
+# Subtest: the long JSPB form resolves
+ok 1 - the long JSPB form resolves
+  ---
+  duration_ms: 0.689708
+  type: 'test'
+  ...
+# Subtest: the bare 2-letter code resolves too — both appear in the same column
+ok 2 - the bare 2-letter code resolves too — both appear in the same column
+  ---
+  duration_ms: 0.123667
+  type: 'test'
+  ...
+# Subtest: accents and case do not matter
+ok 3 - accents and case do not matter
+  ---
+  duration_ms: 0.074667
+  type: 'test'
+  ...
+# Subtest: Reggio nell'Emilia resolves to Reggio Emilia
+ok 4 - Reggio nell'Emilia resolves to Reggio Emilia
+  ---
+  duration_ms: 0.055584
+  type: 'test'
+  ...
+# Subtest: all nine provinces resolve from their own long form and code
+ok 5 - all nine provinces resolve from their own long form and code
+  ---
+  duration_ms: 0.160125
+  type: 'test'
+  ...
+# Subtest: a province outside the nine is a real answer, not an unresolved one
+ok 6 - a province outside the nine is a real answer, not an unresolved one
+  ---
+  duration_ms: 0.049042
+  type: 'test'
+  ...
+# Subtest: an empty Province falls back to the trailing code in Comune
+ok 7 - an empty Province falls back to the trailing code in Comune
+  ---
+  duration_ms: 0.143625
+  type: 'test'
+  ...
+# Subtest: then to the trailing code in the formatted address
+ok 8 - then to the trailing code in the formatted address
+  ---
+  duration_ms: 0.065208
+  type: 'test'
+  ...
+# Subtest: then to the CAP band
+ok 9 - then to the CAP band
+  ---
+  duration_ms: 0.373625
+  type: 'test'
+  ...
+# Subtest: the CAP bands of Forlì-Cesena and Rimini do not overlap
+ok 10 - the CAP bands of Forlì-Cesena and Rimini do not overlap
+  ---
+  duration_ms: 0.364959
+  type: 'test'
+  ...
+# Subtest: nothing resolvable at all is "unresolved", not "foreign"
+ok 11 - nothing resolvable at all is "unresolved", not "foreign"
+  ---
+  duration_ms: 0.106791
+  type: 'test'
+  ...
+# Subtest: a foreign trailing code short-circuits rather than falling through to CAP
+ok 12 - a foreign trailing code short-circuits rather than falling through to CAP
+  ---
+  duration_ms: 0.086875
+  type: 'test'
+  ...
+# Subtest: a foreign Country Code excludes the row on the strongest signal available
+ok 13 - a foreign Country Code excludes the row on the strongest signal available
+  ---
+  duration_ms: 0.11825
+  type: 'test'
+  ...
+# Subtest: San Marino is caught even when its CAP would resolve to Rimini
+ok 14 - San Marino is caught even when its CAP would resolve to Rimini
+  ---
+  duration_ms: 0.04375
+  type: 'test'
+  ...
+# Subtest: unresolved rows are excluded with their own reason, not lumped in with foreign
+ok 15 - unresolved rows are excluded with their own reason, not lumped in with foreign
+  ---
+  duration_ms: 0.045625
+  type: 'test'
+  ...
+# Subtest: --keep-unresolved keeps them in the main output but still reports them
+ok 16 - --keep-unresolved keeps them in the main output but still reports them
+  ---
+  duration_ms: 0.038375
+  type: 'test'
+  ...
+# Subtest: the excluded CSV gains exactly one column, the reason
+ok 17 - the excluded CSV gains exactly one column, the reason
+  ---
+  duration_ms: 0.070917
+  type: 'test'
+  ...
+# Subtest: byProvince buckets carry the rows and sum to the kept count
+ok 18 - byProvince buckets carry the rows and sum to the kept count
+  ---
+  duration_ms: 0.072041
+  type: 'test'
+  ...
+# Subtest: an empty Country Code does not exclude — absence is not foreignness
+ok 19 - an empty Country Code does not exclude — absence is not foreignness
+  ---
+  duration_ms: 0.040542
+  type: 'test'
+  ...
+# Subtest: a missing Country Code column does not break the partition
+ok 20 - a missing Country Code column does not break the partition
+  ---
+  duration_ms: 0.034541
+  type: 'test'
+  ...
+# Subtest: the via tally accounts for every non-foreign-country row
+ok 21 - the via tally accounts for every non-foreign-country row
+  ---
+  duration_ms: 0.057833
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out and derives the excluded path
+ok 22 - parseArgs requires --in and --out and derives the excluded path
+  ---
+  duration_ms: 0.391375
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case split-dir and keep-unresolved
+ok 23 - parseArgs accepts the kebab-case split-dir and keep-unresolved
+  ---
+  duration_ms: 0.078042
+  type: 'test'
+  ...
+# Subtest: Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+ok 24 - Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+  ---
+  duration_ms: 0.408625
+  type: 'test'
+  ...
+# Subtest: a concurrent export cannot mix the aggregate, exclusions and province splits
+ok 25 - a concurrent export cannot mix the aggregate, exclusions and province splits
+  ---
+  duration_ms: 167.132
+  type: 'test'
+  ...
+# Subtest: retry after RN writeFileSync failure updates both splits in the same directory
+ok 26 - retry after RN writeFileSync failure updates both splits in the same directory
+  ---
+  duration_ms: 184.389125
+  type: 'test'
+  ...
+# Subtest: retry after RN renameSync failure updates both splits in the same directory
+ok 27 - retry after RN renameSync failure updates both splits in the same directory
+  ---
+  duration_ms: 138.326916
+  type: 'test'
+  ...
+# Subtest: retry refuses a replacement with identical bytes after a partial publish
+ok 28 - retry refuses a replacement with identical bytes after a partial publish
+  ---
+  duration_ms: 120.143
+  type: 'test'
+  ...
+# Subtest: reusing a split directory reports stale RN separately and publishes only current BO
+ok 29 - reusing a split directory reports stale RN separately and publishes only current BO
+  ---
+  duration_ms: 82.256458
+  type: 'test'
+  ...
+# Subtest: R3: an inactive split with the same header and a hard link to input both survive
+ok 30 - R3: an inactive split with the same header and a hard link to input both survive
+  ---
+  duration_ms: 82.604083
+  type: 'test'
+  ...
+# Subtest: rejects hard link to input before changing any output
+ok 31 - rejects hard link to input before changing any output
+  ---
+  duration_ms: 39.121792
+  type: 'test'
+  ...
+# Subtest: rejects inactive hard link to input before changing any output
+ok 32 - rejects inactive hard link to input before changing any output
+  ---
+  duration_ms: 37.925709
+  type: 'test'
+  ...
+# Subtest: rejects symbolic link to input before changing any output
+ok 33 - rejects symbolic link to input before changing any output
+  ---
+  duration_ms: 36.713
+  type: 'test'
+  ...
+# Subtest: rejects hard link to another file before changing any output
+ok 34 - rejects hard link to another file before changing any output
+  ---
+  duration_ms: 38.722583
+  type: 'test'
+  ...
+# Subtest: rejects independent active split with matching header before changing any output
+ok 35 - rejects independent active split with matching header before changing any output
+  ---
+  duration_ms: 37.166583
+  type: 'test'
+  ...
+# Subtest: rejects directory at the final split before changing any output
+ok 36 - rejects directory at the final split before changing any output
+  ---
+  duration_ms: 37.701667
+  type: 'test'
+  ...
+# Subtest: rejects hard link to the split registry before changing any output
+ok 37 - rejects hard link to the split registry before changing any output
+  ---
+  duration_ms: 36.758291
+  type: 'test'
+  ...
+# Subtest: rejects unrelated split registry before changing any output
+ok 38 - rejects unrelated split registry before changing any output
+  ---
+  duration_ms: 40.788125
+  type: 'test'
+  ...
+# Subtest: rejects input as output before changing any output
+ok 39 - rejects input as output before changing any output
+  ---
+  duration_ms: 35.663667
+  type: 'test'
+  ...
+# Subtest: rejects same missing aggregates before changing any output
+ok 40 - rejects same missing aggregates before changing any output
+  ---
+  duration_ms: 35.908458
+  type: 'test'
+  ...
+# Subtest: rejects excluded as inactive split before changing any output
+ok 41 - rejects excluded as inactive split before changing any output
+  ---
+  duration_ms: 36.975667
+  type: 'test'
+  ...
+# Subtest: rejects missing split through a directory alias before changing any output
+ok 42 - rejects missing split through a directory alias before changing any output
+  ---
+  duration_ms: 48.737292
+  type: 'test'
+  ...
+# Subtest: a later run leaves edited splits and all other outputs untouched
+ok 43 - a later run leaves edited splits and all other outputs untouched
+  ---
+  duration_ms: 76.203
+  type: 'test'
+  ...
+# Subtest: a read-only excluded CSV prevents the aggregate write
+ok 44 - a read-only excluded CSV prevents the aggregate write
+  ---
+  duration_ms: 36.4185
+  type: 'test'
+  ...
+1..44
+# tests 44
+# suites 0
+# pass 44
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1422.0845

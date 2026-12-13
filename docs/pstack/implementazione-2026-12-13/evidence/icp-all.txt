@@ -1,0 +1,1348 @@
+TAP version 13
+# Subtest: the script cache is gone after a purge
+ok 1 - the script cache is gone after a purge
+  ---
+  duration_ms: 5.873875
+  type: 'test'
+  ...
+# Subtest: IndexedDB survives — the purge must never cost sourced businesses
+ok 2 - IndexedDB survives — the purge must never cost sourced businesses
+  ---
+  duration_ms: 4.008666
+  type: 'test'
+  ...
+# Subtest: the rest of the profile is untouched
+ok 3 - the rest of the profile is untouched
+  ---
+  duration_ms: 1.9475
+  type: 'test'
+  ...
+# Subtest: a profile with no script cache reports false rather than throwing
+ok 4 - a profile with no script cache reports false rather than throwing
+  ---
+  duration_ms: 0.529458
+  type: 'test'
+  ...
+# Subtest: a profile directory that does not exist at all is not an error
+ok 5 - a profile directory that does not exist at all is not an error
+  ---
+  duration_ms: 0.109917
+  type: 'test'
+  ...
+# Subtest: purging twice is idempotent
+ok 6 - purging twice is idempotent
+  ---
+  duration_ms: 4.549125
+  type: 'test'
+  ...
+# Subtest: it targets Default, not the profile root — a sibling copy is left alone
+ok 7 - it targets Default, not the profile root — a sibling copy is left alone
+  ---
+  duration_ms: 7.154417
+  type: 'test'
+  ...
+# Subtest: site-signals keeps the first result after a torn line across restarts
+ok 8 - site-signals keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 185.768459
+  type: 'test'
+  ...
+# Subtest: site-signals reads a valid last record without changing its bytes
+ok 9 - site-signals reads a valid last record without changing its bytes
+  ---
+  duration_ms: 239.388958
+  type: 'test'
+  ...
+# Subtest: site-signals preserves an unterminated record on concurrent appends
+ok 10 - site-signals preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 317.914791
+  type: 'test'
+  ...
+# Subtest: geo-enrich keeps the first result after a torn line across restarts
+ok 11 - geo-enrich keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 94.24
+  type: 'test'
+  ...
+# Subtest: geo-enrich reads a valid last record without changing its bytes
+ok 12 - geo-enrich reads a valid last record without changing its bytes
+  ---
+  duration_ms: 150.221584
+  type: 'test'
+  ...
+# Subtest: geo-enrich preserves an unterminated record on concurrent appends
+ok 13 - geo-enrich preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 165.75525
+  type: 'test'
+  ...
+# Subtest: vies-identity keeps the first result after a torn line across restarts
+ok 14 - vies-identity keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 121.053083
+  type: 'test'
+  ...
+# Subtest: vies-identity reads a valid last record without changing its bytes
+ok 15 - vies-identity reads a valid last record without changing its bytes
+  ---
+  duration_ms: 140.51725
+  type: 'test'
+  ...
+# Subtest: vies-identity preserves an unterminated record on concurrent appends
+ok 16 - vies-identity preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 152.701459
+  type: 'test'
+  ...
+# Subtest: the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+ok 17 - the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+  ---
+  duration_ms: 296.642542
+  type: 'test'
+  ...
+# Subtest: chunk splits without losing or duplicating anything
+ok 18 - chunk splits without losing or duplicating anything
+  ---
+  duration_ms: 18.800875
+  type: 'test'
+  ...
+# Subtest: one keyword per run gives province x keyword units
+ok 19 - one keyword per run gives province x keyword units
+  ---
+  duration_ms: 0.240667
+  type: 'test'
+  ...
+# Subtest: every province x keyword pair is covered exactly once, at any group size
+ok 20 - every province x keyword pair is covered exactly once, at any group size
+  ---
+  duration_ms: 0.255875
+  type: 'test'
+  ...
+# Subtest: keys are unique — the state file uses them as identity
+ok 21 - keys are unique — the state file uses them as identity
+  ---
+  duration_ms: 0.089292
+  type: 'test'
+  ...
+# Subtest: a resumed campaign skips exactly the done units and nothing else
+ok 22 - a resumed campaign skips exactly the done units and nothing else
+  ---
+  duration_ms: 0.122542
+  type: 'test'
+  ...
+# Subtest: units are grouped by province so the browser stays on one city at a time
+ok 23 - units are grouped by province so the browser stays on one city at a time
+  ---
+  duration_ms: 0.123125
+  type: 'test'
+  ...
+# Subtest: index and total describe the keyword groups, not the provinces
+ok 24 - index and total describe the keyword groups, not the provinces
+  ---
+  duration_ms: 6.844333
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults keywordsPerRun to 1 and rejects nonsense
+ok 25 - parseArgs defaults keywordsPerRun to 1 and rejects nonsense
+  ---
+  duration_ms: 7.801084
+  type: 'test'
+  ...
+# Subtest: the observable ceiling and the human-only points add up to the formula
+ok 26 - the observable ceiling and the human-only points add up to the formula
+  ---
+  duration_ms: 1.521625
+  type: 'test'
+  ...
+# Subtest: a team page link is worth 3, not the 10 that counting people is worth
+ok 27 - a team page link is worth 3, not the 10 that counting people is worth
+  ---
+  duration_ms: 0.250042
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT is rejected before any point is awarded
+ok 28 - an unregistered VAT is rejected before any point is awarded
+  ---
+  duration_ms: 0.1445
+  type: 'test'
+  ...
+# Subtest: only a binary observable fact can reject
+ok 29 - only a binary observable fact can reject
+  ---
+  duration_ms: 0.142625
+  type: 'test'
+  ...
+# Subtest: a sole trader is parked as anti-ICP likely, not deleted
+ok 30 - a sole trader is parked as anti-ICP likely, not deleted
+  ---
+  duration_ms: 0.189166
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT still outranks every other verdict
+ok 31 - an unregistered VAT still outranks every other verdict
+  ---
+  duration_ms: 0.060709
+  type: 'test'
+  ...
+# Subtest: a head office outside the region goes to review, not to reject
+ok 32 - a head office outside the region goes to review, not to reject
+  ---
+  duration_ms: 0.109958
+  type: 'test'
+  ...
+# Subtest: a shop cart is a judgment about revenue mix, never a reject
+ok 33 - a shop cart is a judgment about revenue mix, never a reject
+  ---
+  duration_ms: 0.075708
+  type: 'test'
+  ...
+# Subtest: a domain we never fetched is inconclusive, never a zero
+ok 34 - a domain we never fetched is inconclusive, never a zero
+  ---
+  duration_ms: 0.257083
+  type: 'test'
+  ...
+# Subtest: a bot wall is inconclusive and a dead domain is rejected
+ok 35 - a bot wall is inconclusive and a dead domain is rejected
+  ---
+  duration_ms: 0.40825
+  type: 'test'
+  ...
+# Subtest: a company with no website is still a scored phone lead
+ok 36 - a company with no website is still a scored phone lead
+  ---
+  duration_ms: 0.381375
+  type: 'test'
+  ...
+# Subtest: a directory listing is scored as having no site of its own
+ok 37 - a directory listing is scored as having no site of its own
+  ---
+  duration_ms: 0.067458
+  type: 'test'
+  ...
+# Subtest: every awarded point names the signal that produced it
+ok 38 - every awarded point names the signal that produced it
+  ---
+  duration_ms: 0.552667
+  type: 'test'
+  ...
+# Subtest: a criterion pays once however many of its signals fire
+ok 39 - a criterion pays once however many of its signals fire
+  ---
+  duration_ms: 0.891208
+  type: 'test'
+  ...
+# Subtest: only an incorporated form earns the company points
+ok 40 - only an incorporated form earns the company points
+  ---
+  duration_ms: 0.086542
+  type: 'test'
+  ...
+# Subtest: the tier cuts sit on the observable ceiling, not on the formula 100
+ok 41 - the tier cuts sit on the observable ceiling, not on the formula 100
+  ---
+  duration_ms: 0.054125
+  type: 'test'
+  ...
+# Subtest: parseArgs derives both cache paths from the input file
+ok 42 - parseArgs derives both cache paths from the input file
+  ---
+  duration_ms: 0.438167
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a fresh cache
+ok 43 - denied and temporary HTTP responses stay inconclusive with a fresh cache
+  ---
+  duration_ms: 276.2885
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a legacy cache
+ok 44 - denied and temporary HTTP responses stay inconclusive with a legacy cache
+  ---
+  duration_ms: 291.29825
+  type: 'test'
+  ...
+# Subtest: permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+ok 45 - permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+  ---
+  duration_ms: 208.394417
+  type: 'test'
+  ...
+# Subtest: quoted commas and embedded newlines count as one logical row
+ok 46 - quoted commas and embedded newlines count as one logical row
+  ---
+  duration_ms: 87.310167
+  type: 'test'
+  ...
+# Subtest: doubled quotes decode before exact empty-sentinel detection
+ok 47 - doubled quotes decode before exact empty-sentinel detection
+  ---
+  duration_ms: 85.738208
+  type: 'test'
+  ...
+# Subtest: an initial UTF-8 BOM is removed from the first header
+ok 48 - an initial UTF-8 BOM is removed from the first header
+  ---
+  duration_ms: 54.689875
+  type: 'test'
+  ...
+# Subtest: an initial BOM before a quoted first header is removed before parsing
+ok 49 - an initial BOM before a quoted first header is removed before parsing
+  ---
+  duration_ms: 67.88575
+  type: 'test'
+  ...
+# Subtest: whitespace and exact ="" cells are empty without normalizing other text
+ok 50 - whitespace and exact ="" cells are empty without normalizing other text
+  ---
+  duration_ms: 66.81225
+  type: 'test'
+  ...
+# Subtest: normal mode sorts every column by descending fill rate and exits 1 on gate failure
+ok 51 - normal mode sorts every column by descending fill rate and exits 1 on gate failure
+  ---
+  duration_ms: 52.587375
+  type: 'test'
+  ...
+# Subtest: --min-geo override passes when every gate column equals the threshold
+ok 52 - --min-geo override passes when every gate column equals the threshold
+  ---
+  duration_ms: 77.425375
+  type: 'test'
+  ...
+# Subtest: JSON mode emits only the exact report shape for pass and fail
+ok 53 - JSON mode emits only the exact report shape for pass and fail
+  ---
+  duration_ms: 188.692709
+  type: 'test'
+  ...
+# Subtest: malformed quote states exit 2 without auditing
+ok 54 - malformed quote states exit 2 without auditing
+  ---
+  duration_ms: 126.271583
+  type: 'test'
+  ...
+# Subtest: an unreadable path exits 2 without auditing
+ok 55 - an unreadable path exits 2 without auditing
+  ---
+  duration_ms: 33.246125
+  type: 'test'
+  ...
+# Subtest: invalid usage exits 2 with the documented usage line
+ok 56 - invalid usage exits 2 with the documented usage line
+  ---
+  duration_ms: 254.299375
+  type: 'test'
+  ...
+# Subtest: a header-only CRLF file exits 2 without division by zero
+ok 57 - a header-only CRLF file exits 2 without division by zero
+  ---
+  duration_ms: 38.603416
+  type: 'test'
+  ...
+# Subtest: extractGeo pulls every column from a real response shape
+ok 58 - extractGeo pulls every column from a real response shape
+  ---
+  duration_ms: 2.04375
+  type: 'test'
+  ...
+# Subtest: countryCode survives the absence of the watcher path [243]
+ok 59 - countryCode survives the absence of the watcher path [243]
+  ---
+  duration_ms: 0.298542
+  type: 'test'
+  ...
+# Subtest: coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+ok 60 - coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+  ---
+  duration_ms: 0.094333
+  type: 'test'
+  ...
+# Subtest: Category Names joins with " | " and neutralizes embedded pipes
+ok 61 - Category Names joins with " | " and neutralizes embedded pipes
+  ---
+  duration_ms: 0.067833
+  type: 'test'
+  ...
+# Subtest: Admin Regions is never written — that subtree is absent from this response
+ok 62 - Admin Regions is never written — that subtree is absent from this response
+  ---
+  duration_ms: 0.124583
+  type: 'test'
+  ...
+# Subtest: a drifted index yields no field rather than a wrong one
+ok 63 - a drifted index yields no field rather than a wrong one
+  ---
+  duration_ms: 0.071333
+  type: 'test'
+  ...
+# Subtest: coordinates are all-or-nothing: a missing longitude drops both
+ok 64 - coordinates are all-or-nothing: a missing longitude drops both
+  ---
+  duration_ms: 1.088125
+  type: 'test'
+  ...
+# Subtest: extractGeo tolerates a body with no [6] at all
+ok 65 - extractGeo tolerates a body with no [6] at all
+  ---
+  duration_ms: 0.075291
+  type: 'test'
+  ...
+# Subtest: parseCid reads the short ?cid= form Area Search actually stores
+ok 66 - parseCid reads the short ?cid= form Area Search actually stores
+  ---
+  duration_ms: 0.419334
+  type: 'test'
+  ...
+# Subtest: parseCid also reads the long !1s form, and a literal colon
+ok 67 - parseCid also reads the long !1s form, and a literal colon
+  ---
+  duration_ms: 0.867791
+  type: 'test'
+  ...
+# Subtest: parseCid returns null rather than a partial id
+ok 68 - parseCid returns null rather than a partial id
+  ---
+  duration_ms: 1.263708
+  type: 'test'
+  ...
+# Subtest: buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+ok 69 - buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+  ---
+  duration_ms: 0.237292
+  type: 'test'
+  ...
+# Subtest: mergeRow fills empty cells and leaves populated ones alone
+ok 70 - mergeRow fills empty cells and leaves populated ones alone
+  ---
+  duration_ms: 0.169625
+  type: 'test'
+  ...
+# Subtest: a bare Excel guard counts as empty and gets filled
+ok 71 - a bare Excel guard counts as empty and gets filled
+  ---
+  duration_ms: 0.062583
+  type: 'test'
+  ...
+# Subtest: --overwrite replaces a conflicting cell, and still reports the conflict
+ok 72 - --overwrite replaces a conflicting cell, and still reports the conflict
+  ---
+  duration_ms: 0.197333
+  type: 'test'
+  ...
+# Subtest: an identical value is neither a fill nor a conflict
+ok 73 - an identical value is neither a fill nor a conflict
+  ---
+  duration_ms: 0.088583
+  type: 'test'
+  ...
+# Subtest: a column absent from the header is skipped, not appended
+ok 74 - a column absent from the header is skipped, not appended
+  ---
+  duration_ms: 0.051709
+  type: 'test'
+  ...
+# Subtest: the Excel guard on Phone / Partita IVA survives a parse → write cycle
+ok 75 - the Excel guard on Phone / Partita IVA survives a parse → write cycle
+  ---
+  duration_ms: 0.173834
+  type: 'test'
+  ...
+# Subtest: quoted fields with newlines and doubled quotes round-trip
+ok 76 - quoted fields with newlines and doubled quotes round-trip
+  ---
+  duration_ms: 0.28525
+  type: 'test'
+  ...
+# Subtest: a UTF-8 BOM is stripped from the header
+ok 77 - a UTF-8 BOM is stripped from the header
+  ---
+  duration_ms: 0.081166
+  type: 'test'
+  ...
+# Subtest: escapeField quotes only when it must
+ok 78 - escapeField quotes only when it must
+  ---
+  duration_ms: 0.371542
+  type: 'test'
+  ...
+# Subtest: a trailing newline does not produce a phantom row
+ok 79 - a trailing newline does not produce a phantom row
+  ---
+  duration_ms: 0.081708
+  type: 'test'
+  ...
+# Subtest: fillRates counts empty, whitespace and bare-guard cells as unfilled
+ok 80 - fillRates counts empty, whitespace and bare-guard cells as unfilled
+  ---
+  duration_ms: 0.124833
+  type: 'test'
+  ...
+# Subtest: fillRates skips columns the CSV does not have
+ok 81 - fillRates skips columns the CSV does not have
+  ---
+  duration_ms: 0.13
+  type: 'test'
+  ...
+# Subtest: a 400 is permanent and is not retried
+ok 82 - a 400 is permanent and is not retried
+  ---
+  duration_ms: 0.241042
+  type: 'test'
+  ...
+# Subtest: a 429 is transient and is retried up to the budget
+ok 83 - a 429 is transient and is retried up to the budget
+  ---
+  duration_ms: 1509.602125
+  type: 'test'
+  ...
+# Subtest: a 500 that recovers on retry returns the geo
+ok 84 - a 500 that recovers on retry returns the geo
+  ---
+  duration_ms: 502.007416
+  type: 'test'
+  ...
+# Subtest: the XSSI prefix is stripped before parsing
+ok 85 - the XSSI prefix is stripped before parsing
+  ---
+  duration_ms: 0.264333
+  type: 'test'
+  ...
+# Subtest: a 200 carrying no geo is a permanent miss, not an error to retry forever
+ok 86 - a 200 carrying no geo is a permanent miss, not an error to retry forever
+  ---
+  duration_ms: 0.110791
+  type: 'test'
+  ...
+# Subtest: an unparseable body is permanent — retrying repeats the same miss
+ok 87 - an unparseable body is permanent — retrying repeats the same miss
+  ---
+  duration_ms: 0.091834
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out, and derives the cache path
+ok 88 - parseArgs requires --in and --out, and derives the cache path
+  ---
+  duration_ms: 0.558541
+  type: 'test'
+  ...
+# Subtest: parseArgs rejects unknown flags and non-numeric numbers
+ok 89 - parseArgs rejects unknown flags and non-numeric numbers
+  ---
+  duration_ms: 0.278334
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case form of report-only
+ok 90 - parseArgs accepts the kebab-case form of report-only
+  ---
+  duration_ms: 0.05325
+  type: 'test'
+  ...
+# Subtest: the addressee is the legal name, and never Owner Name
+ok 91 - the addressee is the legal name, and never Owner Name
+  ---
+  duration_ms: 13.366791
+  type: 'test'
+  ...
+# Subtest: a pipe qualifier is stripped off the commercial name
+ok 92 - a pipe qualifier is stripped off the commercial name
+  ---
+  duration_ms: 0.260209
+  type: 'test'
+  ...
+# Subtest: a row with no name at all is excluded, not posted blank
+ok 93 - a row with no name at all is excluded, not posted blank
+  ---
+  duration_ms: 4.745
+  type: 'test'
+  ...
+# Subtest: a missing CAP is named, not hidden inside the formatted line
+ok 94 - a missing CAP is named, not hidden inside the formatted line
+  ---
+  duration_ms: 0.235
+  type: 'test'
+  ...
+# Subtest: every missing postal field is reported together
+ok 95 - every missing postal field is reported together
+  ---
+  duration_ms: 0.14825
+  type: 'test'
+  ...
+# Subtest: two companies at one street number get one letter
+ok 96 - two companies at one street number get one letter
+  ---
+  duration_ms: 0.202084
+  type: 'test'
+  ...
+# Subtest: the same street name with two postcodes is two letters
+ok 97 - the same street name with two postcodes is two letters
+  ---
+  duration_ms: 0.142167
+  type: 'test'
+  ...
+# Subtest: street type and comune distinguish letterboxes even within one CAP
+ok 98 - street type and comune distinguish letterboxes even within one CAP
+  ---
+  duration_ms: 0.239667
+  type: 'test'
+  ...
+# Subtest: a different street name or house number still gets its own letter
+ok 99 - a different street name or house number still gets its own letter
+  ---
+  duration_ms: 0.315125
+  type: 'test'
+  ...
+# Subtest: spacing and punctuation in the comune do not add a second letter
+ok 100 - spacing and punctuation in the comune do not add a second letter
+  ---
+  duration_ms: 0.412542
+  type: 'test'
+  ...
+# Subtest: dedupe can be turned off without changing anything else
+ok 101 - dedupe can be turned off without changing anything else
+  ---
+  duration_ms: 0.149042
+  type: 'test'
+  ...
+# Subtest: only the requested tiers are posted
+ok 102 - only the requested tiers are posted
+  ---
+  duration_ms: 0.083333
+  type: 'test'
+  ...
+# Subtest: the output is an envelope, not a database dump
+ok 103 - the output is an envelope, not a database dump
+  ---
+  duration_ms: 0.053209
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to A+B, deduped, report-only
+ok 104 - parseArgs defaults to A+B, deduped, report-only
+  ---
+  duration_ms: 2.333959
+  type: 'test'
+  ...
+# Subtest: the province on the envelope is two letters, whatever the source called it
+ok 105 - the province on the envelope is two letters, whatever the source called it
+  ---
+  duration_ms: 0.0865
+  type: 'test'
+  ...
+# Subtest: the CAP decides the province when the string is unusable
+ok 106 - the CAP decides the province when the string is unusable
+  ---
+  duration_ms: 0.081417
+  type: 'test'
+  ...
+# Subtest: the province code is not printed twice under the comune
+ok 107 - the province code is not printed twice under the comune
+  ---
+  duration_ms: 0.040709
+  type: 'test'
+  ...
+# Subtest: a whole address in the street cell is cut back to the street
+ok 108 - a whole address in the street cell is cut back to the street
+  ---
+  duration_ms: 0.038083
+  type: 'test'
+  ...
+# Subtest: a cell that was only a CAP and a town is not a street
+ok 109 - a cell that was only a CAP and a town is not a street
+  ---
+  duration_ms: 2.216833
+  type: 'test'
+  ...
+# Subtest: dedupe sees through the two address formats
+ok 110 - dedupe sees through the two address formats
+  ---
+  duration_ms: 1.573708
+  type: 'test'
+  ...
+# Subtest: the short and long CID forms resolve to the same key
+ok 111 - the short and long CID forms resolve to the same key
+  ---
+  duration_ms: 3.997791
+  type: 'test'
+  ...
+# Subtest: both CLIs accept complete CIDs at Maps URL boundaries
+ok 112 - both CLIs accept complete CIDs at Maps URL boundaries
+  ---
+  duration_ms: 0.3245
+  type: 'test'
+  ...
+# Subtest: neither CLI uses the hex prefix of a malformed CID
+ok 113 - neither CLI uses the hex prefix of a malformed CID
+  ---
+  duration_ms: 0.076291
+  type: 'test'
+  ...
+# Subtest: merge and geo keep email and municipality with their own company
+ok 114 - merge and geo keep email and municipality with their own company
+  ---
+  duration_ms: 150.97925
+  type: 'test'
+  ...
+# Subtest: the merged header is the union, in first-seen order
+ok 115 - the merged header is the union, in first-seen order
+  ---
+  duration_ms: 2.1
+  type: 'test'
+  ...
+# Subtest: an empty cell is filled and a filled one is never overwritten
+ok 116 - an empty cell is filled and a filled one is never overwritten
+  ---
+  duration_ms: 0.134209
+  type: 'test'
+  ...
+# Subtest: a geo-enriched file and an email-scraped file both keep what they knew
+ok 117 - a geo-enriched file and an email-scraped file both keep what they knew
+  ---
+  duration_ms: 0.322541
+  type: 'test'
+  ...
+# Subtest: the report says how many companies each file actually added
+ok 118 - the report says how many companies each file actually added
+  ---
+  duration_ms: 0.267208
+  type: 'test'
+  ...
+# Subtest: a row with no CID is kept, not dropped and not deduped
+ok 119 - a row with no CID is kept, not dropped and not deduped
+  ---
+  duration_ms: 0.362583
+  type: 'test'
+  ...
+# Subtest: a fully blank row is skipped
+ok 120 - a fully blank row is skipped
+  ---
+  duration_ms: 0.24025
+  type: 'test'
+  ...
+# Subtest: fillRates counts a filled cell per column
+ok 121 - fillRates counts a filled cell per column
+  ---
+  duration_ms: 0.081208
+  type: 'test'
+  ...
+# Subtest: parseArgs refuses a single file and defaults to report-only
+ok 122 - parseArgs refuses a single file and defaults to report-only
+  ---
+  duration_ms: 0.263875
+  type: 'test'
+  ...
+# Subtest: parses all six SECURITY_LIMITS values and MIN_OPTIMAL_SPACING from the real source
+ok 123 - parses all six SECURITY_LIMITS values and MIN_OPTIMAL_SPACING from the real source
+  ---
+  duration_ms: 10.286792
+  type: 'test'
+  ...
+# Subtest: missing objects or properties produce status 2 and name every missing constant
+ok 124 - missing objects or properties produce status 2 and name every missing constant
+  ---
+  duration_ms: 0.454375
+  type: 'test'
+  ...
+# Subtest: an expression in place of a required numeric literal is reported as missing
+ok 125 - an expression in place of a required numeric literal is reported as missing
+  ---
+  duration_ms: 0.605833
+  type: 'test'
+  ...
+# Subtest: province, radius, tier keyword, and combined order are exact
+ok 126 - province, radius, tier keyword, and combined order are exact
+  ---
+  duration_ms: 0.311375
+  type: 'test'
+  ...
+# Subtest: effective spacing raises a below-optimal request and formulas use exact 3.14 arithmetic
+ok 127 - effective spacing raises a below-optimal request and formulas use exact 3.14 arithmetic
+  ---
+  duration_ms: 0.500167
+  type: 'test'
+  ...
+# Subtest: strict per-configuration limits keep equality OK and report every exceeded reason
+ok 128 - strict per-configuration limits keep equality OK and report every exceeded reason
+  ---
+  duration_ms: 3.166542
+  type: 'test'
+  ...
+# Subtest: synthetic above-grid configuration is REJECTED and the testable CLI path returns status 1
+ok 129 - synthetic above-grid configuration is REJECTED and the testable CLI path returns status 1
+  ---
+  duration_ms: 0.360917
+  type: 'test'
+  ...
+# Subtest: --tier all validates provinces independently even when campaign totals exceed the per-run limit
+ok 130 - --tier all validates provinces independently even when campaign totals exceed the per-run limit
+  ---
+  duration_ms: 4.657125
+  type: 'test'
+  ...
+# Subtest: real JSON mode emits only a valid array with the exact required keys
+ok 131 - real JSON mode emits only a valid array with the exact required keys
+  ---
+  duration_ms: 81.89
+  type: 'test'
+  ...
+# Subtest: default, T1, and T2 modes each emit nine configurations with the selected tier
+ok 132 - default, T1, and T2 modes each emit nine configurations with the selected tier
+  ---
+  duration_ms: 185.041125
+  type: 'test'
+  ...
+# Subtest: normal output contains all table fields, totals, and the measured per-batch timing
+ok 133 - normal output contains all table fields, totals, and the measured per-batch timing
+  ---
+  duration_ms: 80.463875
+  type: 'test'
+  ...
+# Subtest: invalid usage exits 2, writes only stderr, and accepts no duplicate options
+ok 134 - invalid usage exits 2, writes only stderr, and accepts no duplicate options
+  ---
+  duration_ms: 388.46775
+  type: 'test'
+  ...
+# Subtest: source lookup remains script-relative when the caller uses another working directory
+ok 135 - source lookup remains script-relative when the caller uses another working directory
+  ---
+  duration_ms: 40.534583
+  type: 'test'
+  ...
+# Subtest: the long JSPB form resolves
+ok 136 - the long JSPB form resolves
+  ---
+  duration_ms: 0.885458
+  type: 'test'
+  ...
+# Subtest: the bare 2-letter code resolves too — both appear in the same column
+ok 137 - the bare 2-letter code resolves too — both appear in the same column
+  ---
+  duration_ms: 0.256375
+  type: 'test'
+  ...
+# Subtest: accents and case do not matter
+ok 138 - accents and case do not matter
+  ---
+  duration_ms: 0.119375
+  type: 'test'
+  ...
+# Subtest: Reggio nell'Emilia resolves to Reggio Emilia
+ok 139 - Reggio nell'Emilia resolves to Reggio Emilia
+  ---
+  duration_ms: 0.067709
+  type: 'test'
+  ...
+# Subtest: all nine provinces resolve from their own long form and code
+ok 140 - all nine provinces resolve from their own long form and code
+  ---
+  duration_ms: 0.286375
+  type: 'test'
+  ...
+# Subtest: a province outside the nine is a real answer, not an unresolved one
+ok 141 - a province outside the nine is a real answer, not an unresolved one
+  ---
+  duration_ms: 0.156042
+  type: 'test'
+  ...
+# Subtest: an empty Province falls back to the trailing code in Comune
+ok 142 - an empty Province falls back to the trailing code in Comune
+  ---
+  duration_ms: 0.222625
+  type: 'test'
+  ...
+# Subtest: then to the trailing code in the formatted address
+ok 143 - then to the trailing code in the formatted address
+  ---
+  duration_ms: 0.339875
+  type: 'test'
+  ...
+# Subtest: then to the CAP band
+ok 144 - then to the CAP band
+  ---
+  duration_ms: 0.500875
+  type: 'test'
+  ...
+# Subtest: the CAP bands of Forlì-Cesena and Rimini do not overlap
+ok 145 - the CAP bands of Forlì-Cesena and Rimini do not overlap
+  ---
+  duration_ms: 0.46225
+  type: 'test'
+  ...
+# Subtest: nothing resolvable at all is "unresolved", not "foreign"
+ok 146 - nothing resolvable at all is "unresolved", not "foreign"
+  ---
+  duration_ms: 0.127666
+  type: 'test'
+  ...
+# Subtest: a foreign trailing code short-circuits rather than falling through to CAP
+ok 147 - a foreign trailing code short-circuits rather than falling through to CAP
+  ---
+  duration_ms: 0.111875
+  type: 'test'
+  ...
+# Subtest: a foreign Country Code excludes the row on the strongest signal available
+ok 148 - a foreign Country Code excludes the row on the strongest signal available
+  ---
+  duration_ms: 0.151792
+  type: 'test'
+  ...
+# Subtest: San Marino is caught even when its CAP would resolve to Rimini
+ok 149 - San Marino is caught even when its CAP would resolve to Rimini
+  ---
+  duration_ms: 0.048708
+  type: 'test'
+  ...
+# Subtest: unresolved rows are excluded with their own reason, not lumped in with foreign
+ok 150 - unresolved rows are excluded with their own reason, not lumped in with foreign
+  ---
+  duration_ms: 0.052167
+  type: 'test'
+  ...
+# Subtest: --keep-unresolved keeps them in the main output but still reports them
+ok 151 - --keep-unresolved keeps them in the main output but still reports them
+  ---
+  duration_ms: 0.047042
+  type: 'test'
+  ...
+# Subtest: the excluded CSV gains exactly one column, the reason
+ok 152 - the excluded CSV gains exactly one column, the reason
+  ---
+  duration_ms: 0.087458
+  type: 'test'
+  ...
+# Subtest: byProvince buckets carry the rows and sum to the kept count
+ok 153 - byProvince buckets carry the rows and sum to the kept count
+  ---
+  duration_ms: 0.088583
+  type: 'test'
+  ...
+# Subtest: an empty Country Code does not exclude — absence is not foreignness
+ok 154 - an empty Country Code does not exclude — absence is not foreignness
+  ---
+  duration_ms: 0.043917
+  type: 'test'
+  ...
+# Subtest: a missing Country Code column does not break the partition
+ok 155 - a missing Country Code column does not break the partition
+  ---
+  duration_ms: 0.039458
+  type: 'test'
+  ...
+# Subtest: the via tally accounts for every non-foreign-country row
+ok 156 - the via tally accounts for every non-foreign-country row
+  ---
+  duration_ms: 0.063542
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out and derives the excluded path
+ok 157 - parseArgs requires --in and --out and derives the excluded path
+  ---
+  duration_ms: 0.336416
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case split-dir and keep-unresolved
+ok 158 - parseArgs accepts the kebab-case split-dir and keep-unresolved
+  ---
+  duration_ms: 0.153292
+  type: 'test'
+  ...
+# Subtest: Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+ok 159 - Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+  ---
+  duration_ms: 0.470459
+  type: 'test'
+  ...
+# Subtest: retry after RN writeFileSync failure updates both splits in the same directory
+ok 160 - retry after RN writeFileSync failure updates both splits in the same directory
+  ---
+  duration_ms: 183.004958
+  type: 'test'
+  ...
+# Subtest: retry after RN renameSync failure updates both splits in the same directory
+ok 161 - retry after RN renameSync failure updates both splits in the same directory
+  ---
+  duration_ms: 271.482583
+  type: 'test'
+  ...
+# Subtest: retry refuses a replacement with identical bytes after a partial publish
+ok 162 - retry refuses a replacement with identical bytes after a partial publish
+  ---
+  duration_ms: 187.759833
+  type: 'test'
+  ...
+# Subtest: reusing a split directory reports stale RN separately and publishes only current BO
+ok 163 - reusing a split directory reports stale RN separately and publishes only current BO
+  ---
+  duration_ms: 82.055208
+  type: 'test'
+  ...
+# Subtest: R3: an inactive split with the same header and a hard link to input both survive
+ok 164 - R3: an inactive split with the same header and a hard link to input both survive
+  ---
+  duration_ms: 84.270625
+  type: 'test'
+  ...
+# Subtest: rejects hard link to input before changing any output
+ok 165 - rejects hard link to input before changing any output
+  ---
+  duration_ms: 51.361958
+  type: 'test'
+  ...
+# Subtest: rejects inactive hard link to input before changing any output
+ok 166 - rejects inactive hard link to input before changing any output
+  ---
+  duration_ms: 45.9175
+  type: 'test'
+  ...
+# Subtest: rejects symbolic link to input before changing any output
+ok 167 - rejects symbolic link to input before changing any output
+  ---
+  duration_ms: 41.279417
+  type: 'test'
+  ...
+# Subtest: rejects hard link to another file before changing any output
+ok 168 - rejects hard link to another file before changing any output
+  ---
+  duration_ms: 43.789667
+  type: 'test'
+  ...
+# Subtest: rejects independent active split with matching header before changing any output
+ok 169 - rejects independent active split with matching header before changing any output
+  ---
+  duration_ms: 48.652958
+  type: 'test'
+  ...
+# Subtest: rejects directory at the final split before changing any output
+ok 170 - rejects directory at the final split before changing any output
+  ---
+  duration_ms: 43.617208
+  type: 'test'
+  ...
+# Subtest: rejects hard link to the split registry before changing any output
+ok 171 - rejects hard link to the split registry before changing any output
+  ---
+  duration_ms: 50.376875
+  type: 'test'
+  ...
+# Subtest: rejects unrelated split registry before changing any output
+ok 172 - rejects unrelated split registry before changing any output
+  ---
+  duration_ms: 42.994791
+  type: 'test'
+  ...
+# Subtest: rejects input as output before changing any output
+ok 173 - rejects input as output before changing any output
+  ---
+  duration_ms: 41.081791
+  type: 'test'
+  ...
+# Subtest: rejects same missing aggregates before changing any output
+ok 174 - rejects same missing aggregates before changing any output
+  ---
+  duration_ms: 38.781625
+  type: 'test'
+  ...
+# Subtest: rejects excluded as inactive split before changing any output
+ok 175 - rejects excluded as inactive split before changing any output
+  ---
+  duration_ms: 39.405541
+  type: 'test'
+  ...
+# Subtest: rejects missing split through a directory alias before changing any output
+ok 176 - rejects missing split through a directory alias before changing any output
+  ---
+  duration_ms: 38.736333
+  type: 'test'
+  ...
+# Subtest: a later run leaves edited splits and all other outputs untouched
+ok 177 - a later run leaves edited splits and all other outputs untouched
+  ---
+  duration_ms: 78.415958
+  type: 'test'
+  ...
+# Subtest: a read-only excluded CSV prevents the aggregate write
+ok 178 - a read-only excluded CSV prevents the aggregate write
+  ---
+  duration_ms: 40.558333
+  type: 'test'
+  ...
+# Subtest: unwrapCell strips the spreadsheet-safe export wrapper
+ok 179 - unwrapCell strips the spreadsheet-safe export wrapper
+  ---
+  duration_ms: 0.686833
+  type: 'test'
+  ...
+# Subtest: classifyWebsite separates a company site from somebody else page
+ok 180 - classifyWebsite separates a company site from somebody else page
+  ---
+  duration_ms: 0.574334
+  type: 'test'
+  ...
+# Subtest: a franchise subdomain is still the company own site
+ok 181 - a franchise subdomain is still the company own site
+  ---
+  duration_ms: 0.074333
+  type: 'test'
+  ...
+# Subtest: classifyPage refuses to measure a page we were never shown
+ok 182 - classifyPage refuses to measure a page we were never shown
+  ---
+  duration_ms: 0.325625
+  type: 'test'
+  ...
+# Subtest: every page marker is anchored to a real interstitial, not a guess
+ok 183 - every page marker is anchored to a real interstitial, not a guess
+  ---
+  duration_ms: 2.831833
+  type: 'test'
+  ...
+# Subtest: collectHrefs takes link targets and ignores prose
+ok 184 - collectHrefs takes link targets and ignores prose
+  ---
+  duration_ms: 1.361625
+  type: 'test'
+  ...
+# Subtest: a page that talks about a team without linking one scores no team page
+ok 185 - a page that talks about a team without linking one scores no team page
+  ---
+  duration_ms: 1.30425
+  type: 'test'
+  ...
+# Subtest: the paid-acquisition signals fire on installed tags
+ok 186 - the paid-acquisition signals fire on installed tags
+  ---
+  duration_ms: 0.342583
+  type: 'test'
+  ...
+# Subtest: GA4 and Tag Manager are digital maturity, never paid acquisition
+ok 187 - GA4 and Tag Manager are digital maturity, never paid acquisition
+  ---
+  duration_ms: 0.300917
+  type: 'test'
+  ...
+# Subtest: a WooCommerce theme asset alone is not a pure e-commerce
+ok 188 - a WooCommerce theme asset alone is not a pure e-commerce
+  ---
+  duration_ms: 0.451708
+  type: 'test'
+  ...
+# Subtest: a checkout path without a shop platform is not a reject either
+ok 189 - a checkout path without a shop platform is not a reject either
+  ---
+  duration_ms: 0.143542
+  type: 'test'
+  ...
+# Subtest: a product catalog menu is not a checkout
+ok 190 - a product catalog menu is not a checkout
+  ---
+  duration_ms: 0.110042
+  type: 'test'
+  ...
+# Subtest: a promo path is digital maturity, not proof somebody is buying traffic
+ok 191 - a promo path is digital maturity, not proof somebody is buying traffic
+  ---
+  duration_ms: 0.066083
+  type: 'test'
+  ...
+# Subtest: an ordinary phrase deep in the body does not reclassify a live site
+ok 192 - an ordinary phrase deep in the body does not reclassify a live site
+  ---
+  duration_ms: 0.061375
+  type: 'test'
+  ...
+# Subtest: parseArgs takes retry-failed so a one-minute outage is not permanent
+ok 193 - parseArgs takes retry-failed so a one-minute outage is not permanent
+  ---
+  duration_ms: 0.099917
+  type: 'test'
+  ...
+# Subtest: criteriaFromSignals gathers every signal behind one criterion
+ok 194 - criteriaFromSignals gathers every signal behind one criterion
+  ---
+  duration_ms: 0.067291
+  type: 'test'
+  ...
+# Subtest: the quote CTA reads Italian sales language, not any occurrence of preventivo
+ok 195 - the quote CTA reads Italian sales language, not any occurrence of preventivo
+  ---
+  duration_ms: 0.057416
+  type: 'test'
+  ...
+# Subtest: stratifiedSample spans categories before it deepens one
+ok 196 - stratifiedSample spans categories before it deepens one
+  ---
+  duration_ms: 0.238375
+  type: 'test'
+  ...
+# Subtest: the same seed picks the same sample, a different seed does not
+ok 197 - the same seed picks the same sample, a different seed does not
+  ---
+  duration_ms: 0.187583
+  type: 'test'
+  ...
+# Subtest: fetchSite retries a dropped connection and gives up on a 404
+ok 198 - fetchSite retries a dropped connection and gives up on a 404
+  ---
+  duration_ms: 0.351083
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to report-only so a bare run cannot overwrite a CSV
+ok 199 - parseArgs defaults to report-only so a bare run cannot overwrite a CSV
+  ---
+  duration_ms: 0.228375
+  type: 'test'
+  ...
+# Subtest: the CSV columns stay in step with the signal table
+ok 200 - the CSV columns stay in step with the signal table
+  ---
+  duration_ms: 0.098459
+  type: 'test'
+  ...
+# Subtest: no compound criterion is also claimed by a single rule
+ok 201 - no compound criterion is also claimed by a single rule
+  ---
+  duration_ms: 0.049208
+  type: 'test'
+  ...
+# Subtest: a spelled-out company form is never read as a sole trader
+ok 202 - a spelled-out company form is never read as a sole trader
+  ---
+  duration_ms: 8.416541
+  type: 'test'
+  ...
+# Subtest: the abbreviated forms still classify
+ok 203 - the abbreviated forms still classify
+  ---
+  duration_ms: 4.997875
+  type: 'test'
+  ...
+# Subtest: a legal abbreviation must stand alone in a name
+ok 204 - a legal abbreviation must stand alone in a name
+  ---
+  duration_ms: 2.045875
+  type: 'test'
+  ...
+# Subtest: the simplified form wins over the plain one it contains
+ok 205 - the simplified form wins over the plain one it contains
+  ---
+  duration_ms: 0.0865
+  type: 'test'
+  ...
+# Subtest: a cooperative abbreviation is not a sole trader
+ok 206 - a cooperative abbreviation is not a sole trader
+  ---
+  duration_ms: 0.066875
+  type: 'test'
+  ...
+# Subtest: a foreign corporation is placed, not read as a person
+ok 207 - a foreign corporation is placed, not read as a person
+  ---
+  duration_ms: 0.054417
+  type: 'test'
+  ...
+# Subtest: an institution is never a sole trader, whatever shape its name has
+ok 208 - an institution is never a sole trader, whatever shape its name has
+  ---
+  duration_ms: 0.33275
+  type: 'test'
+  ...
+# Subtest: the sole-trader verdict needs a positive tell, not a failed match
+ok 209 - the sole-trader verdict needs a positive tell, not a failed match
+  ---
+  duration_ms: 0.171042
+  type: 'test'
+  ...
+# Subtest: the head-office province comes off the VIES address block
+ok 210 - the head-office province comes off the VIES address block
+  ---
+  duration_ms: 0.401875
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT number is a hard identity reject
+ok 211 - an unregistered VAT number is a hard identity reject
+  ---
+  duration_ms: 0.348542
+  type: 'test'
+  ...
+# Subtest: a legal head office outside Emilia-Romagna is flagged, not certified
+ok 212 - a legal head office outside Emilia-Romagna is flagged, not certified
+  ---
+  duration_ms: 0.139917
+  type: 'test'
+  ...
+# Subtest: a VIES outage is inconclusive, never a reject
+ok 213 - a VIES outage is inconclusive, never a reject
+  ---
+  duration_ms: 0.260292
+  type: 'test'
+  ...
+# Subtest: only VALID and INVALID are treated as conclusive answers
+ok 214 - only VALID and INVALID are treated as conclusive answers
+  ---
+  duration_ms: 0.173709
+  type: 'test'
+  ...
+# Subtest: a transport failure is inconclusive, never a reject
+ok 215 - a transport failure is inconclusive, never a reject
+  ---
+  duration_ms: 0.043792
+  type: 'test'
+  ...
+# Subtest: normalizePiva keeps only the eleven-digit numbers
+ok 216 - normalizePiva keeps only the eleven-digit numbers
+  ---
+  duration_ms: 0.121042
+  type: 'test'
+  ...
+# Subtest: fetchIdentity retries a throttle and returns a 400 as an answer
+ok 217 - fetchIdentity retries a throttle and returns a 400 as an answer
+  ---
+  duration_ms: 0.374583
+  type: 'test'
+  ...
+# Subtest: VIES placeholder values do not become a legal name
+ok 218 - VIES placeholder values do not become a legal name
+  ---
+  duration_ms: 0.092292
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to report-only and derives the cache path
+ok 219 - parseArgs defaults to report-only and derives the cache path
+  ---
+  duration_ms: 0.255833
+  type: 'test'
+  ...
+# Subtest: an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+ok 220 - an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+  ---
+  duration_ms: 547.484833
+  type: 'test'
+  ...
+# Subtest: an outage gets another turn and a conclusive retry takes effect immediately
+ok 221 - an outage gets another turn and a conclusive retry takes effect immediately
+  ---
+  duration_ms: 334.360959
+  type: 'test'
+  ...
+# Subtest: persistent outages alternate across restarts with a one-VAT budget
+ok 222 - persistent outages alternate across restarts with a one-VAT budget
+  ---
+  duration_ms: 259.307041
+  type: 'test'
+  ...
+# Subtest: same-day retries use the last recorded attempt and skip VATs outside the input
+ok 223 - same-day retries use the last recorded attempt and skip VATs outside the input
+  ---
+  duration_ms: 161.280292
+  type: 'test'
+  ...
+1..223
+# tests 223
+# suites 0
+# pass 223
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2126.609083

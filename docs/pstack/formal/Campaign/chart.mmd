@@ -1,0 +1,31 @@
+---
+title: "Campagna regionale e lista postale"
+---
+stateDiagram-v2
+  s0: Piano
+  s1: Sola anteprima
+  s2: Raccolta
+  s3: Passaggio finale
+  s4: CSV completo per le unità
+  s5: Export fallito
+  s6: CSV con lacune
+  s7: Fascia A o B
+  s8: Altra fascia
+  s9: In lista
+  s10: Esclusa
+  [*] --> s0
+  s0 --> s1: chiedi solo il piano
+  s0 --> s2: avvii la campagna
+  s2 --> s3: registri l#8217;esito di una unità
+  s3 --> s4: termina il passaggio finale
+  s3 --> s5: termina il passaggio finale
+  s3 --> s6: termina il passaggio finale
+  s4 --> s7: valuti una riga
+  s4 --> s8: valuti una riga
+  s6 --> s2: rilanci con il profilo salvato
+  s6 --> s7: valuti una riga
+  s6 --> s8: valuti una riga
+  s5 --> s2: rilanci con il profilo salvato
+  s7 --> s9: applichi i criteri postali
+  s7 --> s10: applichi i criteri postali
+  s8 --> s10: applichi i criteri postali

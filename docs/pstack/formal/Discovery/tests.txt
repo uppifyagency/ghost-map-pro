@@ -1,0 +1,12 @@
+tests/run-pending-businesses-queue-node.mjs exit=0
+Total:  44
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tests/run-s3-pending-queue-status-node.mjs exit=0
+Total:  16
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tests/run-r3-observer-watcher-completions-node.mjs exit=0
+Total:  59
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tests/run-m6-m7-m8-observer-enrichment-hardening-node.mjs exit=0
+Total:  39
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

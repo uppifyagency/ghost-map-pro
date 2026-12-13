@@ -1,0 +1,26 @@
+v22.22.1
+--- cli ---
+VIES [ '00000000001', '00000000002' ] Title,Website,Partita IVA,Address,Comune,Province,Postcode,VIES Verdict,VIES Legal Name,VIES Legal Form,VIES HQ Province,VIES Reason
+A,https://first.example,00000000001,Via Prova 1,Test,BO,40024,inconclusive,,,,MS_UNAVAILABLE
+B,https://second.example,00000000002,Via Prova 2,Test,BO,40024,reject_identity,,,,VAT not registered
+
+Mail Intestatario,Nome Commerciale,Indirizzo,CAP,Comune,Provincia,Indirizzo Completo,Tier,Punteggio,Telefono,Sito,Intestatario Da,Rank
+
+Independent file after region-filter "Title,Province\nIndependent,RN\n"
+Same inode as input after split "Title,Province\nFrom other export,MI\n"
+--- queue ---
+RESULT stop after enqueueing 10 {"input":11,"ran":["row0","row1","row2","row3","row4","row5","row6","row7","row8","row9"],"finish":[],"pending":0}
+RESULT mixed before skip commit {"input":2,"ran":["ok"],"skipped":[],"finish":[],"queue":0}
+RESULT mixed after skip commit {"skipped":["skip"],"finish":[]}
+RESULT restart {"saved":1,"loaded":1,"finish":[],"succeeded":1}
+--- phase ---
+RESULT reference cooldown 65000 14
+--- archive ---
+{"event":"runtime","scenario":"IDB existing aliases and delayed updates","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"legacy","version":5,"lookup":null,"late":null,"survivor":{"googleMapsUrl":"https://www.google.com/maps/place/Current?cid=0xab%3A0xcd","title":"Current","website":"https://current.example","email":"Current@current.example","phone":"123"},"afterFullPut":[{"googleMapsUrl":"https://www.google.com/maps/place/Current?cid=0xab%3A0xcd","title":"Current","website":"https://current.example","email":"Current@current.example","phone":"123"},{"googleMapsUrl":"https://www.google.com/maps/place/Variant?cid=0xab%3A0xcd","title":"Variant","timestamp":1797158753719,"emailScraped":false,"hasWebsite":0}]}
+--- reopen ---
+{"event":"runtime","scenario":"reopen overlapping real queue completion","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"result","before":{"numEvents":0,"blocked":false},"queue":{"pending":0,"queued":0,"active":0,"backoff":0,"failed":0,"isProcessing":false,"isPaused":false,"circuitOpen":false,"burstCount":1,"burstLimit":15,"stats":{"processed":1,"succeeded":1,"failed":0,"retried":0,"dedupSkipped":0}},"panel":{"state":"Idle","startDisabled":false,"events":0,"emails":"1"}}
+--- retry ---
+{"event":"runtime","scenario":"retry interrupted during second write","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"result","reply":{"success":false,"error":"fixture failure"},"requests":["one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","one.example","127.0.0.1","127.0.0.1"],"state":[["one",true,null,"info@one.example"],["two",true,"failure",null]],"retryable":["two"],"queue":{"pending":0,"queued":0,"active":0,"backoff":0,"failed":0,"isProcessing":false,"isPaused":false,"circuitOpen":false,"burstCount":1,"burstLimit":15,"stats":{"processed":1,"succeeded":1,"failed":0,"retried":0,"dedupSkipped":0}}}

@@ -1,0 +1,4 @@
+{"event":"pause","paused":true,"beforeBoot":1,"row":true,"loaded":1,"afterBootPaused":false,"alarms":["email-scraping"],"calls":["https://one.example"]}
+{"event":"clear","paused":true,"reply":"cleared","beforeBoot":0,"row":false,"loaded":1,"afterBootPaused":false,"alarms":["email-scraping"],"calls":[]}
+{"event":"reimport","paused":true,"reply":"cleared","beforeBoot":0,"row":true,"loaded":1,"afterBootPaused":false,"alarms":["email-scraping"],"calls":["https://one.example"]}
+{"event":"resaved","paused":true,"reply":"cleared","beforeBoot":0,"row":false,"loaded":0,"afterBootPaused":false,"alarms":[],"calls":[]}

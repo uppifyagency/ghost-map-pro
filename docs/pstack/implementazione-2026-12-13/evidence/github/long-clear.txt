@@ -1,0 +1,28 @@
+{"event":"runtime","scenario":"clear rejects while active","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+seed { success: true, saved: 1, duplicates: 0, errors: 0, quotaFailures: 0 }
+start {
+  status: 'started',
+  batchId: '6234aff6-5073-494c-961c-9adebac02cfd',
+  count: 1,
+  message: 'Queuing 1 jobs...'
+}
+before [ 'test.example' ]
+REPLY 25006 { status: 'timeout', error: 'Handler timeout after 25s' } [
+  {
+    title: 'test.example',
+    category: 'Imported',
+    website: 'https://test.example',
+    timestamp: 1797164974633,
+    emailScraped: false,
+    source: 'url_import',
+    googleMapsUrl: 'import://test.example/50e09ab6',
+    hasWebsite: 1
+  }
+]
+NEW {
+  status: 'rejected',
+  success: false,
+  error: 'Data reset in progress. Try again when it finishes.'
+} [ 'test.example' ]
+AFTER 26616 0 []

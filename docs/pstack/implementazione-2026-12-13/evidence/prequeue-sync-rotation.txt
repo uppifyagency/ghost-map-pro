@@ -1,0 +1,13 @@
+{"event":"runtime","scenario":"P22","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"saved","rows":["https://www.google.com/maps/place/Synthetic?cid=0xa%3A0xb","https://www.google.com/maps/place/Synthetic?cid=0xa%3A0xc"]}
+{"event":"off","status":"Sync disattivata","attempts":0,"enabled":false,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"missing","status":"Token mancante","attempts":0,"enabled":true,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"cancel","status":"Sync annullata","attempts":0,"enabled":true,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"valid","status":"✅ Sync OK","attempts":1,"enabled":true,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"payload","ids":["0xa:0xc","0xa:0xb"],"urls":["https://www.google.com/maps/place/Synthetic?cid=0xa%3A0xc","https://www.google.com/maps/place/Synthetic?cid=0xa%3A0xb"]}
+{"event":"token save failure then endpoint edit","status":"Salvataggio non riuscito. Correggi il campo e riprova.","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"second click still blocked","status":"Salvataggio non riuscito. Correggi il campo e riprova.","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"retry after successful save","status":"✅ Sync OK","attempts":1,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"rotation before click","status":"Token cambiato. Ricarica il pannello o reinserisci il token.","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"rotation during IndexedDB read","status":"⏭ Skipped: token_changed","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"end","originalKeysIntact":true,"totalCalls":2}

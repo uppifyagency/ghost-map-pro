@@ -1,0 +1,82 @@
+TAP version 13
+# Subtest: the short and long CID forms resolve to the same key
+ok 1 - the short and long CID forms resolve to the same key
+  ---
+  duration_ms: 0.9305
+  type: 'test'
+  ...
+# Subtest: both CLIs accept complete CIDs at Maps URL boundaries
+ok 2 - both CLIs accept complete CIDs at Maps URL boundaries
+  ---
+  duration_ms: 0.279416
+  type: 'test'
+  ...
+# Subtest: neither CLI uses the hex prefix of a malformed CID
+ok 3 - neither CLI uses the hex prefix of a malformed CID
+  ---
+  duration_ms: 0.085542
+  type: 'test'
+  ...
+# Subtest: merge and geo keep email and municipality with their own company
+ok 4 - merge and geo keep email and municipality with their own company
+  ---
+  duration_ms: 90.012
+  type: 'test'
+  ...
+# Subtest: the merged header is the union, in first-seen order
+ok 5 - the merged header is the union, in first-seen order
+  ---
+  duration_ms: 0.778833
+  type: 'test'
+  ...
+# Subtest: an empty cell is filled and a filled one is never overwritten
+ok 6 - an empty cell is filled and a filled one is never overwritten
+  ---
+  duration_ms: 0.146542
+  type: 'test'
+  ...
+# Subtest: a geo-enriched file and an email-scraped file both keep what they knew
+ok 7 - a geo-enriched file and an email-scraped file both keep what they knew
+  ---
+  duration_ms: 0.37825
+  type: 'test'
+  ...
+# Subtest: the report says how many companies each file actually added
+ok 8 - the report says how many companies each file actually added
+  ---
+  duration_ms: 0.328834
+  type: 'test'
+  ...
+# Subtest: a row with no CID is kept, not dropped and not deduped
+ok 9 - a row with no CID is kept, not dropped and not deduped
+  ---
+  duration_ms: 0.449417
+  type: 'test'
+  ...
+# Subtest: a fully blank row is skipped
+ok 10 - a fully blank row is skipped
+  ---
+  duration_ms: 0.301625
+  type: 'test'
+  ...
+# Subtest: fillRates counts a filled cell per column
+ok 11 - fillRates counts a filled cell per column
+  ---
+  duration_ms: 0.09275
+  type: 'test'
+  ...
+# Subtest: parseArgs refuses a single file and defaults to report-only
+ok 12 - parseArgs refuses a single file and defaults to report-only
+  ---
+  duration_ms: 0.4205
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 161.070791

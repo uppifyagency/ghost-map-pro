@@ -1,0 +1,58 @@
+TAP version 13
+discovery [
+  {
+    status: 'saved',
+    id: 'https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xcd'
+  },
+  {
+    status: 'duplicate',
+    id: 'https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xcd',
+    merged: true
+  }
+]
+# Subtest: BH32: concurrent discoveries commit one complete row and acknowledge one insert
+ok 1 - BH32: concurrent discoveries commit one complete row and acknowledge one insert
+  ---
+  duration_ms: 1271.350125
+  type: 'test'
+  ...
+# Subtest: different, absent, malformed and synthetic CIDs do not share contacts
+ok 2 - different, absent, malformed and synthetic CIDs do not share contacts
+  ---
+  duration_ms: 1206.983125
+  type: 'test'
+  ...
+# Subtest: early detail and dead-letter recovery use the physical key chosen by discovery
+ok 3 - early detail and dead-letter recovery use the physical key chosen by discovery
+  ---
+  duration_ms: 1296.392833
+  type: 'test'
+  ...
+# Subtest: detail after discovery follows the selected legacy key and stops when it disappears
+ok 4 - detail after discovery follows the selected legacy key and stops when it disappears
+  ---
+  duration_ms: 1221.578208
+  type: 'test'
+  ...
+# Subtest: a later conflict invalidates the discovery target and stays in the dead-letter queue
+ok 5 - a later conflict invalidates the discovery target and stays in the dead-letter queue
+  ---
+  duration_ms: 1224.61775
+  type: 'test'
+  ...
+migration 5 6 1 0 CID_CONFLICT: 0xab:0x1
+# Subtest: v5 copy preserves physical keys, prefers exact matches and rejects ambiguous aliases
+ok 6 - v5 copy preserves physical keys, prefers exact matches and rejects ambiguous aliases
+  ---
+  duration_ms: 1238.431416
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8191.108584

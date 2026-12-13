@@ -1,0 +1,14 @@
+{"event":"runtime","scenario":"side panel","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+{"event":"import","badge":"3 URLs","rows":3,"withWebsite":3}
+{"event":"cancel","max":"5"}
+{"event":"resetReply","dialog":["confirm"],"result":{"status":"success","message":"Factory reset complete. Extension is now fresh."},"screen":"0"}
+{"event":"reset","dialogs":["confirm"],"after":0,"settled":"0"}
+{"event":"runtime","scenario":"email Stop and Resume","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+{"event":"pause","pending":1,"paused":true,"label":"Resume"}
+{"event":"end","done":[{"status":"completed","total":2,"processed":2,"found":2,"failed":0}],"emails":["contatti@alpha-studio.example","contatti@box.com.example"],"count":"2 / 2","status":"Idle","calls":["alpha-studio.example","box.com.example"],"pending":0}
+{"event":"runtime","scenario":"BH34 independent","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+hasEmail true DF
+hasEmail false ABCE
+hasEmail undefined ABCDEF

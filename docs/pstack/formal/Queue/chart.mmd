@@ -1,0 +1,43 @@
+---
+title: "Coda email - arresto e ultimo tentativo"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoPrematureFinish
+    lg1: Path to the NoPrematureFinish bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Da avviare
+  s1: In pausa
+  s2: In corso
+  s3: In corso dopo Stop
+  s4: Salvataggio del tentativo
+  s5: Lavoro riuscito
+  s6: Attesa del nuovo tentativo
+  s7: Completamento prematuro
+  s8: Tentativi esauriti
+  [*] --> s0
+  s0 --> s1: premi Stop
+  s0 --> s2: avvio del lavoro
+  s2 --> s3: premi Stop
+  s2 --> s4: errore or tempo esaurito
+  s2 --> s5: risposta valida
+  s1 --> s0: riprendi
+  s3 --> s4: errore or tempo esaurito
+  s3 --> s5: risposta valida
+  s4 --> s4: premi Stop or il ciclo si arresta
+  s4 --> s6: il timer è pronto
+  s6 --> s0: scade il timer
+  s4 --> s7: ultimo lavoro rilasciato con un tentativo in attesa
+  s6 --> s1: scade il timer
+  s6 --> s7: ultimo lavoro rilasciato con un tentativo in attesa
+  s2 --> s8: errore
+  s7 --> s1: scade il timer
+  s3 --> s8: errore
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s7 breaks
+  class s7 bugPath

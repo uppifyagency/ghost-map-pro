@@ -1,0 +1,31 @@
+v22.22.1 Chrome/131.0.6778.204 SIDE_PANEL
+full {
+  retry: true,
+  toast: '0 added, 0 duplicates, 1 failed. Storage full. Free space and retry.',
+  status: 'error',
+  activity: 'error'
+} []
+partial {
+  retry: true,
+  toast: '4 added, 0 duplicates, 1 failed. Storage full. Free space and retry.',
+  status: 'warning',
+  activity: 'warning'
+} [
+  'https://curl.example',
+  'https://google.com.example',
+  'https://plain.example',
+  'https://website-lab.example'
+]
+retry {
+  retry: false,
+  toast: '✅ Added 1 business (4 duplicates)',
+  status: 'success',
+  activity: 'success'
+} [
+  'https://curl.example',
+  'https://full.example',
+  'https://google.com.example',
+  'https://plain.example',
+  'https://website-lab.example'
+]
+Reload, CSV and Signal +website passed

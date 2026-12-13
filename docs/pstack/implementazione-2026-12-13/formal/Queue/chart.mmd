@@ -1,0 +1,53 @@
+---
+title: "Coda email e ripresa"
+---
+stateDiagram-v2
+  s0: Lavori in corso
+  s1: Solo scarti
+  s2: Riapri il pannello
+  s3: Ripeti due schede
+  s4: Lotto da salvare
+  s5: In pausa
+  s6: Salvataggio in corso
+  s7: Pannello occupato
+  s8: Cancellazione
+  s9: Nessun sito idoneo
+  s10: Pannello libero
+  s11: Sessione persa
+  s12: Lotto concluso
+  s13: Ultima riga da registrare
+  s14: Lavoro recuperato
+  s15: Seconda fallita
+  s16: Entrambe accodate
+  s17: Riepilogo
+  s18: Riprova in attesa
+  s19: Coda vuota
+  [*] --> s0
+  [*] --> s1
+  [*] --> s2
+  [*] --> s3
+  [*] --> s4
+  s0 --> s5: Stop
+  s2 --> s7: leggi lo stato
+  s4 --> s6: salva
+  s0 --> s12: risposta valida or termina un altro lavoro or errore
+  s0 --> s13: risposta valida or termina un altro lavoro or errore
+  s6 --> s8: cancella
+  s6 --> s11: riavvia
+  s7 --> s10: arriva la fine
+  s1 --> s9: registra lo scarto
+  s5 --> s0: Resume
+  s3 --> s16: accoda le schede pronte
+  s11 --> s14: ricostruisci il totale
+  s3 --> s15: accoda le schede pronte
+  s0 --> s18: arma il timer
+  s12 --> s5: Stop
+  s12 --> s17: pubblica
+  s13 --> s12: conferma scrittura
+  s13 --> s5: Stop
+  s8 --> s19: ricostruisci il totale
+  s18 --> s5: Stop
+  s18 --> s0: scade il timer
+  s5 --> s12: Resume
+  s5 --> s13: Resume
+  s5 --> s18: Resume

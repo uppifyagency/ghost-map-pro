@@ -1,0 +1,12 @@
+[
+  [
+    "worker' = ui",
+    "worker' = FALSE",
+    "EnabledHonored"
+  ],
+  [
+    "worker' = ui",
+    "worker' = TRUE",
+    "NoPostWithoutConsent"
+  ]
+]

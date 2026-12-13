@@ -1,0 +1,13 @@
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-jm093bnd
+Api 1 CompletePage
+Area 1 DisplayedProgress
+Campaign 1 Disjoint
+Discovery 1 OneObservation
+Extraction 1 PauseSurvivesWake, AccuratePatch
+Lifecycle 1 Protected
+Outcome 1 WaitForEight, HonestOutcome
+Pipeline 1 Radius
+Queue 1 SingleAccounting, NoPrematureFinish, Valid
+Reset 1 TruthfulToast, Honest
+Store 1 NoOrphan
+Sync 1 NoPostWithoutConsent
