@@ -2331,10 +2331,25 @@ function parseHTMLDirect(html, url) {
         .replace(/\s*\[dot\]\s*/gi, '.')
         .replace(/\s*\(dot\)\s*/gi, '.');
 
-    const matches = textContent.match(emailRegex) || [];
+    // Collect explicit recipients and plain matches in one scan. The same
+    // address may also appear in the label or elsewhere on the page.
+    const candidates = new RegExp(String.raw`\shref\s*=\s*["']?mailto:([^"'?<>\s]*)(?:\?[^"'<>\s]*)?|${emailRegex.source}`, 'gi');
+    const recipients = new Set();
+    const matches = [];
+    for (const [match, to] of textContent.matchAll(candidates)) {
+        if (to === undefined) {
+            matches.push(match);
+        } else {
+            for (const email of to.match(emailRegex) || []) {
+                recipients.add(email.toLowerCase());
+                matches.push(email);
+            }
+        }
+    }
 
     matches.forEach(rawEmail => {
         let clean = rawEmail.toLowerCase().trim();
+        const isRecipient = recipients.has(clean);
 
         // BUG-4 / OBS-3 backport: strip Italian CF (16-char) or P.IVA
         // (11-digit) prefix that DOM-text concatenation may have fused
@@ -2362,14 +2377,14 @@ function parseHTMLDirect(html, url) {
         // The emailRegex can over-capture text after the TLD (e.g., "gmail.comContattaci")
         // This regex extracts just the valid email by matching up to a known TLD
         // TLDs are ordered by LENGTH DESC to prevent .com → .co truncation!
-        const multiExtMatch = clean.match(/^(.+@[a-zA-Z0-9.-]+\.(?:info|name|mobi|tech|shop|site|online|store|com|org|net|edu|gov|biz|pro|app|dev|it|de|fr|es|nl|ch|at|be|uk|eu|us|ca|io|co|me|tv))(?:[^a-zA-Z].*)?$/i);
+        const multiExtMatch = !isRecipient && clean.match(/^(.+@[a-zA-Z0-9.-]+\.(?:info|name|mobi|tech|shop|site|online|store|com|org|net|edu|gov|biz|pro|app|dev|it|de|fr|es|nl|ch|at|be|uk|eu|us|ca|io|co|me|tv))(?:[^a-zA-Z].*)?$/i);
         if (multiExtMatch && multiExtMatch[1]) {
             clean = multiExtMatch[1];
         }
 
         // FIX-004: Clean corrupted TLD suffix (backup for edge cases)
         const parts = clean.split('@');
-        if (parts.length === 2) {
+        if (!isRecipient && parts.length === 2) {
             const [localPart, domainPart] = parts;
             const domainSegments = domainPart.split('.');
             if (domainSegments.length >= 2) {
@@ -2402,7 +2417,8 @@ function parseHTMLDirect(html, url) {
 
         // Basic filter + FIX-003: Blacklist check
         const isBlacklisted = emailBlacklist.some(d => domain === d || domain.endsWith('.' + d));
-        if (!clean.endsWith('.png') && !clean.endsWith('.jpg') && !isBlacklisted && clean.includes('@')) {
+        const isImage = clean.endsWith('.png') || clean.endsWith('.jpg') || (isRecipient && clean.endsWith('.gif'));
+        if (!isImage && !isBlacklisted && clean.includes('@')) {
             emails.add(clean);
         }
     });

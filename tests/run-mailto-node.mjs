@@ -28,7 +28,7 @@ test('the file extension of a mailto candidate remains visible to the image filt
 
 test('blocked mailto recipients stay excluded alongside a valid plain address', () => {
     for (const blocked of ['info@sub.example.com', 'a@box.com.example', '123@box.com.example',
-        'info@www.box.com.example']) {
+        'info@www.box.com.example', '.a@box.com.example', '%20a@box.com.example']) {
         const html = '<a href="mailto:' + blocked + '">' + blocked + '</a><p>team@alpha.example</p>';
         assert.deepEqual(emails(html), ['team@alpha.example']);
     }
