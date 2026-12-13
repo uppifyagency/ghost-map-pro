@@ -56,7 +56,7 @@ async function setup(t) {
     };
     const confirm = message => { confirmations.push(message); return controls.approve; };
     runInNewContext(tab, {
-        document, chrome, crypto, URL, confirm, window: { confirm },
+        document, chrome, crypto, TextEncoder, URL, confirm, window: { confirm },
         navigator: { locks: { request: (_name, fn) => fn() } },
         sendMessageWithTimeout: chrome.runtime.sendMessage
     });
@@ -69,13 +69,14 @@ async function setup(t) {
 }
 
 test('manual confirmation sends only metadata once to the displayed destination', async t => {
-    const { saved, calls, controls, confirmations, sync } = await setup(t);
+    const { fields, calls, controls, confirmations, sync } = await setup(t);
     assert.equal(calls.length, 0);
     controls.approve = false;
     assert.doesNotMatch(await sync(), /Sync OK/);
     assert.equal(calls.length, 0);
     controls.approve = true;
-    saved.opportuni_auth.token = 'rotated';
+    fields.opportuniToken.value = 'rotated';
+    await fields.opportuniToken.change();
     const status = await sync();
     assert.equal(calls.length, 1, status);
     assert.match(status, /Sync OK/);
@@ -84,7 +85,7 @@ test('manual confirmation sends only metadata once to the displayed destination'
     assert.equal(post.url, endpoint);
     assert.equal(post.method, 'POST');
     assert.equal(post.redirect, 'error');
-    assert.equal(post.headers.Authorization, 'Bearer rotated');
+    assert.ok(post.headers.Authorization === 'Bearer rotated');
     assert.doesNotMatch(post.body, /private|rotated/);
     assert.equal(JSON.parse(post.body).businesses[0].name, 'Synthetic');
 });
@@ -92,6 +93,7 @@ test('manual confirmation sends only metadata once to the displayed destination'
 for (const [label, change] of [
     ['consent revoked', s => { s.opportuni_settings.enabled = false; }],
     ['token removed', s => { delete s.opportuni_auth; }],
+    ['token replaced', s => { s.opportuni_auth.token = 'rotated'; }],
     ['destination changed', s => { s.opportuni_settings.endpoint = other; }]
 ]) {
     for (const timing of ['before click', 'during batch']) {
@@ -102,7 +104,8 @@ for (const [label, change] of [
             if (timing === 'before click') change(saved);
             else controls.duringBatch = () => change(saved);
             assert.doesNotMatch(await sync(), /Sync OK/);
-            assert.deepEqual(saved, expected);
+            assert.deepEqual(saved.opportuni_settings, expected.opportuni_settings);
+            assert.ok(saved.opportuni_auth?.token === expected.opportuni_auth?.token);
             assert.equal(calls.length, 0);
         });
     }
@@ -144,4 +147,31 @@ test('a remote plain HTTP endpoint cannot receive the bearer token', async t => 
     saved.opportuni_settings.endpoint = fields.opportuniEndpoint.value = 'http://remote.example/api/sync';
     assert.doesNotMatch(await sync(), /Sync OK/);
     assert.equal(calls.length, 0);
+});
+
+test('a later endpoint save cannot hide a failed token write, even on a second click', async t => {
+    const { fields, calls, sync, confirmations } = await setup(t);
+    const local = chrome.storage.local;
+    const set = local.set;
+    local.set = async values => {
+        if (values.opportuni_auth) throw new Error('simulated write failure');
+        return set(values);
+    };
+    fields.opportuniToken.value = 'replacement';
+    await fields.opportuniToken.change().catch(() => {});
+    fields.opportuniEndpoint.value = other;
+    await fields.opportuniEndpoint.change();
+    for (let i = 0; i < 2; i++) {
+        const status = await sync();
+        assert.equal(calls.length, 0);
+        assert.equal(confirmations.length, 0);
+        assert.doesNotMatch(status, /Sync OK|replacement|fixture/);
+    }
+
+    local.set = set;
+    await fields.opportuniToken.change();
+    assert.match(await sync(), /Sync OK/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, other);
+    assert.ok(calls[0].headers.Authorization === 'Bearer replacement');
 });
