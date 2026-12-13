@@ -46,7 +46,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-import { isEmptyCell, parseCsv, toCsv } from './icp-geo-enrich.mjs';
+import { isEmptyCell, parseCid, parseCsv, toCsv } from './icp-geo-enrich.mjs';
 
 const USAGE = `Usage: node scripts/icp-merge-exports.mjs [--out <csv>] <in.csv> [<in.csv> …]
 
@@ -69,18 +69,8 @@ export function parseArgs(argv) {
     return options;
 }
 
-/**
- * The canonical short form the extension stores is
- * `…/maps/place/<slug>?cid=0x…%3A0x…`. Manual mode can also store the long
- * `!1s0x…` form, so both are accepted and normalised to the same key.
- */
 export function cidKey(url) {
-    const value = String(url ?? '');
-    const short = value.match(/[?&]cid=(0x[0-9a-f]+)(?:%3A|:)(0x[0-9a-f]+)/i);
-    if (short) return `${short[1].toLowerCase()}:${short[2].toLowerCase()}`;
-    const long = value.match(/!1s(0x[0-9a-f]+):(0x[0-9a-f]+)/i);
-    if (long) return `${long[1].toLowerCase()}:${long[2].toLowerCase()}`;
-    return '';
+    return parseCid(String(url ?? '')) ?? '';
 }
 
 /**

@@ -167,11 +167,9 @@ export function toCsv(header, rows) {
  */
 export function parseCid(url) {
     if (!url || typeof url !== 'string') return null;
-    const short = url.match(/[?&]cid=(0x[0-9a-f]+)(?:%3A|:)(0x[0-9a-f]+)/i);
-    if (short) return `${short[1].toLowerCase()}:${short[2].toLowerCase()}`;
-    const long = url.match(/!1s(0x[0-9a-f]+):(0x[0-9a-f]+)/i);
-    if (long) return `${long[1].toLowerCase()}:${long[2].toLowerCase()}`;
-    return null;
+    const match = url.match(/[?&]cid=(0x[0-9a-f]+)(?:%3A|:)(0x[0-9a-f]+)(?=[!&/?#]|$)/i)
+        ?? url.match(/!1s(0x[0-9a-f]+):(0x[0-9a-f]+)(?=[!&/?#]|$)/i);
+    return match ? `${match[1].toLowerCase()}:${match[2].toLowerCase()}` : null;
 }
 
 /**
