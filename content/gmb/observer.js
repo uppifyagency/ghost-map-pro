@@ -568,16 +568,32 @@ export class DOMObserver {
         const cid = this._cidFromUrl(url);
         if (!cid) return null;
         const fidMatch = url.match(/!16s([^!?&#]+)/);
-        const pidMatch = url.match(/!19s([A-Za-z0-9_-]+)/);
-        const latMatch = url.match(/!8m2!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
-        if (!fidMatch || !pidMatch || !latMatch) return null;
+        const { placeId, lat, lng } = this._placeFromUrl(url);
+        if (!fidMatch || placeId === null || lat === null) return null;
         const fidRaw = decodeURIComponent(fidMatch[1]);
         return {
             cid,
             fid: fidRaw.startsWith('/') ? fidRaw : `/${fidRaw}`,
-            placeId: pidMatch[1],
-            lat: parseFloat(latMatch[1]),
-            lng: parseFloat(latMatch[2]),
+            placeId,
+            lat,
+            lng,
+        };
+    }
+
+    /**
+     * placeId (`!19s`) and place pin (`!8m2!3d<lat>!4d<lng>`) from a card
+     * href, each independently null when absent. The `@lat,lng,zoom` path
+     * segment is the map viewport centre, not the place, and is never read.
+     * @private
+     */
+    _placeFromUrl(url) {
+        if (!url || typeof url !== 'string') return { placeId: null, lat: null, lng: null };
+        const pidMatch = url.match(/!19s([A-Za-z0-9_-]+)/);
+        const latMatch = url.match(/!8m2!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+        return {
+            placeId: pidMatch ? pidMatch[1] : null,
+            lat: latMatch ? parseFloat(latMatch[1]) : null,
+            lng: latMatch ? parseFloat(latMatch[2]) : null,
         };
     }
 
@@ -1570,6 +1586,18 @@ export class DOMObserver {
                 if (stateBiz.orderOnlineUrl) business.orderOnlineUrl = stateBiz.orderOnlineUrl;
                 if (stateBiz.orderOnlineSource) business.orderOnlineSource = stateBiz.orderOnlineSource;
                 if (Array.isArray(stateBiz.creditCards)) business.creditCards = stateBiz.creditCards;
+            }
+
+            // N07: the card href already carries placeId and the place pin.
+            // Fill only what the state map left empty, so cards outside the
+            // state with the phone in the DOM (no detail fetch) still get
+            // coordinates for the radius filter. Coordinates go in as a pair.
+            const hrefPlace = this._placeFromUrl(url);
+            if (!business.placeId && hrefPlace.placeId) business.placeId = hrefPlace.placeId;
+            if (business.latitude === undefined && business.longitude === undefined
+                && isPlausibleLatitude(hrefPlace.lat) && isPlausibleLongitude(hrefPlace.lng)) {
+                business.latitude = hrefPlace.lat;
+                business.longitude = hrefPlace.lng;
             }
 
             // ========== PATCH: Website fallback for hotels ==========
