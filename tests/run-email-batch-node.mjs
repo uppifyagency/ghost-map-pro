@@ -18,6 +18,10 @@ const { JobQueue } = await import('../background/jobQueue.js');
 const read = file => readFileSync(new URL('../background/' + file, import.meta.url), 'utf8');
 const src = read('index.js');
 const producer = src.slice(src.indexOf('let _emailStartInFlight'), src.indexOf('async function scrapeEmailForBusiness('));
+const legacyCase = src.slice(src.indexOf("case 'retry_failed_jobs':"), src.indexOf("case 'get_failed_businesses_count':"));
+const retryCase = src.slice(src.indexOf("case 'retry_failed_businesses':"), src.indexOf("case 'export_data':"));
+const clearQueue = src.match(/async function clearEmailQueue\(\)[\s\S]*?\n}/)[0];
+const clearData = src.match(/async function clearAllData\(\)[\s\S]*?\n}/)[0];
 const limiter = src.match(/const BROADCAST_LIMITER = \{[\s\S]*?\n};/)[0];
 const broadcast = src.match(/function broadcastMessage\(message\)[\s\S]*?\n}/)[0];
 const callbacks = src.match(/function setupQueueCallbacks\(\)[\s\S]*?\n}/)[0];
@@ -25,7 +29,7 @@ const filter = read('email-scraper-v2.js').match(/function isValidScrapableUrl\(
 const row = i => ({ googleMapsUrl: 'import://' + i, website: 'https://site' + i + '.example' });
 const skip = { ...row('skip'), website: 'https://sub.x.com' };
 
-function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
+function fixture(t, rows, { run = () => ({ emails: [] }), save = noop, readFailed = async () => rows } = {}) {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
     const q = new JobQueue({ testMode: true });
     t.after(() => q.shutdown());
@@ -38,6 +42,8 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
     const deps = {
         jobQueue: q, decideStartAction, getCanonicalDbKey, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
         logger: { debug: noop, info: noop, warn: noop, error: noop },
+        getFailedBusinesses: readFailed, SKIPPED_INVALID_URL: 'skipped_invalid_url',
+        clearAllBusinesses: noop, clearDetailTargets: async () => {}, _emailProgressState: { clear: noop }, _emailProgressPersistTimer: null,
         getBusinessesForEmailScraping: async () => rows,
         updateBusinessMerge: save, updateExistingBusiness: save, setupOffscreenDocument: noop,
         startKeepAlive: noop, stopKeepAlive: noop, _schedulePersistEmailProgress: noop,
@@ -53,8 +59,12 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
         ${filter}
         ${callbacks}
         ${producer}
+        ${clearQueue}
+        ${clearData}
         setupQueueCallbacks();
-        return { start: startEmailScraping, stop: stopEmailScraping };
+        async function retry() { switch ('retry_failed_businesses') { ${retryCase} } }
+        function retryJobs() { switch ('retry_failed_jobs') { ${legacyCase} } }
+        return { start: startEmailScraping, stop: stopEmailScraping, retry, retryJobs, clear: clearAllData, status: getEmailQueueStatus };
     `)(...Object.values(deps));
     async function advance(ms = 500) {
         await flush();
@@ -324,3 +334,126 @@ test('the last permanent failure holds new batches only until the idle circuit e
     assert.equal(f.calls.filter(key => key === next.googleMapsUrl).length, 1);
     assert.deepEqual(f.ends().map(p => [p.batchId, p.failed]), [[first.batchId, 10], [second.batchId, 0]]);
 });
+
+test('empty Stop before and after no_targets leaves the next Start available', async t => {
+    const rows = [];
+    const f = fixture(t, rows);
+    f.stop();
+    assert.equal((await f.start()).status, 'no_targets');
+    f.stop();
+    rows.push(row(1));
+    assert.equal((await f.start()).status, 'started');
+    await f.advance();
+    assert.deepEqual(f.ends().map(p => p.status), ['no_targets', 'completed']);
+});
+
+test('Retry admits only committed physical rows and keeps a partial batch open', async t => {
+    const key = 'https://www.google.com/maps/place/Legacy?cid=0xab:0x1';
+    const rows = [{ ...row(1), googleMapsUrl: key }, row(2), row(3)];
+    rows.forEach(r => Object.assign(r, { emailScraped: true, scrapeError: 'failure' }));
+    const gate = Promise.withResolvers();
+    const f = fixture(t, rows, { async save(id, patch) {
+        if (id === rows[1].googleMapsUrl) {
+            await gate.promise;
+            throw new DOMException('fixture failure', 'QuotaExceededError');
+        }
+        const current = rows.find(r => r.googleMapsUrl === id);
+        const change = typeof patch === 'function' ? patch(current) : patch;
+        if (!change) return null;
+        Object.assign(current, change);
+        return id;
+    } });
+    const retry = f.retry();
+    await f.advance();
+    const premature = f.ends().length;
+    gate.resolve();
+    const result = await retry;
+    await f.advance();
+    assert.deepEqual(f.calls, [key, rows[2].googleMapsUrl]);
+    assert.equal(premature, 0);
+    assert.deepEqual([result.success, result.partial, result.count, result.failed], [true, true, 2, 1]);
+    assert.equal(rows[1].scrapeError, 'failure');
+    assert.equal(rows[1].emailScraped, true);
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total]), [[2, 2]]);
+});
+
+test('Retry respects Stop and does not clear a single flag', async t => {
+    let writes = 0;
+    const f = fixture(t, [row(1)], { save: () => { writes++; } });
+    f.q.pause();
+    const result = await f.retry();
+    await f.advance();
+    assert.equal(result.success, false);
+    assert.equal(f.status().pauseReason, 'user');
+    assert.equal(writes, 0);
+    assert.deepEqual(f.calls, []);
+});
+
+test('only Stop for the current batch can pause it and legacy Retry cannot resume it', async t => {
+    const rows = [];
+    const gate = Promise.withResolvers();
+    const f = fixture(t, rows, { run: () => gate.promise });
+    const previous = await f.start();
+    rows.push(row(1));
+    const current = await f.start();
+    await flush();
+    const stale = f.stop(previous.batchId);
+    const afterStale = [f.status().isPaused, f.heartbeat()];
+    const stopped = f.stop(current.batchId);
+    gate.resolve({ emails: [] });
+    await f.advance();
+    assert.equal(stale.status, 'batch_mismatch');
+    assert.deepEqual(afterStale, [false, true]);
+    assert.equal(stopped.status, 'paused');
+    f.retryJobs();
+    assert.equal(f.status().pauseReason, 'user');
+    await f.q.resume();
+    await f.advance();
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
+    assert.deepEqual(f.ends().map(p => p.status), ['no_targets', 'completed']);
+});
+
+for (const stage of ['read', 'update']) {
+    test('clear cancels Retry during ' + stage + ' even when the same key and site return', async t => {
+        const gate = Promise.withResolvers();
+        const entered = Promise.withResolvers();
+        async function hold(point) {
+            if (point !== stage) return;
+            entered.resolve();
+            await gate.promise;
+        }
+        let current = { ...row(1), title: 'old', emailScraped: true, scrapeError: 'failure' };
+        const f = fixture(t, [], {
+            async readFailed() {
+                const before = { ...current };
+                await hold('read');
+                return [before];
+            },
+            async save(key, patch) {
+                await hold('update');
+                const change = patch(current);
+                if (!change) return null;
+                Object.assign(current, change);
+                return key;
+            }
+        });
+        const pending = f.retry();
+        await entered.promise;
+        assert.equal((await f.clear()).status, 'cleared');
+        current = { ...current, title: 'new' };
+        gate.resolve();
+        const stale = await pending;
+        await f.advance();
+        assert.equal(current.scrapeError, 'failure');
+        assert.equal(current.emailScraped, true);
+        assert.equal(stale.success, false);
+        assert.deepEqual(f.calls, []);
+        assert.deepEqual(f.ends(), []);
+        assert.equal(f.status().batchId, undefined);
+
+        assert.equal((await f.retry()).count, 1);
+        await f.advance();
+        assert.deepEqual(f.calls, [current.googleMapsUrl]);
+        assert.equal(f.ends().length, 1);
+    });
+}

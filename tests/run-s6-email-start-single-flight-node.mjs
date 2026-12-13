@@ -69,7 +69,7 @@ function extractBalanced(src, marker) {
     return null;
 }
 
-const fnSrc = extractBalanced(idxSrc, 'async function startEmailScraping()');
+const fnSrc = extractBalanced(idxSrc, 'async function startEmailScraping(');
 ok('sorgente reale di startEmailScraping estratto da background/index.js', fnSrc !== null);
 
 // Post-fix la dichiarazione module-level del flag deve viaggiare col body
@@ -100,7 +100,7 @@ const isValidScrapableUrl = (u) => typeof u === 'string' && /^https?:/.test(u);
 let emailBatch = null, currentBusinessName = '';
 const stopKeepAlive = () => {};
 const _stopPhase2Heartbeat = () => {};
-${idxSrc.slice(idxSrc.indexOf('function createEmailBatch('), idxSrc.indexOf('async function startEmailScraping()'))}
+${idxSrc.slice(idxSrc.indexOf('function createEmailBatch('), idxSrc.indexOf('async function startEmailScraping('))}
 const _schedulePersistEmailProgress = () => {};
 const startKeepAlive = (holder) => H.keepAlives.push(holder);
 const setupOffscreenDocument = async () => {};

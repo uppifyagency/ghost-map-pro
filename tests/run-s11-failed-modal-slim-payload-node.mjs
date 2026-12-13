@@ -40,6 +40,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { resolveObjectURL } from 'node:buffer';
+import { parseCsv } from '../scripts/icp-geo-enrich.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -113,12 +115,14 @@ const elements = {};
 const resetElements = () => { for (const id of elementIds) elements[id] = makeElement(id); };
 resetElements();
 
+const downloads = [];
 globalThis.document = {
     addEventListener() { }, // DOMContentLoaded never fired — handlers called directly
     getElementById: (id) => elements[id] || null,
     head: { insertAdjacentHTML() { } },
     body: { insertAdjacentHTML() { }, appendChild() { }, removeChild() { } },
-    createElement: () => {
+    createElement: tag => {
+        if (tag === 'a') return { click() { downloads.push(resolveObjectURL(this.href)); } };
         // escapeHtml()'s div textContent→innerHTML entity-encode trick
         const el = { _t: '' };
         Object.defineProperty(el, 'textContent', { set(v) { el._t = v; } });
@@ -278,8 +282,35 @@ if (moduleLoaded) {
     resetSpies(); resetElements();
     wrapperImpl = async () => ({ status: 'success', businesses: [], count: 0, total: 42 });
     await globalThis.window.loadFailedBusinesses();
-    ok('s11z non-empty DB with zero failures renders the success state',
+    ok('s11z non-empty DB with zero failures reports no failures',
         elements.failedBusinessesList.innerHTML.includes('No failed businesses'));
+    ok('BH28 pending work is not reported as successful',
+        !/successful|✅/i.test(elements.failedBusinessesList.innerHTML));
+
+    const alerts = [];
+    globalThis.alert = message => alerts.push(message);
+    await window.exportFailedBusinesses();
+    eq('BH31 successful empty read', alerts.pop(), 'No failed businesses to export');
+    wrapperImpl = async () => ({ status: 'error', error: 'read unavailable', businesses: [], total: 0 });
+    await window.exportFailedBusinesses();
+    ok('BH31 export reports the read error', alerts.pop()?.includes('read unavailable'));
+    eq('BH31 no downloads for empty or failed reads', downloads.length, 0);
+
+    const imported = { ...fixtures.noEmail, googleMapsUrl: 'import://b.example.it/2' };
+    const maps = 'https://www.google.com/maps/place/Skipped?cid=0x5%3A0x6';
+    const skipped = { ...fixtures.skipped, title: 'Skipped, "test"', googleMapsUrl: maps };
+    wrapperImpl = async () => ({ status: 'success', businesses: [imported, skipped], total: 2 });
+    await window.loadFailedBusinesses();
+    const html = elements.failedBusinessesList.innerHTML;
+    ok('BH29 imported website remains clickable', html.includes(`href="${imported.website}"`));
+    ok('BH29 synthetic key is not a Maps link', !html.includes(imported.googleMapsUrl));
+    ok('BH29 real Maps link retains its CID', html.includes(`href="${maps}"`));
+    await window.exportFailedBusinesses();
+    eq('BH31 one download on success', downloads.length, 1);
+    const { header, rows } = parseCsv(await downloads[0].text());
+    const reasons = new Map(rows.map(row => [row[0], row[header.indexOf('Error Reason')]]));
+    eq('BH30 skipped URL with quoted title', reasons.get(skipped.title), 'skipped_invalid_url');
+    eq('BH30 attempted site without email', reasons.get(imported.title), 'Scraped but no email found');
 
     // ── Timeout path: wrapper rejects every attempt → error state, no hang ──
     resetSpies(); resetElements();
