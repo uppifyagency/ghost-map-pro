@@ -146,6 +146,18 @@ test('a transport failure is inconclusive, never a reject', () => {
     assert.equal(identityVerdict(null).verdict, 'unchecked');
 });
 
+test('an empty VIES status records a reason instead of a registration verdict', async () => {
+    const fetchImpl = async () => Response.json({ userError: '', isValid: false });
+    const entry = await fetchIdentity('00000000001', { fetchImpl, retries: 0 });
+    assert.equal(identityVerdict(entry).verdict, 'inconclusive');
+    assert.ok(entry.error);
+});
+
+test('an empty cached error cannot override an explicit VIES verdict', () => {
+    assert.equal(identityVerdict({ error: '', userError: 'VALID', isValid: true }).verdict, 'identity_confirmed');
+    assert.equal(identityVerdict({ error: '', userError: 'INVALID', isValid: false }).verdict, 'reject_identity');
+});
+
 test('normalizePiva keeps only the eleven-digit numbers', () => {
     assert.equal(normalizePiva('="01764231203"'), '01764231203');
     assert.equal(normalizePiva('IT 01764231203'), '01764231203');
@@ -266,4 +278,16 @@ test('same-day retries use the last recorded attempt and skip VATs outside the i
     assert.deepEqual(check(down, 'VALID'), [B]);
     assert.deepEqual(check('INVALID', down), [A]);
     assert.deepEqual(check(down, down), []);
+});
+
+test('a legacy empty error stays inconclusive until the retry returns INVALID', t => {
+    const { check, letters, write } = campaign(t);
+    write('vies', JSON.stringify({ piva: A, error: '', checkedAt: '2026-12-13' }));
+    assert.deepEqual(check('', 'VALID'), [B]);
+    assert.deepEqual(letters(), ['A', 'B']);
+    assert.deepEqual(check('', 'INVALID'), [A]);
+    assert.deepEqual(letters(), ['A', 'B']);
+    assert.deepEqual(check('INVALID', 'INVALID'), [A]);
+    assert.deepEqual(letters(), ['B']);
+    assert.deepEqual(check('', ''), []);
 });
