@@ -350,7 +350,7 @@ async function runWebsiteExtraction(cdp, maxMinutes) {
         }
         if (st.isRunning !== true) return 'websites: unknown state';
         if (Date.now() >= deadline) {
-            await cdp.eval(sendMessage({ action: 'pause_website_extraction' })).catch(() => {});
+            await cdp.eval(sendMessage({ action: 'pause_website_extraction', payload: { runId } })).catch(() => {});
             break;
         }
         interval = 15000;
@@ -524,8 +524,10 @@ async function main() {
     if (!cfg.scrapeSites) {
         const q = await cdp.eval(sendMessage({ action: 'get_queue_status' })).catch(() => null);
         if (q && (q.pending > 0 || q.active > 0)) {
-            await cdp.eval(sendMessage({ action: 'stop_email_scraping' })).catch(() => {});
-            log('queue       ', `paused an auto-resumed scrape queue (pending=${q.pending} active=${q.active}) — --scrapeSites 0`);
+            const stop = await cdp.eval(sendMessage({
+                action: 'stop_email_scraping', payload: { batchId: q.batchId }
+            })).catch(() => null);
+            log('queue       ', `--scrapeSites 0: stop returned ${stop?.status || 'unknown'} (pending=${q.pending} active=${q.active})`);
         }
     }
 
@@ -558,7 +560,7 @@ async function main() {
         if (chromeExited) throw new Error('chrome exited mid-run');
         if (Date.now() >= deadline) {
             log('cap reached  ', `${cfg.maxMinutes} min, stopping and exporting what landed`);
-            await cdp.eval(sendMessage({ action: 'stop_area_search' })).catch(() => {});
+            await cdp.eval(sendMessage({ action: 'stop_area_search', payload: { runId: started.runId } })).catch(() => {});
             partialReason = 'time cap hit';
             break;
         }
@@ -592,6 +594,7 @@ async function main() {
         else if (st?.isRunning !== false || outcome?.runId !== started.runId) partialReason = 'missing outcome';
         else if (!['completed', 'saturated'].includes(outcome.reason)) partialReason = outcome.reason || 'missing reason';
         else if (outcome.cellsNotSearched !== 0) partialReason = 'incomplete coverage';
+        else if (outcome.quotaFailures > 0 || outcome.dlqDropped > 0) partialReason = 'incomplete saves';
         break;
     }
 
