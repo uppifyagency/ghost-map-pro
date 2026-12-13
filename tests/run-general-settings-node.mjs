@@ -27,7 +27,7 @@ function worker(storage = {}, beforeWrite = () => {}) {
         CONFIG: { rateLimits: { emailScraping: { timeout: 30000 } } },
         getAutoScaler: () => ({ setConcurrency() {}, reconfigure() {} }),
         logger: { info() {}, warn() {}, error() {} },
-        _initialized: true, validateMessageSender: () => ({ allowed: true })
+        _initialized: true, emailClearing: false, validateMessageSender: () => ({ allowed: true })
     };
     runInNewContext(limits + handler, context);
     return { local, writes, storage, jobQueue, send: context.handleMessage };
