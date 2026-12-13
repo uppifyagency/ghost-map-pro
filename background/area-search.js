@@ -3730,8 +3730,7 @@ async function finishTurbo() {
     // Forensic #5: EVERY run-end path converges here (natural completion,
     // saturation, abort, and user stop — the run loop awaits finishTurbo
     // before signalling stopTurbo's sentinel), so this is the single correct
-    // place to release the keepalive alarm. Idempotent with the manual-stop
-    // handler's stopKeepAlive (chrome.alarms.clear tolerates a missing alarm).
+    // place to release the keepalive alarm.
     try { _onRunFinished?.(reason); } catch (e) {
         console.warn('[TURBO finalize] onRunFinished hook failed:', e instanceof Error ? e.message : String(e));
     }
@@ -3980,8 +3979,13 @@ async function _closeOrphanWindows(label) {
     });
 }
 
-async function stopTurbo() {
+async function stopTurbo(runId) {
     await _restoreReady;
+    // A previous outcome stays visible during the next lookup. Only manual Stop
+    // (no ID) may cancel a lookup that has not acquired a run ID yet.
+    if (runId !== undefined && (!TURBO_STATE.isRunning || TURBO_STATE.outcome.runId !== runId)) {
+        return { status: 'run_mismatch' };
+    }
     if (!_stopPromise) {
         _pendingStart = null;
         _stopPromise = _stopAndCleanUp().finally(() => { _stopPromise = null; });
