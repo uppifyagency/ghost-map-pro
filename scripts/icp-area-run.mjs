@@ -9,7 +9,7 @@
  * real side panel is not a CDP page target.
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -318,155 +318,100 @@ const PROGRESS_EXPR = `(async () => {
   return { st, turbo };
 })()`;
 
-/**
- * Phase 2. Area Search only sources the Maps cards; email, P.IVA and codice
- * fiscale live on the business's own site and are written exclusively by this
- * stage (see lib/businessUpdates.js). It writes no geographic field, so it can
- * never move the gate columns.
- */
-/**
- * Phase 2: website scraping, driven to actual completion.
- *
- * `start_email_scraping` now distinguishes active workers from queued jobs
- * (background/index.js:1970). A pending-only queue returns `resumed` and starts
- * its existing jobs; a live active worker returns `already_running`. The loop
- * accepts both while waiting for the queue to drain, so an interrupted run
- * continues without querying or re-queuing the same businesses.
- *
- * So: start, and keep starting. `get_stats().pending` counts businesses with a
- * website that have not been scraped; the job queue counts what is in flight
- * right now. The pass is done when the queue is drained AND stats.pending has
- * stopped falling — not when one start call has been made.
- */
-/**
- * Polls of identical queue state before the drain loop calls it a wedge.
- * 60 polls x 5 s = 5 minutes: comfortably longer than the slowest single site
- * fetch, short enough that a stuck job costs minutes rather than the whole cap.
- */
-const DRAIN_STALL_POLLS = 60;
+const DRAIN_STALL_POLLS = 60; // Five minutes at the normal polling interval.
 
-/**
- * Ask Maps for the website URL of every business that has none.
- *
- * ─── WHY THIS PHASE EXISTS ────────────────────────────────────────────────
- * Phase 2 can only scrape a business that already carries a website URL, and
- * 1,635 of 6,149 businesses (27%) carry none — they are excluded from email
- * discovery by construction, not by failure. Measured on the same corpus, 63%
- * of businesses WITH a reachable site yield an email, so recovering even half
- * of those URLs is worth more than every Cloudflare and JS-obfuscated site put
- * together (129 + 77 cases).
- *
- * The action awaits the whole run before answering, which outlives the message
- * channel — the UI itself hits that 25s timeout (see the IDX-01 note in
- * background/website-extractor.js). So fire it, swallow the channel timeout,
- * and poll `get_website_extraction_status` for the truth.
- */
 async function runWebsiteExtraction(cdp, maxMinutes) {
     const deadline = Date.now() + maxMinutes * 60_000;
-    const before = await cdp.eval(sendMessage({ action: 'get_stats' })).catch(() => null);
-    log('websites    ', `starting; ${before?.withWebsite ?? '?'} of ${before?.total ?? '?'} businesses currently have a URL`);
+    if (Date.now() >= deadline) return 'websites time cap hit';
+    const runId = randomUUID();
+    log('websites    ', 'starting', runId);
 
-    // Fire and forget: the answer arrives long after the channel gives up.
-    cdp.eval(sendMessage({ action: 'extract_missing_websites' })).catch(() => {});
-    await new Promise(r => setTimeout(r, 5000));
+    // The worker answers after the run. Its 25s channel timeout is not a refusal.
+    let refusal;
+    cdp.eval(sendMessage({ action: 'extract_missing_websites', payload: { runId } })).then(reply => {
+        if (reply?.status === 'timeout') log('websites    ', 'channel timeout, checking the run');
+        else if (reply?.status || reply?.error) refusal = reply.status || reply.error;
+    }).catch(err => log('websites    ', 'channel unavailable', err.message));
 
+    let interval = 5000;
     let lastLine = '';
-    for (;;) {
+    while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, Math.min(interval, deadline - Date.now())));
+        if (refusal) return 'websites refused: ' + refusal;
         const st = await cdp.eval(sendMessage({ action: 'get_website_extraction_status' })).catch(() => null);
-        const stats = await cdp.eval(sendMessage({ action: 'get_stats' })).catch(() => null);
-        const line = `withWebsite=${stats?.withWebsite ?? '?'} running=${st?.isRunning} paused=${st?.isPaused}`;
+        if (refusal) return 'websites refused: ' + refusal;
+        if (st?.runId !== runId) return 'websites: unconfirmed run ID';
+        const line = `processed=${st.current}/${st.total} found=${st.found} outcome=${st.outcome}`;
         if (line !== lastLine) { log('websites    ', line); lastLine = line; }
-
-        if (st && st.isRunning === false) {
-            const gained = (stats?.withWebsite ?? 0) - (before?.withWebsite ?? 0);
-            log('websites    ', `finished — ${gained} new website URLs`);
-            return;
+        if (st.isPaused) return 'websites paused';
+        if (st.isRunning === false) {
+            if (['completed', 'empty'].includes(st.outcome) && st.remaining === 0) return null;
+            return 'websites: ' + (st.outcome || 'missing outcome');
         }
-        if (Date.now() > deadline) {
-            log('websites    ', `cap of ${maxMinutes} min reached, pausing`);
+        if (st.isRunning !== true) return 'websites: unknown state';
+        if (Date.now() >= deadline) {
             await cdp.eval(sendMessage({ action: 'pause_website_extraction' })).catch(() => {});
-            return;
+            break;
         }
-        await new Promise(r => setTimeout(r, 15000));
+        interval = 15000;
     }
+    return 'websites time cap hit';
 }
 
 async function runEmailScraping(cdp, maxMinutes) {
     const deadline = Date.now() + maxMinutes * 60_000;
-    const queue = () => cdp.eval(sendMessage({ action: 'get_queue_status' })).catch(() => null);
-    const stats = () => cdp.eval(sendMessage({ action: 'get_stats' })).catch(() => null);
-
-    let lastLine = '';
-    let rounds = 0;
+    let batchId;
     let lastPending = Infinity;
-    let stalledRounds = 0;
+    let lastLine = '';
+    let sameFor = 0;
 
-    for (;;) {
-        if (Date.now() > deadline) {
-            log('phase2      ', `cap of ${maxMinutes} min reached, stopping`);
-            await cdp.eval(sendMessage({ action: 'stop_email_scraping' })).catch(() => {});
-            return;
+    while (Date.now() < deadline) {
+        const q = await cdp.eval(sendMessage({ action: 'get_queue_status' })).catch(() => null);
+        if (!q || ![q.pending, q.active, q.backoff].every(n => Number.isInteger(n) && n >= 0)) {
+            return 'email: unknown queue';
         }
+        if (batchId && q.batchId !== batchId) return 'email: unconfirmed batch ID';
+        const cooling = q.pauseReason === 'circuit' || q.circuitOpen;
+        if (q.pauseReason === 'user' || (q.isPaused && !cooling)) return 'email paused by user';
+        if (q.status === 'incomplete' || q.skipErrors) return 'email: incomplete batch';
 
-        // Wait for any in-flight queue to clear before asking for a new batch,
-        // otherwise the guard rejects us and we learn nothing.
-        //
-        // C-12 (2026-08-28): one job can wedge and never return, and the queue
-        // will not hand out its slot again. Observed with `1 active + 298
-        // pending` persisted unchanged for two hours while the service worker
-        // stayed alive: `pending === 0 && active === 0` was never going to
-        // arrive, and without this counter the run just waited out its cap
-        // doing nothing. A drain loop with no stall detection is a hang.
-        let sameFor = 0;
-        for (;;) {
-            const q = await queue();
-            if (!q || (q.pending === 0 && q.active === 0)) break;
-            const st = await stats();
-            const line = `pending=${q.pending} active=${q.active} scraped=${st?.scraped ?? '?'} withEmail=${st?.withEmail ?? '?'}`;
+        // A producer can still add work when the queue is empty. A retry in
+        // backoff occupies neither a pending nor an active slot.
+        if (cooling || q.pending || q.active || q.backoff || (q.batchId && q.finished === false)) {
+            batchId = q.batchId;
+            const line = `pending=${q.pending} active=${q.active} backoff=${q.backoff} remaining=${q.remaining} circuit=${cooling}`;
             if (line !== lastLine) { log('phase2      ', line); lastLine = line; sameFor = 0; }
-            else { sameFor += 1; }
-            if (sameFor >= DRAIN_STALL_POLLS) {
-                log('phase2      ', `queue wedged at ${line} for ${(DRAIN_STALL_POLLS * 5 / 60).toFixed(0)} min — dropping the stuck job and re-queuing`);
-                await cdp.eval(sendMessage({ action: 'stop_email_scraping' })).catch(() => {});
-                await new Promise(r => setTimeout(r, 5000));
-                break;
-            }
-            if (Date.now() > deadline) break;
-            await new Promise(r => setTimeout(r, 5000));
+            else if (!cooling && ++sameFor >= DRAIN_STALL_POLLS) return 'email: stalled queue';
+            await new Promise(r => setTimeout(r, Math.min(5000, deadline - Date.now())));
+            continue;
         }
 
-        const st = await stats();
-        const remaining = st?.pending ?? 0;
-        if (remaining === 0) { log('phase2      ', 'nothing left unscraped'); return; }
+        if (q.batchId && (q.finished !== true || q.producerClosed !== true || q.remaining !== 0 ||
+            !['completed', 'no_targets'].includes(q.status))) {
+            return 'email: unconfirmed outcome';
+        }
 
-        // stats.pending not falling between rounds means the remaining rows are
-        // ones this scraper will never take (invalid/unscrapable URLs). Stopping
-        // is right, but say so rather than looping to the time cap.
-        if (remaining >= lastPending) {
-            stalledRounds++;
-            if (stalledRounds >= 2) {
-                log('phase2      ', `stalled with ${remaining} still unscraped after ${rounds} rounds — remaining URLs are not scrapable`);
-                return;
-            }
-        } else {
-            stalledRounds = 0;
+        const stats = await cdp.eval(sendMessage({ action: 'get_stats' })).catch(() => null);
+        if (!Number.isInteger(stats?.pending) || stats.pending < 0) return 'email: unknown pending count';
+        if (stats.pending === 0) return null;
+        if (stats.pending >= lastPending || (batchId && q.status === 'no_targets')) {
+            return `email: ${stats.pending} still pending`;
         }
-        lastPending = remaining;
-
-        rounds++;
-        const started = await cdp.eval(sendMessage({ action: 'start_email_scraping' }));
-        log('phase2 start', `round ${rounds}: ${JSON.stringify(started)}`);
-        if (started?.status === 'no_targets') { log('phase2      ', 'no targets left'); return; }
-        if (started?.status === 'paused' || started?.status === 'circuit_open') {
-            log('phase2      ', `email queue not started (${started.status}); stopping this phase`);
-            return;
+        if (Date.now() >= deadline) break;
+        lastPending = stats.pending;
+        const started = await cdp.eval(sendMessage({ action: 'start_email_scraping' })).catch(() => null);
+        log('phase2 start', JSON.stringify(started));
+        if (!['started', 'resumed', 'no_targets'].includes(started?.status)) {
+            return 'email not started: ' + (started?.status || 'unknown response');
         }
-        if (started?.status !== 'started' && started?.status !== 'resumed' && started?.status !== 'already_running') {
-            log('phase2      ', `unexpected start status, stopping: ${JSON.stringify(started)}`);
-            return;
+        if (!started.batchId) return 'email: missing batch ID';
+        batchId = started.batchId;
+        sameFor = 0;
+        if (started.status !== 'no_targets') {
+            await new Promise(r => setTimeout(r, Math.min(3000, deadline - Date.now())));
         }
-        await new Promise(r => setTimeout(r, 3000));
     }
+    return 'email time cap hit';
 }
 
 async function main() {
@@ -654,7 +599,6 @@ async function main() {
     log('phase1 stats', JSON.stringify(sourced));
 
     await runPhase2AndExport(cdp, cfg, swLog, chrome, browser, partialReason);
-    if (partialReason) process.exitCode = 3;
     log('done. profile left at', profile);
 }
 
@@ -667,23 +611,29 @@ async function runPhase2AndExport(cdp, cfg, swLog, chrome, browser, partialReaso
     // Website recovery runs BEFORE phase 2 on purpose: a URL found here becomes
     // a scrape target in the very same run, instead of waiting for another pass.
     if (cfg.extractWebsites) {
-        await runWebsiteExtraction(cdp, cfg.websiteMinutes);
+        const reason = await runWebsiteExtraction(cdp, cfg.websiteMinutes);
+        partialReason ||= reason;
     }
 
     if (cfg.scrapeSites) {
-        await runEmailScraping(cdp, cfg.scrapeMinutes);
+        const reason = await runEmailScraping(cdp, cfg.scrapeMinutes);
+        partialReason ||= reason;
     } else {
         log('phase2      ', 'skipped by --scrapeSites 0');
     }
 
-    const stats = await cdp.eval(sendMessage({ action: 'get_stats' }));
+    const stats = await cdp.eval(sendMessage({ action: 'get_stats' })).catch(() => null);
     log('phase2 stats', JSON.stringify(stats));
+    if (cfg.scrapeSites && (stats?.pending !== 0 || stats.queue > 0 || stats.active > 0)) {
+        partialReason ||= 'email: pending work or missing stats';
+    }
 
     const exported = await cdp.eval(sendMessage({ action: 'export_data' }));
     if (exported?.status !== 'success' || typeof exported.csv !== 'string') {
         throw new Error(`export failed: ${JSON.stringify(exported).slice(0, 400)}`);
     }
     writeFileSync(cfg.out, exported.csv, 'utf8');
+    if (partialReason) process.exitCode = 3;
     log('csv written ', cfg.out, `${exported.count} rows, ${exported.discarded || 0} discarded`,
         partialReason ? `(PARTIAL: ${partialReason})` : cfg.skipSourcing ? '(sourcing skipped)' : '(complete)');
 
