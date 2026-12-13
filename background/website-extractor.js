@@ -14,10 +14,7 @@ import {
     classifyExtractionOutcome,
     GOOGLE_BLOCKED_ERROR_CODE
 } from './websiteExtractionDecision.js';
-// BUG-4 (2026-07-07): updateBusinessMerge replaces the stale-snapshot full put —
-// this worker read `business` before the extraction, so a full put of
-// `{...business, website}` would regress any field enriched meanwhile.
-import { updateBusinessMerge, getBusinessesWithoutWebsite } from '../lib/db.js';
+import { updateExistingBusiness, getBusinessesWithoutWebsite } from '../lib/db.js';
 import { createSessionState } from '../lib/swState.js';
 
 // =====================================================
@@ -190,7 +187,7 @@ export async function extractMissingWebsites(dependencies = {}) {
         : getBusinessesWithoutWebsite;
     const mergeBusiness = typeof overrides.updateBusinessMerge === 'function'
         ? overrides.updateBusinessMerge
-        : updateBusinessMerge;
+        : updateExistingBusiness;
     const extractWebsite = typeof overrides.extractWebsiteFromGMB === 'function'
         ? overrides.extractWebsiteFromGMB
         : extractWebsiteFromGMB;
@@ -292,11 +289,12 @@ export async function extractMissingWebsites(dependencies = {}) {
                     const website = await extractWebsite(business.googleMapsUrl);
 
                     if (website) {
-                        // BUG-4: atomic merge — write ONLY the discovered website
-                        // onto the current record, preserving concurrent enrichment.
-                        await mergeBusiness(business.googleMapsUrl, { website }, business);
-                        stats.found++;
-                        logger.info(`[WEBSITE EXTRACTOR] ✓ Found website: ${website}`);
+                        const saved = await mergeBusiness(business.googleMapsUrl, current =>
+                            current.website?.trim() ? null : { website });
+                        if (saved) {
+                            stats.found++;
+                            logger.info(`[WEBSITE EXTRACTOR] ✓ Found website: ${website}`);
+                        }
                     } else {
                         logger.info(`[WEBSITE EXTRACTOR] ✗ No website found`);
                     }

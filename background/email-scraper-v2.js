@@ -21,12 +21,7 @@
 import { CONFIG } from '../lib/config.js';
 import { logger } from '../lib/utils.js';
 import { sitemapDiscovery } from '../lib/SitemapDiscovery.js';
-// BUG-4 (2026-07-07): updateBusinessMerge replaces the stale-snapshot full put.
-// Each save here read `business` a fresh snapshot at job start, then scraped for
-// seconds/minutes; a full put of `{...business, ...updates}` regressed any field
-// a concurrent detail-fetch enrichment wrote meanwhile. The merge re-reads the
-// CURRENT record inside one readwrite tx and applies only this job's `updates`.
-import { updateBusinessMerge } from '../lib/db.js';
+import { updateExistingBusiness } from '../lib/db.js';
 import { buildBusinessUpdates, mergeSocialLinks, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js'; // PIVA-01, BUG-3, S8
 // B4-1: SessionPool no longer eager-imported — resolved lazily via _getPool()
 // from ServiceContainer to preserve restoreFromStorage semantics. The unused
@@ -1430,12 +1425,15 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     logger.info(`┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`);
     logger.info(`[DEBUG_UI] scrapeEmailForBusiness called for ${business.title}`);
 
-    // MAN-01 FOLLOW-THROUGH (2026-06-10): coerce the website to https BEFORE any
-    // fetch/navigation. http://*/* was removed from host_permissions, so an
-    // http:// fetch would now be blocked by Chrome. Coercing here — the single
-    // entry point — covers the homepage fetch, generated page URLs, sitemap
-    // discovery, and the tab fallback (all derive from business.website) and
-    // normalizes the persisted record to https (the stated "Force HTTPS" intent).
+    // Compare the stored URL before the HTTPS upgrade used for navigation.
+    // A skipped write must also leave the caller with no email to broadcast.
+    const { googleMapsUrl, website: sourceWebsite } = business;
+    const saveIfCurrent = buildPatch => updateExistingBusiness(googleMapsUrl, current =>
+        current.website === sourceWebsite ? buildPatch(current) : null);
+    const emptyResult = () => ({
+        emails: [], socialLinks: {}, successfulPage: null, duration: Date.now() - startTime
+    });
+
     if (business.website) business.website = toHttpsUrl(business.website);
 
     // FIX-003: Extract domain for circuit breaker
@@ -1594,26 +1592,15 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     logger.info(`│ Time saved: ~${((totalSpeculativeTime * 3) / 1000).toFixed(1)}s (estimated for 3+ page sites)         │`);
                     logger.info(`└─────────────────────────────────────────────────────────────────┘`);
 
-                    // CRITICAL BUG FIX: Must save to database before returning!
-                    // Previously emails were found but never persisted
                     const emailList = Array.from(allEmails);
-                    // PIVA-01: helper omits partitaIva/codiceFiscale/social when
-                    // empty so this early-exit save never clobbers prior enrichment.
-                    // BUG-3: existingSocial lets it merge found socials per-key
-                    // with the snapshot's, since the full put replaces the object.
-                    // BUG-4 (#4.3) / BUG-3 (#3.1): compute the patch INSIDE the
-                    // merge tx against the CURRENT record (current?.social /
-                    // current?.partitaIva), not the stale job-start snapshot, so a
-                    // social platform (or valid P.IVA) written concurrently after
-                    // the snapshot is never dropped. The snapshot `business` is only
-                    // the fallback if the row was deleted mid-job.
                     markScrapeStep('speculative-save');
-                    await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
+                    const saved = await saveIfCurrent(current => buildBusinessUpdates({
                         emailList, socialLinks, italianTaxCodes,
                         scrapedFrom: successfulPage || homepageUrl,
                         existingSocial: current?.social,
                         existingPartitaIva: current?.partitaIva,
-                    }), business);
+                    }));
+                    if (!saved) return emptyResult();
                     logger.info(`✓✓✓ [SAVE] Saved ${allEmails.size} email(s) to database (speculative early-exit)`);
                     logger.info(`[NEXT] Ready for next business...\n`);
 
@@ -1655,12 +1642,13 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
             // partitaIvaRaw. Persist here via the same atomic merge before returning.
             // BUG-4 #4.3 / BUG-3 #3.1: build against the CURRENT record inside the tx.
             markScrapeStep('homepage-save');
-            await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
+            const saved = await saveIfCurrent(current => buildBusinessUpdates({
                 emailList: Array.from(allEmails), socialLinks, italianTaxCodes,
                 scrapedFrom: successfulPage || homepageUrl,
                 existingSocial: current?.social,
                 existingPartitaIva: current?.partitaIva,
-            }), business);
+            }));
+            if (!saved) return emptyResult();
             markScrapeStep('circuit-success');
             await recordCircuitSuccess(domain);
             _getStats().recordBusinessProcessed(true);
@@ -1945,17 +1933,9 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                 scrapeError: 'cloudflare_protected'
             };
 
-            // BUG-4: atomic merge so a Cloudflare hit on a re-scrape marks the
-            // row scraped without regressing enrichment written during the job.
             markScrapeStep('cloudflare-save');
-            await updateBusinessMerge(business.googleMapsUrl, cloudflareUpdates, business);
-
-            return {
-                emails: [],
-                socialLinks: {},
-                successfulPage: null,
-                duration: Date.now() - startTime
-            };
+            await saveIfCurrent(() => cloudflareUpdates);
+            return emptyResult();
         }
 
         logger.error(`[FATAL] Email scraping failed for ${business.title}:`, error.message);
@@ -2065,26 +2045,15 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
     logger.info(`[STATS] Session: ${stats.requestsFinished} requests, ${stats.emailsFound} emails, ${stats.successRate} success rate`);
     _getStats().logProgress();
 
-    // PIVA-01: helper writes partitaIva/codiceFiscale/social ONLY when found
-    // this run, so a failed/empty re-scrape can't erase values from a previous
-    // run (updateBusiness is a full put). It also records scrapeError when no
-    // email was found this run.
-    // BUG-3: existingSocial lets it merge found socials per-key with the
-    // snapshot's, since updates.social replaces the whole object on the put.
-    // BUG-4: atomic merge onto the CURRENT DB record (not the job-start
-    // snapshot), so enrichment landed during this job is never regressed. The
-    // snapshot is the fallback only if the row was deleted mid-job.
-    // BUG-4 #4.3 / BUG-3 #3.1 / BUG-8 P2: build the patch INSIDE the tx from the
-    // CURRENT record — existingSocial/existingPartitaIva read `current`, so a
-    // concurrently-written social platform is not dropped and a run finding only
-    // an invalid raw P.IVA does not pollute col 54 when a valid one already exists.
+    // Merge social and tax data against the row inside the transaction.
     markScrapeStep('result-save');
-    await updateBusinessMerge(business.googleMapsUrl, (current) => buildBusinessUpdates({
+    const saved = await saveIfCurrent(current => buildBusinessUpdates({
         emailList, socialLinks, italianTaxCodes,
         scrapedFrom: successfulPage, lastError,
         existingSocial: current?.social,
         existingPartitaIva: current?.partitaIva,
-    }), business);
+    }));
+    if (!saved) return emptyResult();
 
     // Record business processing with email status (moved from start to end)
     const foundEmail = allEmails.size > 0;
