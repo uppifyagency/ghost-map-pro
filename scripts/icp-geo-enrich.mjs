@@ -57,8 +57,10 @@
  *   node scripts/icp-geo-enrich.mjs --in export.csv --out enriched.csv --limit 20 --report-only 1
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+
+import { loadCache } from './icp-jsonl-cache.mjs';
 
 const USAGE = `Usage: node scripts/icp-geo-enrich.mjs --in <csv> --out <csv> [options]
 
@@ -167,11 +169,9 @@ export function toCsv(header, rows) {
  */
 export function parseCid(url) {
     if (!url || typeof url !== 'string') return null;
-    const short = url.match(/[?&]cid=(0x[0-9a-f]+)(?:%3A|:)(0x[0-9a-f]+)/i);
-    if (short) return `${short[1].toLowerCase()}:${short[2].toLowerCase()}`;
-    const long = url.match(/!1s(0x[0-9a-f]+):(0x[0-9a-f]+)/i);
-    if (long) return `${long[1].toLowerCase()}:${long[2].toLowerCase()}`;
-    return null;
+    const match = url.match(/[?&]cid=(0x[0-9a-f]+)(?:%3A|:)(0x[0-9a-f]+)(?=[!&/?#]|$)/i)
+        ?? url.match(/!1s(0x[0-9a-f]+):(0x[0-9a-f]+)(?=[!&/?#]|$)/i);
+    return match ? `${match[1].toLowerCase()}:${match[2].toLowerCase()}` : null;
 }
 
 /**
@@ -377,21 +377,6 @@ function printRates(label, before, after) {
 
 // ─── main ─────────────────────────────────────────────────────────────────
 
-function loadCache(cachePath) {
-    const cache = new Map();
-    if (!existsSync(cachePath)) return cache;
-    for (const line of readFileSync(cachePath, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-            const rec = JSON.parse(line);
-            // A transient failure is NOT cached as final — it should be retried
-            // on the next run, otherwise one network blip poisons a CID forever.
-            if (rec.cid && (rec.ok || rec.permanent)) cache.set(rec.cid, rec);
-        } catch { /* a torn last line from a killed run: ignore it */ }
-    }
-    return cache;
-}
-
 async function main() {
     const cfg = parseArgs(process.argv.slice(2));
     const t0 = Date.now();
@@ -415,7 +400,8 @@ async function main() {
         if (incomplete) needy.push({ row, cid });
     }
     const targets = cfg.limit > 0 ? needy.slice(0, cfg.limit) : needy;
-    const cache = loadCache(cfg.cache);
+    // Retry transient failures on the next run.
+    const { cache, append } = loadCache(cfg.cache, rec => (rec?.ok || rec?.permanent) ? rec.cid : null);
     const wanted = [...new Set(targets.map(t => t.cid))].filter(c => !cache.has(c));
 
     console.log(`\nrows needing enrichment  ${needy.length}${cfg.limit > 0 ? ` (capped at ${targets.length} by --limit)` : ''}`);
@@ -441,7 +427,7 @@ async function main() {
             const res = await fetchGeo(cid, { timeoutMs: cfg.timeoutMs, retries: cfg.retries });
             const rec = { cid, ...res, at: new Date().toISOString() };
             cache.set(cid, rec);
-            appendFileSync(cfg.cache, `${JSON.stringify(rec)}\n`);
+            append(rec);
             if (res.ok) ok++;
             else { failed++; failureKinds[res.error] = (failureKinds[res.error] || 0) + 1; }
             const done = ok + failed;

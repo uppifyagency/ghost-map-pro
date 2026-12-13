@@ -10,8 +10,14 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { parseCid, parseCsv, toCsv } from '../scripts/icp-geo-enrich.mjs';
 import {
     cidKey, fillRates, mergeExports, mergeRecord, parseArgs, unionHeader
 } from '../scripts/icp-merge-exports.mjs';
@@ -26,6 +32,61 @@ test('the short and long CID forms resolve to the same key', () => {
     assert.equal(cidKey(LONG), cidKey(SHORT));
     assert.equal(cidKey('https://example.com/'), '');
     assert.equal(cidKey(undefined), '');
+});
+
+test('both CLIs accept complete CIDs at Maps URL boundaries', () => {
+    for (const form of ['?cid=0xA:0xB', '?hl=it&cid=0xa%3a0xb', '/data=!1s0xA:0xb']) {
+        for (const end of ['', '!8m2', '&hl=it', '/details', '?hl=it', '#reviews']) {
+            const url = `https://fixture.invalid/maps/place/X${form}${end}`;
+            assert.equal(parseCid(url), '0xa:0xb', url);
+            assert.equal(cidKey(url), '0xa:0xb', url);
+        }
+    }
+});
+
+test('neither CLI uses the hex prefix of a malformed CID', () => {
+    for (const url of [SHORT + 'xyz', LONG + 'xyz!8m2', SHORT + '-extra', LONG + '%20']) {
+        assert.equal(parseCid(url), null, url);
+        assert.equal(cidKey(url), '', url);
+    }
+});
+
+test('merge and geo keep email and municipality with their own company', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'icp-cid-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const write = (name, data) => writeFileSync(join(dir, name), data);
+    const read = name => readFileSync(join(dir, name), 'utf8');
+    const run = (script, ...args) => {
+        const path = fileURLToPath(new URL(`../scripts/${script}.mjs`, import.meta.url));
+        execFileSync(process.execPath, ['--import', './offline.mjs', path, ...args], { cwd: dir });
+    };
+    write('offline.mjs', `
+        import { appendFileSync } from 'node:fs';
+        globalThis.fetch = async url => {
+            appendFileSync('requests', url + '\\n');
+            return new Response('', { status: 404 });
+        };
+    `);
+    write('requests', '');
+    write('cache.jsonl', JSON.stringify({ cid: '0x1:0x2', ok: true, geo: { Comune: 'Local BO' } }) + '\n');
+    const header = ['Title', 'Google Maps URL', 'Email', 'Comune', 'Phone'];
+    const short = 'https://fixture.invalid/?cid=0x1%3A0x2';
+    const alpha = ['Alpha', short, '', '', ''];
+    const alias = ['Alpha', 'https://fixture.invalid/data=!1s0x1:0x2!8m2', '', '', '123'];
+    const beta = ['Beta', short + 'xyz', 'box@beta.example', '', ''];
+    const gamma = ['Gamma', 'https://fixture.invalid/data=!1s0x3:0x4xyz', '', '', ''];
+    write('a.csv', toCsv(header, [alpha]));
+    write('b.csv', toCsv(header, [beta, alias, gamma]));
+
+    run('icp-merge-exports', '--out', 'merged.csv', 'a.csv', 'b.csv');
+    run('icp-geo-enrich', '--in', 'b.csv', '--out', 'geo.csv', '--cache', 'cache.jsonl');
+    assert.deepEqual(parseCsv(read('merged.csv')).rows, [
+        ['Alpha', short, '', '', '123'], beta, gamma
+    ]);
+    assert.deepEqual(parseCsv(read('geo.csv')).rows, [
+        beta, ['Alpha', alias[1], '', 'Local BO', '123'], gamma
+    ]);
+    assert.equal(read('requests'), '');
 });
 
 test('the merged header is the union, in first-seen order', () => {

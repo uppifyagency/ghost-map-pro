@@ -51,9 +51,10 @@
  *   node scripts/icp-vies-identity.mjs --in export.csv --out identity.csv
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+import { loadCache } from './icp-jsonl-cache.mjs';
 import { parseCsv, toCsv } from './icp-geo-enrich.mjs';
 import { unwrapCell } from './icp-site-signals.mjs';
 
@@ -71,19 +72,24 @@ const USAGE = `Usage: node scripts/icp-vies-identity.mjs --in <csv> [options]
 
 const ENDPOINT = 'https://ec.europa.eu/taxation_customs/vies/rest-api/ms/IT/vat';
 
+function withAbbreviation(full, short) {
+    const word = String.raw`[\p{L}\p{M}\p{N}_]`;
+    return new RegExp(`${full.source}|(?<!${word})(?:${short.source})(?!${word})`, 'iu');
+}
+
 /**
  * Ordered: the spelled-out forms must win before any abbreviation, and the
  * sole-trader tell must come last so it can never be a fallback.
  */
 export const LEGAL_FORMS = [
-    { form: 'SRLS', re: /SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA ?SEMPLIFICATA|S\.? ?R\.? ?L\.? ?S\b/i },
-    { form: 'SRL', re: /SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA|S\.? ?R\.? ?L\b/i },
-    { form: 'SPA', re: /SOCIET[AÀ]'? ?PER ?AZIONI|S\.? ?P\.? ?A\b/i },
-    { form: 'SNC', re: /SOCIET[AÀ]'? ?IN ?NOME ?COLLETTIVO|S\.? ?N\.? ?C\b/i },
-    { form: 'SAS', re: /SOCIET[AÀ]'? ?IN ?ACCOMANDITA ?SEMPLICE|S\.? ?A\.? ?S\b/i },
+    { form: 'SRLS', re: withAbbreviation(/SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA ?SEMPLIFICATA/, /S\.? ?R\.? ?L\.? ?S/) },
+    { form: 'SRL', re: withAbbreviation(/SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA/, /S\.? ?R\.? ?L/) },
+    { form: 'SPA', re: withAbbreviation(/SOCIET[AÀ]'? ?PER ?AZIONI/, /S\.? ?P\.? ?A/) },
+    { form: 'SNC', re: withAbbreviation(/SOCIET[AÀ]'? ?IN ?NOME ?COLLETTIVO/, /S\.? ?N\.? ?C/) },
+    { form: 'SAS', re: withAbbreviation(/SOCIET[AÀ]'? ?IN ?ACCOMANDITA ?SEMPLICE/, /S\.? ?A\.? ?S/) },
     // `L'ARIOSTO S.C.R.L.` was landing in the sole-trader bucket, i.e. in an
     // Anti-ICP reject, because the cooperative abbreviations were missing.
-    { form: 'COOP', re: /COOPERATIV|SOC\.? ?COOP|CONSORZIO|S\.? ?C\.? ?R\.? ?L\b|S\.? ?C\.? ?A\.? ?R\.? ?L\b/i },
+    { form: 'COOP', re: withAbbreviation(/COOPERATIV|CONSORZIO/, /SOC\.? ?COOP|S\.? ?C\.? ?R\.? ?L|S\.? ?C\.? ?A\.? ?R\.? ?L/) },
     { form: 'FOREIGN', re: /\bB\.? ?V\b|\bGMBH\b|\bS\.? ?A\.? ?R\.? ?L\b|\bLTD\b|\bLIMITED\b|\bINC\b|\bPLC\b|\bAG\b$/i },
     { form: 'ASSOC', re: /ASSOCIAZIONE|\bA\.? ?S\.? ?D\b|\bS\.? ?S\.? ?D\b|FONDAZIONE|\bENTE\b/i }
 ];
@@ -130,6 +136,17 @@ export function provinceFromViesAddress(address) {
 }
 
 const ER_PROVINCES = new Set(['BO', 'MO', 'PR', 'PC', 'RE', 'FE', 'RA', 'FC', 'RN']);
+const MISSING_STATUS = 'no userError in response';
+
+function isConclusive(status) {
+    return status === 'VALID' || status === 'INVALID';
+}
+
+function identityError(entry) {
+    // Older runs persisted an empty VIES status as { error: '' }.
+    if (entry?.error === '' && !isConclusive(entry.userError)) return MISSING_STATUS;
+    return entry?.error;
+}
 
 /**
  * The verdict a reviewer reads, derived rather than stored, so re-running the
@@ -137,7 +154,8 @@ const ER_PROVINCES = new Set(['BO', 'MO', 'PR', 'PC', 'RE', 'FE', 'RA', 'FC', 'R
  */
 export function identityVerdict(entry) {
     if (!entry) return { verdict: 'unchecked', reason: '' };
-    if (entry.error) return { verdict: 'inconclusive', reason: entry.error };
+    const error = identityError(entry);
+    if (error) return { verdict: 'inconclusive', reason: error };
     if (!entry.isValid) return { verdict: 'reject_identity', reason: 'VAT not registered' };
 
     const form = classifyLegalForm(entry.legalName);
@@ -223,10 +241,8 @@ export async function fetchIdentity(piva, { timeoutMs = 15000, retries = 2, fetc
              * conclusive. Every other answer is a transport failure, retried,
              * and if it persists it stays `inconclusive`.
              */
-            const conclusive = body?.userError === 'VALID' || body?.userError === 'INVALID';
-            if (!conclusive) {
-                const label = body?.userError ?? 'no userError in response';
-                if (attempt === retries) return { piva, error: label };
+            if (!isConclusive(body?.userError)) {
+                if (attempt === retries) return { piva, error: body?.userError || MISSING_STATUS };
                 continue;
             }
             return {
@@ -246,19 +262,6 @@ export async function fetchIdentity(piva, { timeoutMs = 15000, retries = 2, fetc
     return { piva, error: 'retries exhausted' };
 }
 
-function loadCache(cachePath) {
-    const byPiva = new Map();
-    if (!existsSync(cachePath)) return byPiva;
-    for (const line of readFileSync(cachePath, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-            const entry = JSON.parse(line);
-            if (entry?.piva) byPiva.set(entry.piva, entry);
-        } catch { /* a half-written last line is expected after a kill */ }
-    }
-    return byPiva;
-}
-
 export const IDENTITY_COLUMNS = ['VIES Verdict', 'VIES Legal Name', 'VIES Legal Form', 'VIES HQ Province', 'VIES Reason'];
 
 async function main() {
@@ -268,11 +271,18 @@ async function main() {
     if (pivaAt < 0) throw new Error(`${options.in} has no Partita IVA column`);
 
     const rowPiva = rows.map(row => normalizePiva(row[pivaAt]));
-    const distinct = [...new Set(rowPiva.filter(Boolean))];
-    console.log(`rows ${rows.length}, rows with a usable VAT ${rowPiva.filter(Boolean).length}, distinct VAT numbers ${distinct.length}`);
+    const distinct = new Set(rowPiva.filter(Boolean));
+    console.log(`rows ${rows.length}, rows with a usable VAT ${rowPiva.filter(Boolean).length}, distinct VAT numbers ${distinct.size}`);
 
-    const cache = loadCache(options.cache);
-    const queue = distinct.filter(p => !cache.has(p));
+    // JSONL order distinguishes attempts even when checkedAt is the same day.
+    const retries = new Set();
+    const { cache, append } = loadCache(options.cache, entry => {
+        const piva = entry?.piva;
+        retries.delete(piva);
+        if (identityError(entry) && distinct.has(piva)) retries.add(piva);
+        return piva;
+    });
+    const queue = [...distinct].filter(p => !cache.has(p)).concat([...retries]);
     const targets = options.limit ? queue.slice(0, options.limit) : queue;
     console.log(`cached ${cache.size}, to check ${targets.length}, concurrency ${options.concurrency}`);
 
@@ -283,7 +293,7 @@ async function main() {
             if (!piva) return;
             const entry = await fetchIdentity(piva, { timeoutMs: options.timeoutMs, retries: options.retries });
             entry.checkedAt = new Date().toISOString().slice(0, 10);
-            appendFileSync(options.cache, `${JSON.stringify(entry)}\n`);
+            append(entry);
             cache.set(piva, entry);
             done += 1;
             if (done % 25 === 0) console.log(`  checked ${done}`);

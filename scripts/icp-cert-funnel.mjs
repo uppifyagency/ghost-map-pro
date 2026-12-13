@@ -43,7 +43,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { parseCsv, toCsv } from './icp-geo-enrich.mjs';
-import { classifyWebsite, criteriaFromSignals, unwrapCell } from './icp-site-signals.mjs';
+import { cachedPageClass, classifyWebsite, criteriaFromSignals, unwrapCell } from './icp-site-signals.mjs';
 import { identityVerdict, normalizePiva } from './icp-vies-identity.mjs';
 
 const USAGE = `Usage: node scripts/icp-cert-funnel.mjs --in <csv> [options]
@@ -169,7 +169,7 @@ export function stageFor({ identity, site, signals }) {
     if (site.kind === 'social' || site.kind === 'aggregator') return { stage: 'SCORED', reason: `no site of its own (${site.kind})` };
 
     if (!site.page) return { stage: 'INCONCLUSIVE', reason: 'own domain never fetched' };
-    if (site.page === 'blocked' || site.page === 'thin') return { stage: 'INCONCLUSIVE', reason: `page class ${site.page}, we never saw the site` };
+    if (['blocked', 'thin', 'unavailable'].includes(site.page)) return { stage: 'INCONCLUSIVE', reason: `page class ${site.page}, we never saw the site` };
     if (site.page === 'construction') return { stage: 'HUMAN_REVIEW', reason: 'site under construction' };
     return { stage: 'SCORED', reason: 'site measured' };
 }
@@ -227,7 +227,7 @@ async function main() {
     const scored = rows.map((row, index) => {
         const cls = classifyWebsite(row[at('Website')]);
         const entry = cls.kind === 'own' ? sites.get(cls.host) : null;
-        const site = { kind: cls.kind, host: cls.host, page: entry?.pageClass ?? null };
+        const site = { kind: cls.kind, host: cls.host, page: cachedPageClass(entry) ?? null };
         const signals = entry?.signals ?? null;
         const piva = normalizePiva(row[at('Partita IVA')]);
         const identity = identityVerdict(piva ? vies.get(piva) : null);
