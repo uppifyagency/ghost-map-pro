@@ -1973,9 +1973,14 @@ async function startEmailScraping(mode = 'start') {
 
 async function retryFailedBusinesses() {
     try {
+        // The batch can be null both before and after a clear of the archive.
+        const generation = emailGeneration;
+        const invalidated = () => emailClearing || generation !== emailGeneration;
         const previous = emailBatch;
         const rows = await getFailedBusinesses();
-        if (previous !== emailBatch || jobQueue.isPaused) return { success: false, error: 'Retry cancelled' };
+        if (invalidated() || previous !== emailBatch || jobQueue.isPaused) {
+            return { success: false, error: 'Retry cancelled' };
+        }
         if (!rows.length) return { noFailed: true, message: 'No failed businesses to retry' };
 
         const batch = createEmailBatch(rows.length);
@@ -1985,6 +1990,7 @@ async function retryFailedBusinesses() {
             let saved;
             try {
                 saved = await updateExistingBusiness(business.googleMapsUrl, current => {
+                    if (invalidated() || batch !== emailBatch) return null;
                     if (current.website !== business.website || current.scrapedFrom === SKIPPED_INVALID_URL
                         || !(current.scrapeError || (current.emailScraped && !current.email))) return null;
                     return { emailScraped: false, scrapeError: null };
