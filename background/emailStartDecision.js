@@ -5,7 +5,8 @@ export function decideStartAction({
     pending = 0,
     backoff = 0,
     producerClosed = true,
-    isProcessing: _isProcessing = false,
+    dispatchOwned = false,
+    finished = false,
     isPaused = false,
     circuitOpen = false,
 } = {}) {
@@ -14,6 +15,9 @@ export function decideStartAction({
     if (circuitOpen) return 'circuit_open';
     if (isPaused) return 'paused';
     if (backoff > 0 || !producerClosed) return 'reject_running';
+    // The loop owns the queue through rate waits and the final drain.
+    // A stale isProcessing flag alone must still allow worker recovery.
+    if (dispatchOwned && (pending > 0 || !finished)) return 'reject_running';
     // An empty queue is a fresh start only when no lifecycle hold is active.
     if (pending <= 0) return 'start';
     return 'resume_wedged';

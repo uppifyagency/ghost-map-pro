@@ -689,6 +689,7 @@ export class JobQueue {
             backoff: this._backoffJobIds.size,
             failed: this.failedJobs.length,
             isProcessing: this.isProcessing,
+            dispatchOwned: this.isProcessing && this.mutex.isLocked(),
             isPaused: this.isPaused,
             pauseReason: this.isPaused ? (this._stoppedByCircuit ? 'circuit' : 'user') : null,
             circuitOpen: this.circuitOpen,
