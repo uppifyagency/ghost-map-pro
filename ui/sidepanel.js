@@ -19,6 +19,7 @@ const state = {
     currentPhase: 1,
     isMonitoring: false,
     isExtractingEmails: false,
+    emailPauseReason: null,
     isExtractingWebsites: false,
     websiteRunId: null,
     isWebsiteExtractionPaused: false,  // FIX: Track pause state for resume toggle
@@ -206,50 +207,21 @@ const sendMessageWithTimeout = window.sendMessageWithTimeout;
 // INITIALIZATION
 // ============================================
 
-// ═══════════════════════════════════════════════════════════════════════════
-// M16 FIX (2026-08-18): resync email-scraping run state on sidepanel (re)open.
-// Pre-fix, reopening the panel during an ACTIVE run showed "Idle" with Start
-// enabled — only stats were reloaded, never run state (the area-search modal
-// already resyncs via get_area_search_status; email scraping had nothing).
-// Post-S6 a duplicate Start gets `already_running`, but the UI stayed
-// incoherent. We query the EXISTING pure-read action `get_queue_status`
-// (background/index.js → jobQueue.getStatus()) through the shared B10-3
-// wrapper.
-//   • active = (pending + active + backoff) > 0 AND !isPaused:
-//       - backoff counts as live work (R2-F1: jobs inside a retry-backoff
-//         window are neither pending nor active);
-//       - a user "Stop" is jobQueue.pause() with jobs left queued (SW
-//         stopEmailScraping) — resyncing that to "running" would silently
-//         undo the user's Stop, so isPaused wins.
-//   • Race vs push messages: initialize() AWAITS this BEFORE registering
-//     handleBackgroundMessage, so a fresher push (email_scraping_finished,
-//     phase2_heartbeat) always lands after the resync — a stale resync
-//     response can never overwrite a fresher pushed state.
-//   • SW unreachable / timeout ⇒ keep the default Idle (pre-fix behavior).
-//     Explicit 4s timeout (not the wrapper's 15s default) so a hung SW
-//     cannot stall listener registration for the whole init.
-// Progress numbers are NOT restored here: the phase2_heartbeat push (every
-// 2s while a batch is active) repopulates the bar right after the listener
-// registers — duplicating that would just race it.
-// ═══════════════════════════════════════════════════════════════════════════
 const RUN_RESYNC_TIMEOUT_MS = 4000;
+// A push or click invalidates older queue reads, even during initialization.
+let emailRevision = 0;
+let statsRequest = 0;
 
-async function resyncEmailRunState() {
-    try {
-        const queueStatus = await sendMessageWithTimeout(
-            { action: 'get_queue_status' }, RUN_RESYNC_TIMEOUT_MS);
-        const inFlight = (queueStatus?.pending || 0)
-            + (queueStatus?.active || 0)
-            + (queueStatus?.backoff || 0);
-        if (inFlight > 0 && queueStatus?.isPaused !== true) {
-            state.isExtractingEmails = true;
-            updateEmailExtractionUI(true);
-        }
-        // else: queue empty or user-paused — keep the default Idle UI.
-    } catch (error) {
-        // Timeout / SW unreachable: default Idle, same as pre-fix. Never
-        // rethrow — a resync failure must not trip the init error boundary.
-        console.warn('[GhostMap] Email run-state resync failed (defaulting to Idle):', error?.message);
+function applyEmailQueueStatus(queue) {
+    const running = queue.pending > 0 || queue.active > 0 || queue.backoff > 0
+        || queue.producerClosed === false || queue.status === 'running';
+    updateEmailExtractionUI(running, queue.isPaused ? queue.pauseReason || 'user' : null);
+    if (queue.batchId && (queue.finished || queue.isPaused)) {
+        const { processed, total } = queue;
+        updateEmailProgress({
+            current: processed, total, percent: total ? Math.round(processed / total * 100) : 0,
+            complete: queue.status === 'completed'
+        });
     }
 }
 
@@ -258,23 +230,10 @@ async function initialize() {
 
     // BLOCK-2 FIX (MED-015): Error boundary around initialization
     try {
-        // Setup event listeners
-        setupEventListeners();
-
-        // Load initial stats
-        await loadStats();
-
-        // Load settings
-        await loadSettings();
-
-        // M16 FIX: restore run-active UI if an email-scraping run survives in
-        // the SW. MUST settle before the push listener below registers (see
-        // resyncEmailRunState docblock for the race rationale).
-        await resyncEmailRunState();
-
-        // Setup message listener
         chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+        setupEventListeners();
         void syncWebsiteRun();
+        await Promise.all([loadStats(), loadSettings()]);
 
         // Start periodic stats refresh
         // UI-004 FIX: Store interval ID for cleanup
@@ -677,77 +636,48 @@ function updateWebsiteProgress(progress) {
 // EMAIL EXTRACTION (Phase 2) - Sends to BACKGROUND
 // ============================================
 async function startEmailScraping() {
+    const revision = ++emailRevision;
+    const resume = state.emailPauseReason === 'user';
+    elements.emailBtn.disabled = true;
     try {
-        elements.emailBtn.disabled = true;
-        elements.emailBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Starting...`;
+        const response = await sendMessageWithTimeout(resume
+            ? { action: 'resume_email_scraping' }
+            : { action: 'start_email_scraping' });
 
-        elements.emailShimmer.parentElement.classList.add('active');
-
-        const response = await sendMessageWithTimeout({ action: 'start_email_scraping' });
-
+        if (response?.status === 'no_targets') {
+            showToast(response.reason === 'no_scrapable_websites'
+                ? 'All websites were excluded from email extraction.'
+                : 'No websites to scrape. Run "Extract Websites" first.', 'warning');
+        }
+        // Resume can finish the last job before its reply reaches the panel.
+        if (revision !== emailRevision) return;
         if (response?.status === 'no_targets' || response?.status === 'incomplete') {
-            state.isExtractingEmails = false;
             updateEmailExtractionUI(false);
-            if (response.status === 'no_targets') {
-                showToast(response.reason === 'no_scrapable_websites'
-                    ? 'All websites were excluded from email extraction.'
-                    : 'No websites to scrape. Run "Extract Websites" first.', 'warning');
-            }
-            return;
-        }
-
-        if (response?.status === 'paused' || response?.status === 'circuit_open') {
-            state.isExtractingEmails = false;
-            updateEmailExtractionUI(false);
-            showToast(response.status === 'paused'
-                ? 'Email extraction is paused'
-                : 'Email extraction paused by circuit breaker', 'warning');
-            return;
-        }
-
-        if (response && (response.status === 'started'
-            || response.status === 'resumed'
-            || response.status === 'already_running')) {
-            state.isExtractingEmails = true;
+        } else if (response?.status === 'paused' || response?.status === 'circuit_open') {
+            updateEmailExtractionUI(false, response.status === 'circuit_open' ? 'circuit' : 'user');
+        } else if (response?.status === 'already_running' || response?.status === 'resumed') {
+            await loadStats();
+        } else if (response?.status === 'started') {
             updateEmailExtractionUI(true);
-            showToast(response.status === 'resumed'
-                ? '📧 Email extraction resumed'
-                : '📧 Email extraction started', 'success');
-            addActivity({
-                name: 'Email extraction',
-                status: 'success',
-                detail: response.status === 'resumed' ? 'resumed' : 'started'
-            });
-
-            // If already running, try to resume
-            if (response.status === 'already_running') {
-                await sendMessageWithTimeout({ action: 'resume_email_scraping' });
-            }
+            showToast('📧 Email extraction started', 'success');
+            addActivity({ name: 'Email extraction', status: 'success', detail: 'started' });
         } else {
             throw new Error(response?.error || 'Failed to start');
         }
-
     } catch (error) {
         console.error('[GhostMap] Email extraction failed:', error);
         showToast('Failed to start email extraction', 'error');
-        elements.emailBtn.disabled = false;
-        elements.emailBtn.innerHTML = `
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
-            Start Extraction`;
-        elements.emailShimmer.parentElement.classList.remove('active');
+        if (revision === emailRevision) updateEmailExtractionUI(false, resume ? 'user' : null);
     }
 }
 
 async function stopEmailScraping() {
+    const revision = ++emailRevision;
     try {
-        await sendMessageWithTimeout({ action: 'stop_email_scraping' });
-        state.isExtractingEmails = false;
-        updateEmailExtractionUI(false);
-        showToast('Email extraction paused', 'success');
+        const response = await sendMessageWithTimeout({ action: 'stop_email_scraping' });
+        if (revision !== emailRevision) return;
+        updateEmailExtractionUI(false, response?.status === 'paused' ? 'user' : null);
+        if (state.emailPauseReason) showToast('Email extraction paused', 'success');
     } catch (error) {
         console.error('[GhostMap] Stop email scraping failed:', error);
     }
@@ -757,17 +687,15 @@ async function stopEmailScraping() {
 async function retryFailedBusinesses() {
     try {
         elements.retryFailedBtn.disabled = true;
-        elements.retryFailedBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Retrying...`;
-
         const response = await sendMessageWithTimeout({ action: 'retry_failed_businesses' });
 
         if (response?.success) {
-            state.isExtractingEmails = true;
-            updateEmailExtractionUI(true);
-            elements.retrySection.style.display = 'none';
-            showToast(`Retrying ${response.count || 'failed'} businesses`, 'info');
+            if (response.partial) {
+                showToast(`Retrying ${response.count}. Could not queue ${response.failed}.`, 'warning');
+            } else {
+                showToast(`Queued ${response.count} for retry.`, 'info');
+            }
+            await loadStats();
         } else if (response?.noFailed) {
             showToast('No failed businesses to retry', 'warning');
         } else {
@@ -777,24 +705,22 @@ async function retryFailedBusinesses() {
         console.error('[GhostMap] Retry failed:', error);
         showToast('Retry failed', 'error');
     } finally {
-        if (elements.retryFailedBtn) {
-            elements.retryFailedBtn.disabled = false;
-            elements.retryFailedBtn.innerHTML = `
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="1 4 1 10 7 10"></polyline>
-                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-                </svg>
-                Retry Failed (<span id="retryCount">${state.stats.failed || 0}</span>)`;
-        }
+        elements.retryFailedBtn.disabled = false;
     }
 }
 
-function updateEmailExtractionUI(isActive) {
-    elements.emailBtn.disabled = isActive;
-    elements.stopEmailBtn.disabled = !isActive;
-    elements.emailProgressLabel.textContent = isActive ? 'Extracting emails...' : 'Ready to extract';
+function updateEmailExtractionUI(running, pauseReason = null) {
+    emailRevision++;
+    const isActive = running && !pauseReason;
+    const circuit = pauseReason === 'circuit';
+    state.isExtractingEmails = isActive;
+    state.emailPauseReason = pauseReason;
+    elements.emailBtn.disabled = isActive || circuit;
+    elements.stopEmailBtn.disabled = !isActive && !circuit;
+    elements.emailProgressLabel.textContent = pauseReason ? 'Email extraction paused'
+        : isActive ? 'Extracting emails...' : 'Ready to extract';
     elements.statusIndicator.classList.toggle('active', isActive || state.isMonitoring);
-    elements.statusText.textContent = isActive ? 'Extracting' : (state.isMonitoring ? 'Monitoring' : 'Idle');
+    elements.statusText.textContent = pauseReason ? 'Paused' : isActive ? 'Extracting' : (state.isMonitoring ? 'Monitoring' : 'Idle');
 
     if (isActive) {
         elements.emailShimmer.parentElement.classList.add('active');
@@ -807,7 +733,7 @@ function updateEmailExtractionUI(isActive) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
-            Start Extraction`;
+            ${circuit ? 'Cooling down' : pauseReason ? 'Resume' : 'Start Extraction'}`;
     }
 }
 
@@ -847,14 +773,17 @@ async function loadStats() {
         // hung SW can't freeze the sidepanel UI for Chrome's internal
         // 5min default. Without this, "loading stats" spinner would
         // persist indefinitely if SW is in eviction recovery loop.
+        const request = ++statsRequest;
+        const revision = emailRevision;
         const [stats, queueStatus] = await Promise.all([
             sendMessageWithTimeout({ action: 'get_stats' }),
-            sendMessageWithTimeout({ action: 'get_queue_status' })
+            sendMessageWithTimeout({ action: 'get_queue_status' }, RUN_RESYNC_TIMEOUT_MS).then(queue => {
+                if (version !== resetVersion || request !== statsRequest || revision !== emailRevision || !queue || queue.error) return null;
+                applyEmailQueueStatus(queue);
+                return queue;
+            }).catch(() => null)
         ]);
-
-        if (stats && version === resetVersion) {
-            updateStats(stats, queueStatus);
-        }
+        if (request === statsRequest && version === resetVersion && stats) updateStats(stats, queueStatus);
     } catch (error) {
         console.error('[GhostMap] Failed to load stats:', error);
     }
@@ -1016,7 +945,7 @@ function showContextualTip() {
     }
 
     // Tip 2: Ready for email extraction
-    if (state.stats.withWebsite >= 5 && state.stats.withEmail === 0 && !state.isExtractingEmails) {
+    if (state.stats.withWebsite >= 5 && state.stats.withEmail === 0 && !state.isExtractingEmails && !state.emailPauseReason) {
         tips.show('ready_extract', 'You have websites ready! Click "Start Extraction" to find emails.', { icon: '📧' });
         return;
     }
@@ -1678,6 +1607,7 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         case 'scraping_progress':  // FIX: This is what background actually sends
             // Handle both flat and nested payload formats
             const progressData = message.payload || message;
+            updateEmailExtractionUI(true, progressData.pauseReason);
             const current = progressData.current || 0;
             const total = progressData.total || 0;
             const percent = total > 0 ? Math.round((current / total) * 100) : 0;
@@ -1698,6 +1628,7 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // sees "⚠️ Pausa: troppi siti falliscono" instead of a silent freeze.
         case 'phase2_heartbeat': {
             const hb = message.payload || {};
+            updateEmailExtractionUI(true, hb.pauseReason);
             const hbTotal = hb.total || 0;
             const hbProcessed = hb.processed || 0;
             const hbPercent = hbTotal > 0 ? Math.round((hbProcessed / hbTotal) * 100) : 0;
@@ -1742,7 +1673,6 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // ============================================
 
         case 'email_scraping_finished': {
-            state.isExtractingEmails = false;
             updateEmailExtractionUI(false);
             stopLiveStatsPolling();
             const { status, processed = 0, total = 0, found = 0, failed = 0, skipErrors = 0 } = message.payload || message;

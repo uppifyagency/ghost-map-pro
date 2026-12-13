@@ -766,6 +766,7 @@ function setupQueueCallbacks() {
             action: 'scraping_progress',
             payload: {
                 batchId: emailBatch.batchId,
+                pauseReason: jobQueue.getStatus().pauseReason,
                 current: emailBatch.processed,
                 total: emailBatch.total,
                 currentItem: _currentBusinessNamesDisplay()
@@ -1081,7 +1082,7 @@ async function handleMessage(message, sender) {
                 return await startEmailScraping();
 
             case 'stop_email_scraping':
-                return stopEmailScraping();
+                return stopEmailScraping(payload.batchId);
 
             case 'resume_email_scraping': {
                 // BUG FIX #3: Add resume handler for paused queue
@@ -1126,64 +1127,8 @@ async function handleMessage(message, sender) {
                 return { ...result, remaining };
             }
 
-            // P3-002 FIX: Retry failed businesses
             case 'retry_failed_businesses':
-                try {
-                    // Get failed businesses from database
-                    const failedBusinesses = await getFailedBusinesses();
-
-                    if (!failedBusinesses || failedBusinesses.length === 0) {
-                        return { noFailed: true, message: 'No failed businesses to retry' };
-                    }
-
-                    logger.info(`[RETRY] Retrying ${failedBusinesses.length} failed businesses`);
-
-                    // Reset their error state and queue for re-scraping
-                    for (const business of failedBusinesses) {
-                        // BUG-4: atomic merge — reset only the retry flags on the
-                        // CURRENT record; a full put of the (possibly minutes-old)
-                        // `business` snapshot would regress concurrent enrichment.
-                        await updateBusinessMerge(business.googleMapsUrl, {
-                            emailScraped: false,
-                            scrapeError: null
-                        }, business);
-
-                        // Add to job queue if has website.
-                        // 2026-05-15 FIX: same conversion as addEmailJob —
-                        // typed-persistable instead of closure, so retry
-                        // jobs also survive SW eviction.
-                        if (business.website && jobQueue) {
-                            let url = business.website;
-                            if (url && !url.startsWith('http')) {
-                                url = 'https://' + url;
-                            }
-                            const canonicalUrl = getCanonicalDbKey(business.googleMapsUrl);
-                            jobQueue.addTypedJob('email_scrape', { canonicalUrl, url }, {
-                                priority: business.priority || 0
-                            });
-                        }
-                    }
-
-                    // Start processing if not already running
-                    if (!jobQueue.isProcessing) {
-                        jobQueue.start();
-                    }
-
-                    // B12-3 fix: removed orphan `email_scraping_started`
-                    // broadcast (zero UI listeners — verified again via grep
-                    // 2026-05-10). Per the message-protocol audit policy,
-                    // dead broadcasts are removed rather than retained as
-                    // log-only side-effects: every broadcast walks through
-                    // BROADCAST_LIMITER and IPC, which is wasted work when
-                    // no consumer exists. If a UI toast is later wanted,
-                    // re-add together with the listener wiring in the same
-                    // PR so the protocol stays self-consistent.
-
-                    return { success: true, count: failedBusinesses.length };
-                } catch (retryError) {
-                    logger.error('[RETRY] Failed to retry businesses:', retryError);
-                    return { success: false, error: retryError.message };
-                }
+                return await startEmailScraping('retry');
 
             case 'export_data':
                 return await exportData();
@@ -1352,6 +1297,7 @@ async function handleMessage(message, sender) {
             // (case at :533) is the live UI retry path. This handler operates on
             // in-memory jobQueue failures; candidate for removal v9.13.
             case 'retry_failed_jobs':
+                if (jobQueue.isPaused) return { status: 'paused', count: 0 };
                 // OLD: In-memory job queue retry (only works for errors during execution)
                 jobQueue.retryFailedJobs();
                 return { status: 'retrying', count: jobQueue.getFailedJobs().length };
@@ -1905,11 +1851,12 @@ function finishEmailBatch() {
     });
 }
 
-async function startEmailScraping() {
+async function startEmailScraping(mode = 'start') {
     // S6: synchronous check-and-set BEFORE any await — an async check here
     // would be theater (the concurrent second start lands in the same tick).
     if (_emailStartInFlight || emailClearing) {
         const queueStatus = getEmailQueueStatus();
+        if (mode === 'retry') return { success: false, error: 'Another extraction is starting or being cleared.' };
         logger.warn(`Email scraping start already in flight — second start rejected (S6). ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
         return { status: 'already_running', batchId: queueStatus.batchId, pending: queueStatus.pending, active: queueStatus.active };
     }
@@ -1917,6 +1864,12 @@ async function startEmailScraping() {
     try {
         const queueStatus = getEmailQueueStatus();
         const startAction = decideStartAction(queueStatus);
+        if (mode === 'retry') {
+            if (startAction !== 'start') {
+                return { success: false, error: 'Finish or resume the current extraction before retrying.' };
+            }
+            return await retryFailedBusinesses();
+        }
         if (startAction === 'reject_running') {
             logger.warn(`Email scraping already in progress. ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
             return { status: 'already_running', batchId: queueStatus.batchId, pending: queueStatus.pending, active: queueStatus.active };
@@ -2018,6 +1971,46 @@ async function startEmailScraping() {
     }
 }
 
+async function retryFailedBusinesses() {
+    try {
+        const previous = emailBatch;
+        const rows = await getFailedBusinesses();
+        if (previous !== emailBatch || jobQueue.isPaused) return { success: false, error: 'Retry cancelled' };
+        if (!rows.length) return { noFailed: true, message: 'No failed businesses to retry' };
+
+        const batch = createEmailBatch(rows.length);
+        emailBatch = batch;
+        startKeepAlive('email-scraping');
+        for (const business of rows) {
+            let saved;
+            try {
+                saved = await updateExistingBusiness(business.googleMapsUrl, current => {
+                    if (current.website !== business.website || current.scrapedFrom === SKIPPED_INVALID_URL
+                        || !(current.scrapeError || (current.emailScraped && !current.email))) return null;
+                    return { emailScraped: false, scrapeError: null };
+                });
+            } catch (error) {
+                logger.warn('[RETRY] Failed to prepare business', error);
+            }
+            if (batch !== emailBatch) return { success: false, error: 'Retry cancelled' };
+            if (saved) addEmailJob(business);
+            else batch.total--;
+        }
+
+        batch.producerClosed = true;
+        const count = batch.total;
+        const failed = rows.length - count;
+        _schedulePersistEmailProgress(true);
+        if (count && !jobQueue.isPaused) _startPhase2Heartbeat();
+        finishEmailBatch();
+        if (!count) return { success: false, count, failed, error: `Could not queue ${failed} for retry.` };
+        return { success: true, count, partial: failed > 0, failed };
+    } catch (error) {
+        logger.error('[RETRY] Failed to retry businesses:', error);
+        return { success: false, error: error.message };
+    }
+}
+
 /**
  * Add jobs in batches with yielding to prevent UI freeze
  * The first block enters the queue synchronously unless paused.
@@ -2077,7 +2070,10 @@ function yieldToMainThread() {
 /**
  * Stop email scraping
  */
-function stopEmailScraping() {
+function stopEmailScraping(batchId) {
+    if (batchId !== undefined && batchId !== emailBatch?.batchId) return { status: 'batch_mismatch' };
+    const { pending, active, backoff, producerClosed, isPaused } = getEmailQueueStatus();
+    if (!isPaused && !pending && !active && !backoff && producerClosed !== false) return { status: 'idle' };
     jobQueue.requestCancellation();
     jobQueue.pause();
     _schedulePersistEmailProgress(true);
@@ -2886,6 +2882,7 @@ function _emitPhase2Heartbeat() {
                 pending: status.pending,
                 failed: emailBatch?.failed ?? 0,
                 isPaused: status.isPaused,
+                pauseReason: status.pauseReason,
                 circuitOpen: status.circuitOpen,
                 autoScalerConcurrency: jobQueue.autoScaler?.getConcurrency?.() ?? null,
                 activeNames: _currentBusinessNamesDisplay(),

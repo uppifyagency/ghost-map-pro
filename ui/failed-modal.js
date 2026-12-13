@@ -410,7 +410,9 @@ async function retryFailedFromModal() {
         // "Could not start retry" error even though the retry HAD started.
         // Aligned with ui/sidepanel.js:723-731 (the correct consumer).
         if (response?.success) {
-            alert(`✅ Retrying ${response.count ?? ''} failed businesses! Check the main panel for progress.`);
+            alert(response.partial
+                ? `Retrying ${response.count}. Could not queue ${response.failed}.`
+                : `Queued ${response.count} for retry. Check the main panel for progress.`);
             closeFailedModal();
 
             // Forensic #8b (2026-06-11): this used to call a stats-refresh
