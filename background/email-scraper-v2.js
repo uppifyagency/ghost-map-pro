@@ -134,8 +134,6 @@ function _getStats() {
 // MEMORY SAFETY LIMITS - BLOCK-M3 FIX: Use CONFIG instead of hardcoded values
 // =============================================================================
 const MAX_EMAILS_PER_BUSINESS = CONFIG.limits.MAX_EMAILS_PER_BUSINESS;
-const MAX_PAGES_PER_BUSINESS = CONFIG.limits.MAX_PAGES_PER_BUSINESS;
-const MAX_DISCOVERED_LINKS = CONFIG.limits.MAX_DISCOVERED_LINKS;
 
 // =============================================================================
 // FIX-003 + P2 OPTIMIZATION: ADAPTIVE CIRCUIT BREAKER
@@ -520,6 +518,16 @@ function getPagePriority(url) {
     }
 }
 
+const PAGE_SOURCE_RANK = { homepage: 0, discovered: 1, sitemap: 2, guessed: 3 };
+
+function hostWithoutWww(url) {
+    try {
+        return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Get page type label for logging
  * @param {number} priority - Page priority
@@ -536,38 +544,41 @@ function getPageTypeLabel(priority) {
 
 /**
  * Smart page prioritization - orders pages by likelihood of containing email
- * Order: Homepage → Contact pages → About pages → Other pages
+ * Order by source: Homepage → links discovered on the homepage → sitemap →
+ * guessed paths; within a source, Contact → About → Other.
+ * Guessed paths are used only when neither the homepage nor the sitemap
+ * pointed at a real page (eliminates 404s for pages that don't exist).
  * @param {string} homepageUrl - Homepage URL
+ * @param {string[]} discoveredPages - contactLinks the parser found on the homepage
  * @param {string[]} sitemapPages - Pages from sitemap
  * @param {string[]} guessedPages - Guessed contact/about pages
  * @param {number} maxPages - Maximum pages to return
  * @returns {string[]} - Prioritized and deduplicated page list
  */
-export function prioritizePages(homepageUrl, sitemapPages, guessedPages, maxPages = 5) {
+export function prioritizePages(homepageUrl, discoveredPages, sitemapPages, guessedPages, maxPages = 5) {
     const seen = new Set();
+    const siteHost = hostWithoutWww(homepageUrl);
 
-    // FILTER HERE instead of at call site
+    // Homepage links come from page content: keep only scrapable pages of the
+    // business's own site, upgraded to https like the homepage itself.
+    const validDiscoveredPages = discoveredPages
+        .map(toHttpsUrl)
+        .filter(url => isValidScrapableUrl(url) && hostWithoutWww(url) === siteHost);
     const validSitemapPages = sitemapPages.filter(isValidScrapableUrl);
 
-    // OPTIMIZATION: If sitemap found contact/about pages, DON'T use guessed pages
-    // This eliminates 404s for pages that don't exist
-    const useGuessedPages = validSitemapPages.length === 0;
+    const useGuessedPages = validDiscoveredPages.length === 0 && validSitemapPages.length === 0;
 
     // ═════════════════════════════════════════════════════════════════════════
     // BGW-M1 FIX: Log VALID page count, not raw sitemap count
     // This prevents log confusion by showing both raw and filtered counts
     // e.g., "sitemap=15 pages (valid=3)" shows 12 were filtered out
     // ═════════════════════════════════════════════════════════════════════════
-    logger.info(`[DEBUG_UI] prioritizePages: sitemap=${sitemapPages.length}, valid=${validSitemapPages.length}, useGuessed=${useGuessedPages}`);
-
-    if (!useGuessedPages) {
-        // LOGGING FIX: Show original count vs valid count
-        logger.info(`[PRIORITY] Sitemap found ${sitemapPages.length} pages (${validSitemapPages.length} valid) - skipping guessed URLs`);
-    }
+    logger.info(`[DEBUG_UI] prioritizePages: discovered=${discoveredPages.length} (valid=${validDiscoveredPages.length}), sitemap=${sitemapPages.length} (valid=${validSitemapPages.length}), useGuessed=${useGuessedPages}`);
 
     // Combine all pages with their priorities
     const allPages = [
         { url: homepageUrl, source: 'homepage' },
+        ...validDiscoveredPages.map(url => ({ url, source: 'discovered' })),
         ...validSitemapPages.map(url => ({ url, source: 'sitemap' })),
         ...(useGuessedPages ? guessedPages.map(url => ({ url, source: 'guessed' })) : [])
     ];
@@ -587,19 +598,10 @@ export function prioritizePages(homepageUrl, sitemapPages, guessedPages, maxPage
         });
     }
 
-    // Sort by priority (lower = higher priority)
-    pagesWithPriority.sort((a, b) => {
-        // First by priority
-        if (a.priority !== b.priority) {
-            return a.priority - b.priority;
-        }
-        // Then prefer sitemap over guessed
-        if (a.source !== b.source) {
-            if (a.source === 'sitemap') return -1;
-            if (b.source === 'sitemap') return 1;
-        }
-        return 0;
-    });
+    // Sort by source, then by page type (lower = higher priority)
+    pagesWithPriority.sort((a, b) =>
+        PAGE_SOURCE_RANK[a.source] - PAGE_SOURCE_RANK[b.source] || a.priority - b.priority
+    );
 
     // Take top N pages
     const result = pagesWithPriority.slice(0, maxPages);
@@ -1528,6 +1530,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
 
         // Parse homepage IMMEDIATELY while sitemap may still be resolving
         let homepageEmailsFound = false;
+        let homepageContactLinks = [];
         if (homepageHtml) {
             logger.info(`[P0 OPTIMIZATION] ⚡ Homepage fetched in ${homepageFetchTime}ms, parsing while sitemap resolves...`);
 
@@ -1543,6 +1546,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
             // Pinned by tests/run-census-dead-code-node.mjs.
             markScrapeStep('homepage-parse');
             const homepageResult = await parseHTMLInOffscreenWrapper(homepageHtml, homepageUrl);
+            homepageContactLinks = homepageResult.contactLinks || [];
 
             // Capture Italian tax codes from homepage
             if (homepageResult.italianTaxCodes) {
@@ -1663,7 +1667,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         }
 
         // ═══════════════════════════════════════════════════
-        // STEP 2: Build PRIORITIZED page list (Contact → About → Other)
+        // STEP 2: Build PRIORITIZED page list (homepage links → sitemap → guessed)
         // Note: Homepage already processed above, exclude from list
         // ═══════════════════════════════════════════════════
         const guessedPages = generatePageUrls(business.website);
@@ -1672,6 +1676,7 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
         const maxPages = CONFIG.emailScraping.maxPagesPerSite || 5;
         const allPagesToVisit = prioritizePages(
             homepageUrl,
+            homepageContactLinks,
             sitemapPages,
             guessedPages,
             maxPages
@@ -1835,33 +1840,6 @@ export async function scrapeEmailForBusiness(business, currentBusinessName, pars
                     }
                 } else {
                     logger.info(`[NO EMAIL] No emails found on this page`);
-
-                    // DYNAMIC DISCOVERY: If this is the homepage (first page) and we found contact links,
-                    // add them to our pages to visit (prioritize them by type)
-                    if (pageNum === 1 && result.contactLinks && result.contactLinks.length > 0) {
-                        const newLinks = result.contactLinks
-                            .filter(link => isValidScrapableUrl(link))
-                            .filter(link => !pagesToVisit.includes(link))
-                            .map(link => ({ url: link, priority: getPagePriority(link) }))
-                            .sort((a, b) => a.priority - b.priority) // Contact pages first
-                            .slice(0, MAX_DISCOVERED_LINKS) // CRITICAL FIX #3: Limit discovered links
-                            .map(p => p.url);
-
-                        if (newLinks.length > 0) {
-                            logger.info(`[DISCOVERY] Found ${newLinks.length} contact links on homepage:`);
-                            newLinks.forEach((link, i) => {
-                                const typeLabel = getPageTypeLabel(getPagePriority(link));
-                                logger.info(`  → ${typeLabel} ${link}`);
-                            });
-                            // Insert with safety limit (CRITICAL FIX #3)
-                            if (pagesToVisit.length + newLinks.length <= MAX_PAGES_PER_BUSINESS) {
-                                pagesToVisit.splice(pageNum, 0, ...newLinks);
-                            } else {
-                                logger.warn(`[MEMORY LIMIT] Skipping discovered links, page limit reached`);
-                            }
-                        }
-                    }
-
                     logger.info(`[CONTINUE] Moving to next page...\n`);
                 }
 
