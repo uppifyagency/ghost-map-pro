@@ -96,6 +96,23 @@ test('a cancelled result cannot seed the next lookup for the same city', async t
     assert.equal((await retry).status, 'started');
 });
 
+test('a late Stop cannot cancel a lookup while the previous outcome is still visible', async t => {
+    const { area, start, geocodes } = await fixture(t);
+    const finished = Promise.withResolvers();
+    area.setOnRunFinished(finished.resolve);
+    db.countBusinesses.mock.mockImplementationOnce(async () => 0);
+    const first = await start();
+    await finished.promise;
+    await tick();
+    const next = start('New city');
+    await tick();
+    const stale = await area.stopTurbo(first.runId);
+    geocodes[0](center);
+    const result = await next;
+    assert.deepEqual([stale.status, result.status], ['run_mismatch', 'started']);
+    assert.notEqual(result.runId, first.runId);
+});
+
 test('a finishing loop owns the search until cleanup completes', async t => {
     const { area, start, entries } = await fixture(t);
     const closing = Promise.withResolvers();

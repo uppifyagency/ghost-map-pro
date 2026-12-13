@@ -19,11 +19,13 @@ try {
         page.on('dialog', dialog => dialog.accept());
         await page.goto(new URL('../ui/sidepanel.html', target.url()).href);
     }
-    const start = (page, city) => page.evaluate(city => chrome.runtime.sendMessage({
+    const start = (page, city, keywords = ['fixture']) => page.evaluate((city, keywords) => chrome.runtime.sendMessage({
         action: 'start_area_search',
-        payload: { city, radiusKm: 5, spacingKm: 8, keywords: ['fixture'], parallelTabs: 1 }
-    }), city);
-    const stop = () => b.evaluate(() => chrome.runtime.sendMessage({ action: 'stop_area_search' }));
+        payload: { city, radiusKm: 5, spacingKm: 8, keywords, parallelTabs: 1 }
+    }), city, keywords);
+    const stop = runId => b.evaluate(runId => chrome.runtime.sendMessage({
+        action: 'stop_area_search', payload: runId === undefined ? undefined : { runId }
+    }), runId);
     const probe = async cancel => {
         await worker.evaluate(() => {
             self.counts = { geocodes: 0, popups: 0 };
@@ -53,13 +55,35 @@ try {
             await worker.evaluate(() => popup.promise);
             await stop();
         }
-        return { first: result.status, second: second.status, ...await worker.evaluate(() => counts) };
+        return { runId: result.runId, first: result.status, second: second.status, ...await worker.evaluate(() => counts) };
     };
-    const late = await probe(true);
-    const overlap = await probe(false);
+    const { runId: cancelledId, ...late } = await probe(true);
+    const { runId: previous, ...overlap } = await probe(false);
     console.log(JSON.stringify({ chrome: await browser.version(), late, overlap }));
+    assert.equal(cancelledId, undefined);
     assert.deepEqual(late, { first: 'stopped', second: 'stopped', geocodes: 1, popups: 0 });
     assert.deepEqual(overlap, { first: 'started', second: 'already_running', geocodes: 1, popups: 1 });
+
+    // Pause B before its second batch so a late Stop for A has a stable target.
+    await worker.evaluate(() => {
+        self.release = Promise.withResolvers();
+        chrome.windows.create = async () => { await release.promise; throw Error('Offline popup failure'); };
+    });
+    const current = await start(b, '45,12', ['first', 'second']);
+    assert.ok(previous && current.runId && previous !== current.runId);
+    const pause = await b.evaluate(() => chrome.runtime.sendMessage({ action: 'pause_area_search' }));
+    assert.equal(pause.status, 'paused');
+    await worker.evaluate(() => release.resolve());
+    const alarm = () => worker.evaluate(async () => !!await chrome.alarms.get('keepalive'));
+    assert.equal(await alarm(), true);
+    const stale = await stop(previous);
+    const status = await a.evaluate(() => chrome.runtime.sendMessage({ action: 'get_area_search_status' }));
+    const observed = { reply: stale.status, running: status.isRunning, paused: status.isPaused,
+        sameRun: status.outcome.runId === current.runId, keepalive: await alarm() };
+    console.log(JSON.stringify(observed));
+    assert.deepEqual(observed, { reply: 'run_mismatch', running: true, paused: true, sameRun: true, keepalive: true });
+    assert.equal((await stop(current.runId)).status, 'stopped');
+    assert.equal(await alarm(), false);
 } finally {
     await browser.close();
 }
