@@ -411,7 +411,6 @@ function switchPhase(phase) {
 
     // Phase-specific actions
     if (phase === 3) {
-        updateQualityGauge();
         updateExportPreview();
     }
 }
@@ -1031,6 +1030,7 @@ function updateQualityGauge() {
 }
 
 function updateExportPreview() {
+    updateQualityGauge();
     elements.previewTotal.textContent = state.stats.total;
     elements.previewEmails.textContent = state.stats.withEmail;
     elements.previewWebsites.textContent = state.stats.withWebsite;
