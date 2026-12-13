@@ -98,3 +98,56 @@ test('second IndexedDB get fails during Retry, one job runs and only the other r
     assert.deepEqual(await page.evaluate(() => ends.map(e => [e.processed, e.total, e.found])), [[1, 1, 1]]);
     assert.deepEqual((await send('get_failed_businesses')).businesses.map(b => b.title), ['two']);
 });
+
+for (const action of ['clear_data', 'factory_reset']) {
+    test(action + ' invalidates an older Retry before reimport of the same failed site', async t => {
+        const { browser, page, url, send, worker, until, release } = await fixture(t);
+        await page.evaluate(async () => chrome.sidePanel.open({ windowId: (await chrome.windows.getCurrent()).id }));
+        const panel = await (await browser.waitForTarget(t => t !== page.target() && t.url() === url)).asPage();
+        assert.equal(await panel.evaluate(async () => (await chrome.tabs.getCurrent())?.id ?? null), null);
+        const seed = title => send('business_found', {
+            googleMapsUrl: 'import://one.example/1', website: 'https://one.example',
+            title, emailScraped: true, scrapeError: 'failure', timestamp: Date.now()
+        });
+        assert.equal((await seed('old')).status, 'saved');
+        await worker.evaluate(() => {
+            // Let the readonly transaction close, but hold delivery of its last result.
+            globalThis.readDone = Promise.withResolvers();
+            const open = IDBObjectStore.prototype.openCursor;
+            IDBObjectStore.prototype.openCursor = function (...args) {
+                const request = open.apply(this, args);
+                if (this.name !== 'businesses' || !new Error().stack.includes('getFailedBusinesses')) return request;
+                IDBObjectStore.prototype.openCursor = open;
+                request.addEventListener('success', event => {
+                    if (request.result) return;
+                    event.stopImmediatePropagation();
+                    globalThis.finishRead = () => request.onsuccess(event);
+                    readDone.resolve();
+                });
+                return request;
+            };
+        });
+        const retry = send('retry_failed_businesses');
+        await worker.evaluate(() => Promise.race([
+            readDone.promise,
+            new Promise((_, reject) => setTimeout(() => reject(Error('Retry cursor did not drain')), 5000))
+        ]));
+        const cleared = await panel.evaluate(action => chrome.runtime.sendMessage({ action }), action);
+        assert.equal(cleared.status, action === 'clear_data' ? 'cleared' : 'success');
+        assert.equal((await seed('new')).status, 'saved');
+        await worker.evaluate(() => finishRead());
+        const stale = await retry;
+        const rows = (await send('get_all_businesses')).businesses;
+        assert.deepEqual(rows.map(b => [b.title, b.emailScraped, b.scrapeError]), [['new', true, 'failure']]);
+        assert.equal(stale.success, false);
+        assert.equal((await send('get_queue_status')).batchId, undefined);
+        assert.deepEqual(await worker.evaluate(() => roots), []);
+        assert.equal(await page.evaluate(() => ends.length), 0);
+
+        await release();
+        assert.equal((await send('retry_failed_businesses')).count, 1);
+        await until(() => ends.length);
+        assert.deepEqual(await worker.evaluate(() => roots), ['one.example']);
+        assert.deepEqual(await page.evaluate(() => ends.map(e => e.found)), [1]);
+    });
+}
