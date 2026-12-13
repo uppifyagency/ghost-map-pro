@@ -134,8 +134,24 @@ for (const partial of [false, true]) {
             input.dispatchEvent(new Event('change'));
         });
         await panel.waitForFunction(() => document.querySelector('#importCountBadge').textContent.includes('URL'), { polling: 30 });
+        // Hold the import frame until the reset reply, independent of Chrome's frame rate.
+        await panel.evaluate(() => {
+            const { requestAnimationFrame, cancelAnimationFrame } = window;
+            const frames = new Map();
+            let id = 0;
+            window.requestAnimationFrame = callback => {
+                frames.set(++id, callback);
+                return id;
+            };
+            window.cancelAnimationFrame = key => frames.delete(key);
+            window.releaseFrames = () => {
+                Object.assign(window, { requestAnimationFrame, cancelAnimationFrame });
+                for (const callback of frames.values()) callback(performance.now());
+            };
+        });
         await click(panel, '#btnConfirmImport');
-        await hero(panel, 1);
+        await panel.waitForFunction(() => document.querySelector('#phaseCount1').textContent === '1', { polling: 30 });
+        assert.equal((await screen(panel)).hero, '0');
         assert.equal((await send(panel, 'get_stats')).total, 1);
         if (!partial) {
             // Release the observer's pre-reset stats only after reset has completed.
@@ -160,6 +176,8 @@ for (const partial of [false, true]) {
             await page.evaluate(() => window.releaseStats());
         }
         await wait(750); // Beyond the stats debounce and the 500 ms hero animation.
+        await panel.evaluate(() => window.releaseFrames());
+        assert.equal((await screen(panel)).hero, partial ? '1' : '0', 'import frame after reset reply');
         for (const p of [panel, page]) await click(p, '#toggleActivityBtn');
         const screens = await Promise.all([screen(panel), screen(page)]);
         t.diagnostic(JSON.stringify(screens));
