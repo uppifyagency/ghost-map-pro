@@ -167,18 +167,13 @@ export function postalAddress(row) {
     };
 }
 
-/**
- * One letterbox, one letter. The CAP is in the key because the same street
- * name exists in every comune in the region.
- */
-export function mailKey(street, postcode) {
-    const normal = String(street ?? '')
-        .toLowerCase()
-        .replace(/[.,'"]/g, ' ')
-        .replace(/\b(via|viale|piazza|piazzale|corso|strada|localita|loc|vicolo)\b/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    return `${normal}|${String(postcode ?? '').trim()}`;
+function normalizeMailPart(value) {
+    return String(value ?? '').toLowerCase().replace(/[\s.,'’"]+/g, ' ').trim();
+}
+
+// Comuni can share a CAP, and Via and Piazza can share a name and number.
+export function mailKey(street, postcode, comune) {
+    return JSON.stringify([normalizeMailPart(street), String(postcode ?? '').trim(), normalizeMailPart(comune)]);
 }
 
 export function buildMailList(rows, { tiers = ['A', 'B'], dedupe = true } = {}) {
@@ -200,7 +195,7 @@ export function buildMailList(rows, { tiers = ['A', 'B'], dedupe = true } = {}) 
             continue;
         }
 
-        const key = mailKey(address.street, address.postcode);
+        const key = mailKey(address.street, address.postcode, address.comune);
         if (dedupe && seen.has(key)) {
             collapsed.push({ row, addressee, keptFor: seen.get(key) });
             continue;

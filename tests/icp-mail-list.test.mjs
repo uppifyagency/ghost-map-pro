@@ -77,9 +77,37 @@ test('two companies at one street number get one letter', () => {
     assert.equal(collapsed[0].keptFor, 'Sede');
 });
 
-test('the same street name in two comuni is two letters', () => {
+test('the same street name with two postcodes is two letters', () => {
     assert.notEqual(mailKey('Via Roma 1', '40024'), mailKey('Via Roma 1', '47924'));
     assert.equal(mailKey('Piazza Roma, 1', '40024'), mailKey('piazza roma 1', '40024'));
+});
+
+test('street type and comune distinguish letterboxes even within one CAP', () => {
+    const { mailable, collapsed } = buildMailList([
+        row({ Title: 'A', Address: 'Via Prova 1', Comune: 'Alpha' }),
+        row({ Title: 'B', Address: 'Piazza Prova 1', Comune: 'Alpha' }),
+        row({ Title: 'C', Address: 'Via Prova 1', Comune: 'Beta' }),
+        row({ Title: 'D', Address: 'via prova, 1', Comune: 'Alpha' })
+    ]);
+    assert.deepEqual(mailable.map(m => m.addressee.name), ['A', 'B', 'C']);
+    assert.deepEqual(collapsed.map(c => [c.addressee.name, c.keptFor]), [['D', 'A']]);
+});
+
+test('a different street name or house number still gets its own letter', () => {
+    const { mailable } = buildMailList([
+        row({ Address: 'Via Prova 1' }),
+        row({ Address: 'Via Roma 1' }),
+        row({ Address: 'Via Prova 1/A' })
+    ]);
+    assert.equal(mailable.length, 3);
+});
+
+test('spacing and punctuation in the comune do not add a second letter', () => {
+    const { mailable } = buildMailList([
+        row({ Comune: "Borgo d'Alfa" }),
+        row({ Comune: 'BORGO  D’ALFA' })
+    ]);
+    assert.equal(mailable.length, 1);
 });
 
 test('dedupe can be turned off without changing anything else', () => {
