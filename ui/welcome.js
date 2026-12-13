@@ -9,6 +9,9 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+    const version = document.getElementById('welcomeVersion');
+    if (version) version.textContent = chrome.runtime.getManifest().version;
+
     const startButton = document.getElementById('getStartedBtn');
 
     if (startButton) {
