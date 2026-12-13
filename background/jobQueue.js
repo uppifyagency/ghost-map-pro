@@ -819,6 +819,18 @@ export class JobQueue {
         });
     }
 
+    _armRetry(job, delay) {
+        const timer = setTimeout(() => {
+            this._untrackTimer(timer);
+            if (!this._backoffJobs.delete(job.id)) return;
+            delete job.retryAt;
+            if (this.queue.some(j => j.id === job.id)) return;
+            this.queue.unshift(job);
+            if (!this.isProcessing && !this.isPaused) this.start();
+        }, delay);
+        this._trackTimer(timer);
+    }
+
     /**
      * Execute individual job
      */
@@ -913,53 +925,13 @@ export class JobQueue {
 
                 logger.info(`[Retry] 🔄 Job ${job.id.slice(0, 12)}... retry ${job.retries}/${job.maxRetries} in ${backoffDelay}ms`);
 
-                // S7 FIX (2026-08-18): during the backoff window the job used
-                // to live ONLY in the setTimeout closure — the finally block
-                // below removed it from activeJobs AND from the session ledger,
-                // so an MV3 SW eviction inside the window silently lost it
-                // (boot recovery re-hydrates from the ledger only). Keep the
-                // ledger entry alive across the backoff: re-persist the job
-                // (updated retries) BEFORE scheduling the timer (persist →
-                // schedule ordering; a failed write is swallowed inside
-                // _persistActiveJob → degrades to pre-fix best-effort), and
-                // skip the unpersist in finally (retryScheduled flag).
-                //  - SW survives: the timer fires and the job re-enters the
-                //    queue; the next dispatch overwrites the SAME ledger entry
-                //    (keyed by job.id) and the final success/permanent-failure
-                //    path unpersists it — no duplicates, no zombies.
-                //  - SW evicted: _recoverOrphanedActiveJobs finds the entry at
-                //    boot and re-enqueues it once (dedup by id vs loadQueue).
-                //    Timer-path and recovery-path can never both run: recovery
-                //    only executes in a fresh SW, where old timers are dead.
-                // Closure jobs (no type) stay unpersistable — B6-2 concern.
+                // The ledger and local snapshot both need the absolute deadline.
+                // Keep the claim while the ledger write is pending, including on Stop.
                 retryScheduled = true;
+                job.retryAt = Date.now() + backoffDelay;
                 this._backoffJobs.set(job.id, job);
                 await this._persistActiveJob(job);
-                if (!this._backoffJobs.has(job.id)) return;
-
-                // Re-add to queue after delay
-                // BUG-009 FIX: Add additional guards to prevent race condition
-                // BGW-H2 FIX: Track timer for cleanup on stop()
-                const retryJobId = job.id;
-                const retryTimerId = setTimeout(() => {
-                    this._untrackTimer(retryTimerId);
-                    // S7: backoff window over — the job re-enters the queue;
-                    // its ledger entry stays until the re-dispatch overwrites
-                    // it (clear() scrubs persistable queue jobs, so no leak).
-                    this._backoffJobs.delete(retryJobId);
-                    // Verify job wasn't already processed or queue cleared
-                    if (this.queue.some(j => j.id === retryJobId)) {
-                        logger.debug(`[QUEUE] Job ${retryJobId} already in queue, skipping re-add`);
-                        return;
-                    }
-
-                    this.queue.unshift(job); // Add to front of queue
-
-                    // Ensure queue is running to process the retry
-                    if (!this.isProcessing && !this.isPaused) this.start();
-                }, backoffDelay);
-                this._trackTimer(retryTimerId);
-
+                if (this._backoffJobs.has(job.id)) this._armRetry(job, backoffDelay);
             } else {
                 // Max retries reached
                 // S8 FIX (2026-08-18): a job that exhausted its retries because
@@ -1512,6 +1484,7 @@ export class JobQueue {
                     type: job.type,
                     params: job.params,
                     retries: job.retries || 0,
+                    retryAt: job.retryAt,
                     maxRetries: job.maxRetries || CONFIG.errors.maxRetries,
                     addedAt: job.addedAt,
                     domain: job.domain,
@@ -1630,7 +1603,15 @@ export class JobQueue {
 
                 // Re-enqueue. Avoid duplicate if loadQueue already restored it.
                 const existing = this.queue.find(qj => qj.id === j.id);
-                if (existing) { dropped++; continue; }
+                if (existing) {
+                    // The dispatch ledger may be newer than the local snapshot.
+                    if (j.retryAt > (existing.retryAt || 0)) {
+                        existing.retryAt = j.retryAt;
+                        existing.retries = j.retries;
+                    }
+                    dropped++;
+                    continue;
+                }
 
                 const reconstructed = {
                     id: j.id,
@@ -1639,6 +1620,7 @@ export class JobQueue {
                     fn: factory(j.params),
                     priority: 10,  // High priority — recovery first
                     retries: newRetries,
+                    retryAt: j.retryAt,
                     maxRetries: j.maxRetries || CONFIG.errors.maxRetries,
                     addedAt: j.addedAt || Date.now(),
                     domain: j.domain || null,
@@ -1697,22 +1679,12 @@ export class JobQueue {
                 ...pendingJobs.filter(j => !activeIds.has(j.id) && !retries.has(j.id))
             ];
 
-            let toSave = combined;
-            if (combined.length > MAX_PERSIST_JOBS) {
-                logger.warn(
-                    `[JobQueue] Persist truncated: ${combined.length} > ${MAX_PERSIST_JOBS} ` +
-                    `(active=${activeJobsArr.length}, pending=${pendingJobs.length}). ` +
-                    `Older pending jobs dropped — increase MAX_PERSIST_JOBS if intentional.`
-                );
-                toSave = combined.slice(0, MAX_PERSIST_JOBS);
-            }
-
             const serialized = {
                 version: 1,
                 timestamp: Date.now(),
                 stats: { ...this.stats },
                 context: this.getSnapshotContext?.(),
-                jobs: toSave.map(job => ({
+                jobs: combined.slice(0, MAX_PERSIST_JOBS).map(job => ({
                     id: job.id,
                     type: job.type,
                     params: job.params,
@@ -1720,20 +1692,29 @@ export class JobQueue {
                     retries: job.retries,
                     maxRetries: job.maxRetries,
                     addedAt: job.addedAt,
-                    domain: job.domain
+                    domain: job.domain,
+                    retryAt: job.retryAt
                 }))
             };
+            // Only the tail uses tuples. Retain the original id for ledger
+            // deduplication and the original timestamp for the 24-hour limit.
+            if (combined.length > MAX_PERSIST_JOBS) {
+                serialized.overflow = combined.slice(MAX_PERSIST_JOBS).map(job => [
+                    job.id, job.type, job.params, job.priority, job.retries,
+                    job.maxRetries, job.addedAt, job.domain, job.retryAt
+                ]);
+            }
 
             await this._snapshotMutex.runExclusive(() => chrome.storage.local.set({ [this._persistKey]: serialized }));
 
-            if (toSave.length > 0) {
+            if (combined.length > 0) {
                 logger.debug(
-                    `[JobQueue] 💾 Saved ${toSave.length} jobs to storage ` +
+                    `[JobQueue] 💾 Saved ${combined.length} jobs to storage ` +
                     `(${activeJobsArr.length} active + ${pendingJobs.length} pending)`
                 );
             }
 
-            return toSave.length;
+            return combined.length;
         } catch (error) {
             logger.warn(`[JobQueue] Save failed: ${error.message}`);
             return 0;
@@ -1747,18 +1728,9 @@ export class JobQueue {
     async loadQueue() {
         try {
             const result = await chrome.storage.local.get(this._persistKey);
-            const saved = result[this._persistKey];
-
-            if (!saved || saved.version !== 1) {
-                logger.debug('[JobQueue] No saved queue found or version mismatch');
-                // S7 FIX (2026-08-18): the active-jobs ledger (session) is
-                // independent of the queue snapshot (local). Pre-fix this
-                // early return skipped _recoverOrphanedActiveJobs entirely
-                // whenever no snapshot existed (first boot of a session,
-                // post-clearSavedQueue), silently dropping jobs that were
-                // in-flight or in a retry-backoff window at eviction time.
-                return await this._recoverOrphanedActiveJobs();
-            }
+            // The session ledger can survive even without a local snapshot.
+            const snapshot = result[this._persistKey];
+            const saved = snapshot?.version === 1 ? snapshot : { jobs: [] };
 
             // Filter out jobs that are too old (> 24 hours)
             const maxAge = 24 * 60 * 60 * 1000;
@@ -1767,6 +1739,12 @@ export class JobQueue {
             const validJobs = saved.jobs.filter(job =>
                 now - job.addedAt < maxAge
             );
+
+            for (const [id, type, params, priority, retries, maxRetries, addedAt, domain, retryAt] of saved.overflow ?? []) {
+                if (now - addedAt < maxAge) {
+                    validJobs.push({ id, type, params, priority, retries, maxRetries, addedAt, domain, retryAt });
+                }
+            }
 
             let loaded = 0;
 
@@ -1817,6 +1795,15 @@ export class JobQueue {
             // were in-flight at the moment of SW eviction. Adds to `loaded` count.
             const recovered = await this._recoverOrphanedActiveJobs();
 
+            // Restore live timers only after deduplicating the two stores.
+            // Other jobs can dispatch immediately, even behind a long retry.
+            const readyAt = Date.now();
+            this.queue = this.queue.filter(job => {
+                if (!(job.retryAt > readyAt)) return true;
+                this._backoffJobs.set(job.id, job);
+                this._armRetry(job, job.retryAt - readyAt);
+                return false;
+            });
             return loaded + recovered;
         } catch (error) {
             logger.warn(`[JobQueue] Load failed: ${error.message}`);
