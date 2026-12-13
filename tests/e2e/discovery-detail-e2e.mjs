@@ -13,7 +13,7 @@ async function restart({ page, worker, send }) {
     assert.equal(await replacement.evaluate(() => self.beforeRestart), undefined);
 }
 
-test('31s detail: keep the alias decision and never normalize a deleted physical key into its survivor', async t => {
+test('31s detail: keep the alias decision and never normalize a deleted physical key into its survivor', { timeout: 60_000 }, async t => {
     const ctx = await fixture(t);
     const { save, send, rows, seed } = ctx;
     const id = key('Original', 9);
@@ -37,6 +37,10 @@ test('31s detail: keep the alias decision and never normalize a deleted physical
     await restart(ctx);
     const resumed = await enrich(alias, { rating: 4 });
     const stale = await enrich(deleted, { website: 'https://wrong.example' });
+    const pinned = await send({ action: 'business_enrichment', payload: {
+        id: deleted, googleMapsUrl: survivor, fields: { phone: '+390612345678' }
+    } });
+    assert.deepEqual(pinned, { status: 'not_found', id: deleted });
     const final = await rows();
     console.log('31s', late.status, removed.status, 'restart', resumed.status, stale.status);
     assert.deepEqual(after.find(r => r.googleMapsUrl === survivor), before);
@@ -46,7 +50,7 @@ test('31s detail: keep the alias decision and never normalize a deleted physical
     assert.deepEqual([late.id, resumed.id, removed.id, stale.id], [id, id, deleted, deleted]);
 });
 
-test('observer retains the discovery key across worker restart and a later same-URL insertion', async t => {
+test('observer retains the discovery key across worker restart and a later same-URL insertion', { timeout: 25_000 }, async t => {
     const ctx = await fixture(t);
     const { page, save, rows } = ctx;
     const original = key('Original', 8);
@@ -82,6 +86,7 @@ test('observer retains the discovery key across worker restart and a later same-
     }, href);
     assert.equal(decision.id, original);
     await page.waitForFunction(() => !!globalThis.pendingId);
+    await page.evaluate(() => chrome.storage.session.clear());
     await restart(ctx);
     const reply = await page.evaluate(async url => {
         const { saveBusiness } = await import(chrome.runtime.getURL('lib/db.js'));
@@ -94,4 +99,63 @@ test('observer retains the discovery key across worker restart and a later same-
     assert.equal(reply.id, original);
     assert.equal(data.find(r => r.title === 'Original').address, 'Via Due');
     assert.equal(data.find(r => r.title === 'New arrival').address, undefined);
+});
+
+test('unbound detail uses the exact discovery decision for raw and long Maps URLs', async t => {
+    const { save, send, rows } = await fixture(t);
+    for (const googleMapsUrl of [
+        key('Short', 1).replace('%3A', ':'),
+        'https://www.google.com/maps/place/Long/data=!1s0xab:0x2!3d44'
+    ]) {
+        const { id } = await save({ googleMapsUrl, title: 'Card' });
+        assert.notEqual(id, googleMapsUrl);
+        const payload = { googleMapsUrl, fields: { address: 'Via Tre' } };
+        assert.deepEqual(await send({ action: 'business_enrichment', payload }), { status: 'enriched', id });
+        assert.equal((await rows()).find(r => r.googleMapsUrl === id).address, 'Via Tre');
+    }
+});
+
+test('clear without getKeys preserves a new decision for the same source URL', { timeout: 25_000 }, async t => {
+    const { page, worker, save, send } = await fixture(t);
+    const id = key('Shared', 7);
+    const raw = id.replace('%3A', ':');
+    await save({ googleMapsUrl: raw, title: 'Before' });
+    await page.evaluate(async () => {
+        if (!await chrome.offscreen.hasDocument()) {
+            await chrome.offscreen.createDocument({
+                url: 'offscreen/index.html', reasons: ['DOM_PARSER'], justification: 'Offline archive test'
+            });
+        }
+    });
+    const target = await page.browser().waitForTarget(t => t.url().endsWith('offscreen/index.html'));
+    const client = await target.createCDPSession();
+    await worker.evaluate(() => {
+        const session = chrome.storage.session;
+        const read = session.get.bind(session);
+        self.listing = Promise.withResolvers();
+        self.resume = Promise.withResolvers();
+        session.getKeys = undefined;
+        session.get = async keys => {
+            const result = await read(keys);
+            if (keys === null) {
+                listing.resolve();
+                await resume.promise;
+            }
+            return result;
+        };
+    });
+    const clear = client.send('Runtime.evaluate', {
+        expression: "chrome.runtime.sendMessage({action: 'clear_data'})", awaitPromise: true, returnByValue: true
+    });
+    await worker.evaluate(() => listing.promise);
+    const saving = save({ googleMapsUrl: raw, title: 'After' });
+    await page.waitForFunction(async id => {
+        const { getBusiness } = await import(chrome.runtime.getURL('lib/db.js'));
+        return (await getBusiness(id))?.title === 'After';
+    }, {}, id);
+    await worker.evaluate(() => resume.resolve());
+    assert.equal((await clear).result.value.status, 'cleared');
+    assert.equal((await saving).status, 'saved');
+    const payload = { googleMapsUrl: raw, fields: { address: 'Via Quattro' } };
+    assert.deepEqual(await send({ action: 'business_enrichment', payload }), { status: 'enriched', id });
 });

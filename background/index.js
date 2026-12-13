@@ -14,7 +14,6 @@ import { CONFIG } from '../lib/config.js';
 import {
     initDB,
     discoverBusiness,
-    updateExistingBusiness,
     getBusiness,
     getBusinesses,
     getBusinessesForEmailScraping,
@@ -25,6 +24,7 @@ import {
     // the frozen-snapshot DLQ drain, none of which may regress concurrent
     // enrichment. See lib/db.js updateBusinessMerge / saveBusinessFillHoles.
     updateBusinessMerge,
+    updateExistingBusiness,
     saveBusinessFillHoles,
     getStats,
     clearAllBusinesses,
@@ -123,6 +123,7 @@ import { shutdownInfrastructure } from '../lib/infrastructure.js';
 // the named import gets the same API surface with intent expressed.
 import { circuitBreaker } from '../lib/CircuitBreaker.js';
 import { createSessionState } from '../lib/swState.js';
+import { Mutex } from '../lib/mutex.js';
 
 // 2026-05-15: dev log bridge. When loaded as unpacked (CONFIG.isDevelopment
 // derived from `!manifest.update_url`), every console.* + unhandled error +
@@ -1672,17 +1673,31 @@ async function handleUrlImport(urls) {
     };
 }
 
-// Detail fetches carry the observer URL, even after discovery picked a different
-// physical row. Keep that decision only for the retry queue's 30-second window.
-const enrichmentTargets = new Map();
+// Only messages without a card request need the session binding. Index
+// exceptional decisions by the exact source URL, never by CID.
+const DETAIL_TARGET_PREFIX = 'detailTarget:';
+const detailTargetKey = url => DETAIL_TARGET_PREFIX + url;
+
+// SW-EVICTION-SAFE: only orders in-flight storage calls within this worker.
+const detailTargetWrites = new Mutex();
+
+function clearDetailTargets() {
+    return detailTargetWrites.runExclusive(async () => {
+        const session = chrome.storage.session;
+        const keys = session.getKeys ? await session.getKeys() : Object.keys(await session.get(null));
+        const targets = keys.filter(key => key.startsWith(DETAIL_TARGET_PREFIX));
+        if (targets.length) await session.remove(targets);
+    });
+}
 
 async function handleBusinessFound(business, telemetryContext = null) {
-    const raw = business.googleMapsUrl;
-    const dbKey = getCanonicalDbKey(raw);
-    // A previous decision is no longer safe if this discovery reports a conflict.
-    enrichmentTargets.delete(raw);
-    enrichmentTargets.delete(dbKey);
-    const result = await discoverBusiness(business);
+    const dbKey = business.googleMapsUrl;
+    const targetKey = detailTargetKey(dbKey);
+    const result = await discoverBusiness(business).catch(async error => {
+        await detailTargetWrites.runExclusive(() => chrome.storage.session.remove(targetKey))
+            .catch(err => logger.warn('[ENRICH] forget target:', err));
+        throw error;
+    });
     const { id } = result;
     if (result.status === 'saved' || result.merged) {
         try {
@@ -1692,13 +1707,16 @@ async function handleBusinessFound(business, telemetryContext = null) {
         }
     }
 
-    if (id !== dbKey) {
-        const source = id === raw ? raw : dbKey;
-        const target = { id };
-        enrichmentTargets.set(source, target);
-        setTimeout(() => {
-            if (enrichmentTargets.get(source) === target) enrichmentTargets.delete(source);
-        }, 30_000);
+    try {
+        await detailTargetWrites.runExclusive(() => {
+            if (id !== dbKey || id !== getCanonicalDbKey(dbKey)) {
+                return chrome.storage.session.set({ [targetKey]: id });
+            }
+            return chrome.storage.session.remove(targetKey);
+        });
+    } catch (error) {
+        // The row already committed. Return its ID even if session storage is full.
+        logger.warn('[ENRICH] could not remember detail target:', error);
     }
 
     const queuedPayload = enrichmentRetryQueue.takeIfReady(dbKey);
@@ -1719,22 +1737,18 @@ async function handleBusinessEnrichment(payload) {
             return { status: 'rejected', error: 'invalid_payload' };
         }
         const raw = payload.googleMapsUrl;
-        const dbKey = getCanonicalDbKey(raw);
-        let existing = await getBusiness(raw);
-        if (!existing && raw !== dbKey && !enrichmentTargets.has(raw)) {
-            existing = await getBusiness(dbKey);
-        }
-        // Discovery may have finished during either read. Check its decision
-        // immediately before enqueuing, or the post-save drain could miss us.
-        if (!existing) {
-            const target = enrichmentTargets.get(raw) ?? enrichmentTargets.get(dbKey);
-            if (!target) {
-                enrichmentRetryQueue.enqueue(dbKey, payload, _enrichmentRetryHandler);
-                return { status: 'queued', id: dbKey };
+        let id = payload.id;
+        let existing = await getBusiness(id || raw);
+        if (!existing && !id) {
+            const key = detailTargetKey(raw);
+            id = (await chrome.storage.session.get(key))[key];
+            if (!id) {
+                enrichmentRetryQueue.enqueue(raw, payload, _enrichmentRetryHandler);
+                return { status: 'queued', id: raw };
             }
-            existing = await getBusiness(target.id);
-            if (!existing) return { status: 'not_found', id: target.id };
+            existing = await getBusiness(id);
         }
+        if (!existing) return { status: 'not_found', id };
         await _doEnrichmentMerge(existing, payload.fields, existing.googleMapsUrl);
         return { status: 'enriched', id: existing.googleMapsUrl };
     } catch (error) {
@@ -2490,6 +2504,7 @@ async function getStatsWithQueue() {
 async function clearAllData() {
     try {
         await clearAllBusinesses();
+        await clearDetailTargets().catch(error => logger.warn('[ENRICH] clear targets:', error));
 
         // Also clear in-memory cache if any (though we rely on DB mostly)
         // Reset job queue
