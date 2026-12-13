@@ -2,7 +2,7 @@
  * scripts/icp-vies-identity.mjs — legal identity from the VAT number, via VIES.
  * Run: node --test tests/icp-vies-identity.test.mjs
  *
- * Every legal name below is a real VIES response captured on 2026-08-28 while
+ * The original legal names are VIES responses captured on 2026-08-28 while
  * sampling 30 of the 946 rows that carry a P.IVA. Four of those thirty were
  * misclassified by the first version of `classifyLegalForm`, which matched
  * abbreviations only and read a spelled-out S.R.L. as a sole trader. Since
@@ -11,8 +11,14 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { parseCsv } from '../scripts/icp-geo-enrich.mjs';
 import {
     IDENTITY_COLUMNS, LEGAL_FORMS, classifyLegalForm, fetchIdentity,
     identityVerdict, normalizePiva, parseArgs, provinceFromViesAddress
@@ -31,6 +37,15 @@ test('the abbreviated forms still classify', () => {
     assert.equal(classifyLegalForm('TELEMA S.P.A.'), 'SPA');
     assert.equal(classifyLegalForm('TINTORRI E VALLI SNC DI VALLI FABRIZIO E C'), 'SNC');
     assert.equal(classifyLegalForm('COOPERATIVA ARTIGIANA ELETTRICISTI PIACENTINI'), 'COOP');
+});
+
+test('a legal abbreviation must stand alone in a name', () => {
+    for (const word of ['VENTO', 'VESPA', 'ÉSPA', 'SPAÉ', 'CASAS', 'XSRLS', 'XSRL', 'XSNC', 'XSCRL', 'XSCARL', 'XSOC COOP']) {
+        assert.equal(classifyLegalForm(`ASSOCIAZIONE PROVA ${word}`), 'ASSOC', word);
+    }
+    assert.equal(classifyLegalForm('PROVA S.p.A.'), 'SPA');
+    assert.equal(classifyLegalForm('PROVA SPA'), 'SPA');
+    assert.equal(classifyLegalForm('PROVA SOC. COOP.'), 'COOP');
 });
 
 test('the simplified form wins over the plain one it contains', () => {
@@ -174,4 +189,81 @@ test('parseArgs defaults to report-only and derives the cache path', () => {
     assert.equal(parseArgs(['--in', 'x.csv', '--out', 'y.csv']).reportOnly, false);
     assert.throws(() => parseArgs([]), /--in is required/);
     assert.equal(IDENTITY_COLUMNS.length, 5);
+});
+
+const A = '00000000001';
+const B = '00000000002';
+const down = 'MS_UNAVAILABLE';
+
+function campaign(t) {
+    const dir = mkdtempSync(join(tmpdir(), 'icp-vies-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const write = (name, data) => writeFileSync(join(dir, name), data);
+    const read = name => readFileSync(join(dir, name), 'utf8');
+    function run(script, ...args) {
+        const path = fileURLToPath(new URL(`../scripts/icp-${script}.mjs`, import.meta.url));
+        execFileSync(process.execPath, ['--import', './offline.mjs', path, ...args], { cwd: dir, timeout: 10000 });
+    }
+    write('input.csv', `Title,Partita IVA,Website,Address,Comune,Province,Postcode
+A,${A},https://first.example,Via Prova 1,Test,BO,40024
+B,${B},https://second.example,Via Prova 2,Test,BO,40024
+`);
+    write('sites', ['first.example', 'second.example'].map(host => JSON.stringify({
+        host, pageClass: 'measured', signals: { pixel_meta: true, quote_cta: true }
+    })).join('\n'));
+    write('offline.mjs', `
+        import { appendFileSync, readFileSync } from 'node:fs';
+        const answers = JSON.parse(readFileSync('answers', 'utf8'));
+        globalThis.fetch = async url => {
+            const piva = url.split('/').at(-1);
+            appendFileSync('calls', piva + '\\n');
+            const userError = answers[piva];
+            return Response.json({ userError, isValid: userError === 'VALID' });
+        };
+    `);
+    function check(a, b) {
+        write('answers', JSON.stringify({ [A]: a, [B]: b }));
+        write('calls', '');
+        run('vies-identity', '--in', 'input.csv', '--out', 'identity.csv', '--cache', 'vies',
+            '--limit', '1', '--retries', '0', '--delayMs', '0');
+        return read('calls').split('\n').filter(Boolean);
+    }
+    function letters() {
+        run('cert-funnel', '--in', 'input.csv', '--sites', 'sites', '--vies', 'vies', '--out', 'rank.csv');
+        run('mail-list', '--in', 'rank.csv', '--out', 'letters.csv');
+        const { header, rows } = parseCsv(read('letters.csv'));
+        return rows.map(row => row[header.indexOf('Nome Commerciale')]).sort();
+    }
+    return { check, letters, write };
+}
+
+test('an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list', t => {
+    const { check, letters } = campaign(t);
+    assert.deepEqual(check(down, 'INVALID'), [A]);
+    assert.deepEqual(letters(), ['A', 'B']);
+    assert.deepEqual(check(down, 'INVALID'), [B]);
+    assert.deepEqual(letters(), ['A']);
+});
+
+test('an outage gets another turn and a conclusive retry takes effect immediately', t => {
+    const { check, letters } = campaign(t);
+    assert.deepEqual(check(down, 'INVALID'), [A]);
+    assert.deepEqual(check(down, 'INVALID'), [B]);
+    assert.deepEqual(check('INVALID', 'INVALID'), [A]);
+    assert.deepEqual(letters(), []);
+    assert.deepEqual(check(down, down), []);
+});
+
+test('persistent outages alternate across restarts with a one-VAT budget', t => {
+    const { check } = campaign(t);
+    assert.deepEqual(Array.from({ length: 4 }, () => check(down, down)), [[A], [B], [A], [B]]);
+});
+
+test('same-day retries use the last recorded attempt and skip VATs outside the input', t => {
+    const { check, write } = campaign(t);
+    write('vies', ['00000000003', A, B, A].map(piva =>
+        JSON.stringify({ piva, error: down, checkedAt: '2026-12-13' })).join('\n'));
+    assert.deepEqual(check(down, 'VALID'), [B]);
+    assert.deepEqual(check('INVALID', down), [A]);
+    assert.deepEqual(check(down, down), []);
 });
