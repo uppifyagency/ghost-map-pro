@@ -381,5 +381,21 @@ console.log(`   requests=${c.requests} pages=${c.pageFetches.map((h) => new URL(
 check('the duplicate link is fetched once', c.pageFetches.filter((h) => new URL(h).pathname.startsWith('/contattaci-ora')).length <= 1);
 check(`requests do not exceed the base count (${BASE_REQUESTS.deadLink})`, c.requests <= BASE_REQUESTS.deadLink, String(c.requests));
 
+console.log('\n4. Discovered link without email, email only on an existing guessed path');
+const guessed = 'guessed-fallback.example';
+sites.set(guessed, {
+    '/': page('home', { contactLinks: [`https://${guessed}/lavora-con-noi`] }),
+    '/lavora-con-noi': page('jobs'),
+    '/contact': page('guessed-contact', { emails: [`info@${guessed}`] })
+});
+const d = await scrape(guessed);
+const dPaths = d.pageFetches.map((h) => new URL(h).pathname);
+console.log(`   requests=${d.requests} pages=${dPaths.join(' ')}`);
+check('the guessed page email is returned', d.result.emails.includes(`info@${guessed}`), JSON.stringify(d.result.emails));
+check('the discovered link is visited before guessed paths', dPaths.indexOf('/lavora-con-noi') > 0 && dPaths.indexOf('/lavora-con-noi') < dPaths.indexOf('/contact'), dPaths.join(' '));
+// a34caca needs 15 requests here (/ then /contact): visiting the discovered
+// link first costs one page, still inside the same maxPages cap.
+check(`requests stay within the base page cap (${BASE_REQUESTS.deadLink})`, d.requests <= BASE_REQUESTS.deadLink, String(d.requests));
+
 console.log(`\n=== Summary: ${passed} passed, ${failed} failed ===`);
 process.exit(failed ? 1 : 0);

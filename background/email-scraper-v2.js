@@ -546,8 +546,8 @@ function getPageTypeLabel(priority) {
  * Smart page prioritization - orders pages by likelihood of containing email
  * Order by source: Homepage → links discovered on the homepage → sitemap →
  * guessed paths; within a source, Contact → About → Other.
- * Guessed paths are used only when neither the homepage nor the sitemap
- * pointed at a real page (eliminates 404s for pages that don't exist).
+ * Guessed paths are used only when the sitemap is empty, and rank last, so
+ * they fill the slots discovered links leave free within maxPages.
  * @param {string} homepageUrl - Homepage URL
  * @param {string[]} discoveredPages - contactLinks the parser found on the homepage
  * @param {string[]} sitemapPages - Pages from sitemap
@@ -566,7 +566,10 @@ export function prioritizePages(homepageUrl, discoveredPages, sitemapPages, gues
         .filter(url => isValidScrapableUrl(url) && hostWithoutWww(url) === siteHost);
     const validSitemapPages = sitemapPages.filter(isValidScrapableUrl);
 
-    const useGuessedPages = validDiscoveredPages.length === 0 && validSitemapPages.length === 0;
+    // OPTIMIZATION: If sitemap found contact/about pages, DON'T use guessed pages
+    // This eliminates 404s for pages that don't exist. Discovered links do not
+    // turn guessing off: guessed pages rank last and only fill free slots.
+    const useGuessedPages = validSitemapPages.length === 0;
 
     // ═════════════════════════════════════════════════════════════════════════
     // BGW-M1 FIX: Log VALID page count, not raw sitemap count
