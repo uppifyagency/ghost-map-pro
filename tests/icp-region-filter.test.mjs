@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     accessSync, chmodSync, constants, linkSync, mkdirSync, mkdtempSync, readFileSync,
-    readdirSync, rmSync, statSync, symlinkSync, writeFileSync
+    readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -223,13 +223,59 @@ function fixture(t, data = 'A,BO\nB,RN\n') {
     const hash = name => createHash('sha256').update(readFileSync(file(name))).digest('hex');
     const snapshot = () => Object.fromEntries(readdirSync(dir, { recursive: true })
         .map(name => [name, statSync(file(name)).isFile() ? hash(name) : null]));
-    const run = (...args) => spawnSync(process.execPath, [
+    const invoke = (options, args) => spawnSync(process.execPath, [
+        ...options,
         join(import.meta.dirname, '../scripts/icp-region-filter.mjs'),
         '--in', 'input.csv', '--out', 'region.csv', '--split-dir', 'split', ...args
     ], { cwd: dir, encoding: 'utf8' });
+    const run = (...args) => invoke([], args);
+    const interrupt = operation => {
+        put('fault.mjs', `
+            import fs from 'node:fs';
+            import { syncBuiltinESMExports } from 'node:module';
+            const original = fs.${operation};
+            fs.${operation} = (...args) => {
+                if (String(args[${operation === 'renameSync' ? 1 : 0}]).endsWith('RN-Rimini.csv')) {
+                    throw new Error('simulated RN failure');
+                }
+                return original(...args);
+            };
+            syncBuiltinESMExports();
+        `);
+        const result = invoke(['--import', './fault.mjs'], []);
+        assert.equal(result.status, 2, result.stderr);
+        assert.match(result.stderr, /simulated RN failure/);
+    };
     put('input.csv', 'Title,Province\n' + data);
-    return { file, put, read, hash, snapshot, run };
+    return { file, put, read, hash, snapshot, run, interrupt };
 }
+
+for (const operation of ['writeFileSync', 'renameSync']) {
+    test(`retry after RN ${operation} failure updates both splits in the same directory`, t => {
+        const { run, interrupt, put, read } = fixture(t);
+        assert.equal(run().status, 0);
+        put('input.csv', 'Title,Province\nA2,BO\nB2,RN\n');
+        interrupt(operation);
+        assert.equal(read(RN), 'Title,Province\nB,RN\n');
+        const retry = run();
+        assert.equal(retry.status, 0, retry.stderr);
+        assert.equal(read(BO), 'Title,Province\nA2,BO\n');
+        assert.equal(read(RN), 'Title,Province\nB2,RN\n');
+    });
+}
+
+test('retry refuses a replacement with identical bytes after a partial publish', t => {
+    const { run, interrupt, put, read, file, snapshot } = fixture(t);
+    assert.equal(run().status, 0);
+    put('input.csv', 'Title,Province\nA2,BO\nB2,RN\n');
+    interrupt('renameSync');
+    assert.equal(read(BO), 'Title,Province\nA2,BO\n');
+    put('replacement.csv', read(RN));
+    renameSync(file('replacement.csv'), file(RN));
+    const before = snapshot();
+    assert.equal(run().status, 2);
+    assert.deepEqual(snapshot(), before);
+});
 
 test('reusing a split directory reports stale RN separately and publishes only current BO', t => {
     const { run, read, put, hash } = fixture(t);
