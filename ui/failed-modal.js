@@ -11,6 +11,7 @@
  */
 
 import { cleanEmailsForCsv } from '../lib/exportSanitize.js';
+import { SKIPPED_INVALID_URL } from '../lib/businessUpdates.js';
 // S11 FIX (2026-08-18): the failure predicate moved to lib/failedCategories.js
 // so the SW's `get_failed_businesses` action filters server-side with the EXACT
 // same algorithm this modal uses for display — one predicate, no drift, and the
@@ -139,8 +140,13 @@ function closeFailedModal() {
     }
 }
 
-// S11 (2026-08-18): categorizeFailure() moved VERBATIM to
-// lib/failedCategories.js (see import above) — shared with the SW filter.
+async function fetchFailedBusinesses() {
+    const response = await sendMessageWithRetry({ action: 'get_failed_businesses' });
+    if (response?.status !== 'success' || response.error || !Array.isArray(response.businesses)) {
+        throw new Error(response?.error || 'Could not load failed businesses');
+    }
+    return response;
+}
 
 /**
  * Load and display failed businesses
@@ -154,26 +160,8 @@ async function loadFailedBusinesses() {
     listContainer.innerHTML = '<div class="loading-state">Loading failed businesses...</div>';
 
     try {
-        // S11 FIX (2026-08-18): request ONLY the failed subset. Pre-fix this
-        // sent the get-ALL-businesses action — the ENTIRE DB serialized through
-        // the message channel (multi-MB on 10K+ row DBs) just to filter
-        // client-side. The SW now filters with the SAME shared predicate
-        // (lib/failedCategories.js categorizeFailure) and returns the small
-        // subset plus `total` (whole-DB row count) so the empty-DB vs
-        // no-failures messages stay distinguishable.
-        const response = await sendMessageWithRetry({ action: 'get_failed_businesses' }, 3);
-
-        if (!response) {
-            throw new Error('No response from background script. Is it running?');
-        }
-
-        if (response.error) {
-            throw new Error(response.error);
-        }
-
-        const businesses = response.businesses || [];
-
-        if ((response.total ?? businesses.length) === 0) {
+        const { businesses, total } = await fetchFailedBusinesses();
+        if ((total ?? businesses.length) === 0) {
             listContainer.innerHTML = '<div class="empty-state">No businesses in database yet. Start monitoring and scraping first!</div>';
             updateCounts({ noEmail: [], cloudflare: [], error: [], noWebsite: [] });
             return;
@@ -317,12 +305,7 @@ function renderFailedList(failed) {
     html += renderCategory('No Website', '🌐', failed.noWebsite, 'NO WEBSITE', 'category-info');
 
     if (html === '') {
-        html = `
-            <div class="success-state">
-                <span class="success-icon">✅</span>
-                <p>No failed businesses - all scraping successful!</p>
-            </div>
-        `;
+        html = '<div class="empty-state">No failed businesses recorded.</div>';
     }
 
     container.innerHTML = html;
@@ -347,7 +330,7 @@ function renderBusinessItem(b, errorType) {
         ? `<div class="detail-row error-message">⚠️ ${escapeHtml(b.scrapeError)}</div>`
         : '';
 
-    const mapsLinkHtml = b.googleMapsUrl
+    const mapsLinkHtml = b.googleMapsUrl && !b.googleMapsUrl.startsWith('import://')
         ? `<a href="${safeHref(b.googleMapsUrl)}" target="_blank" class="maps-link" title="Open in Google Maps">📍</a>`
         : '';
 
@@ -455,8 +438,7 @@ async function exportFailedBusinesses() {
         // loadFailedBusinesses on purpose: open and export are distinct user
         // gestures, possibly minutes apart (a retry may have run in between) —
         // a fresh small fetch is cheaper than a staleness bug.
-        const response = await sendMessageWithRetry({ action: 'get_failed_businesses' });
-        const businesses = response?.businesses || [];
+        const { businesses } = await fetchFailedBusinesses();
 
         // Defensive re-filter with the SAME shared predicate (no-op today —
         // the SW already filtered with it; keeps the CSV honest if shapes drift)
@@ -483,7 +465,8 @@ async function exportFailedBusinesses() {
             // E6 (ATP 2026-07-17): key the "no email found" label off the SSOT
             // cleaned email too (not raw b.email) — a business whose only emails
             // are blacklisted is now correctly listed AND labelled.
-            const errorReason = b.scrapeError ||
+            const skipReason = b.scrapedFrom === SKIPPED_INVALID_URL ? SKIPPED_INVALID_URL : '';
+            const errorReason = skipReason || b.scrapeError ||
                 (!b.website ? 'No website listed' :
                     (b.emailScraped && !cleanEmailsForCsv(b.email) ? 'Scraped but no email found' : 'Unknown'));
 
@@ -724,7 +707,7 @@ const modalStyles = `
         margin-top: 4px;
     }
 
-    .loading-state, .error-state, .empty-state, .success-state {
+    .loading-state, .error-state, .empty-state {
         text-align: center;
         padding: 40px 20px;
         color: var(--text-muted);
@@ -742,16 +725,6 @@ const modalStyles = `
         border: 1px solid rgba(239, 68, 68, 0.2);
         border-radius: 4px;
         color: #fca5a5;
-    }
-
-    .success-state {
-        color: var(--color-success);
-    }
-
-    .success-icon {
-        font-size: 48px;
-        display: block;
-        margin-bottom: 12px;
     }
 
     .failure-categories {

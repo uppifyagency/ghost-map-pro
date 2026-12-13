@@ -157,3 +157,20 @@ test('syncToOpportuni throws on HTTP error', async () => {
     }
 });
 
+
+test('canonical Maps rows with the same slug keep distinct CIDs and original keys', () => {
+    const base = 'https://www.google.com/maps/place/Synthetic';
+    const keys = [base + '?cid=0xa%3A0xb', base + '?cid=0xa%3a0xc&hl=it'];
+    const businesses = keys.map(googleMapsUrl => Object.freeze({ googleMapsUrl }));
+    const payload = mod.buildSyncPayload({ snapshotId: 'distinct', businesses });
+    assert.deepEqual(payload.businesses.map(b => b.place_id), ['0xa:0xb', '0xa:0xc']);
+    assert.deepEqual(payload.businesses.map(b => b.google_url), keys);
+    assert.equal(mod.extractPlaceId(base + '?cid=0xa:0xb'), '0xa:0xb');
+});
+
+test('a malformed CID never becomes the valid hex prefix', () => {
+    const base = 'https://www.google.com/maps/place/Synthetic';
+    for (const suffix of ['/data=!1s0xa:0xbzzz!8m2', '?cid=0xa%3A0xbzzz', '?cid=0xa:0xbxt']) {
+        assert.equal(mod.extractPlaceId(base + suffix), 'Synthetic');
+    }
+});

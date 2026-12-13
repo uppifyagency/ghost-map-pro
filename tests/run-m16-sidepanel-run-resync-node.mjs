@@ -325,6 +325,22 @@ await fireInit();
 eq('m16x backoff-only run resynced as Extracting', statusText.textContent, 'Extracting');
 eq('m16y Start button disabled during backoff window', emailBtn.disabled, true);
 
+resetScenario();
+globalThis.requestAnimationFrame = callback => callback(performance.now() + 1000);
+async function refreshStats(stats) {
+    responses.get_stats = () => stats;
+    await window.GhostMapUI.loadStats();
+    await new Promise(resolve => setTimeout(resolve, 150)); // Allow the debounced render.
+}
+await refreshStats({ total: 1, withWebsite: 1 });
+window.GhostMapUI.switchPhase(3);
+eq('BH27 website-only preview', getEl('qualityValue').textContent, '30%');
+await refreshStats({ total: 2, withWebsite: 2, withPhone: 1, withEmail: 1 });
+eq('BH27 preview updates while Export stays open', Number(getEl('previewTotal').textContent), 2);
+eq('BH27 quality follows the preview', getEl('qualityValue').textContent, '65%');
+eq('BH27 quality label follows the preview', getEl('qualityLabel').textContent, 'Good Quality');
+eq('BH27 one stats read per refresh', wrapperCalls.filter(c => c.msg.action === 'get_stats').length, 2);
+
 // ═══════════════════════════════════════════════════════════════════════════
 resetScenario();
 await fireInit();
