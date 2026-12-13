@@ -321,7 +321,6 @@ async function restoreEmailBatch(loaded) {
 
 async function clearEmailQueue() {
     emailGeneration++;
-    emailClearing = true;
     emailBatch = null;
     const pendingSkip = emailAdmission?.pendingSkip;
     emailAdmission = null;
@@ -959,6 +958,15 @@ async function handleMessage(message, sender) {
             return { error: 'Service worker not initialized', status: 'init_pending' };
         }
     }
+
+    // The channel timeout ends the reply, not the reset. Hold the guard
+    // through the entire handler so no newly acknowledged row is erased.
+    const resetting = action === 'clear_data' || action === 'factory_reset';
+    if (emailClearing && (resetting || action === 'business_found' ||
+        action === 'save_business_batch' || action === 'import_url_batch')) {
+        return { status: 'rejected', success: false, error: 'Data reset in progress. Try again when it finishes.' };
+    }
+    if (resetting) emailClearing = true;
 
     try {
         switch (action) {
@@ -1598,6 +1606,8 @@ async function handleMessage(message, sender) {
             status: 'error',
             action
         };
+    } finally {
+        if (resetting) emailClearing = false;
     }
 }
 
@@ -2493,8 +2503,6 @@ async function clearAllData() {
     } catch (error) {
         logger.error('Failed to clear data:', error);
         throw error;
-    } finally {
-        emailClearing = false;
     }
 }
 
@@ -2703,8 +2711,6 @@ async function factoryReset(resetSource) {
             status: 'error',
             error: serializeError(error)
         };
-    } finally {
-        emailClearing = false;
     }
 }
 
