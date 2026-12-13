@@ -66,6 +66,7 @@ export class JobQueue {
         // this.mutex (which _processQueue holds for the whole batch) so
         // persist/unpersist writes stay prompt → B6-1 eviction-safety preserved.
         this._activeJobsMutex = new Mutex();
+        this._snapshotMutex = new Mutex();
         // BUG-023 FIX: Validate test mode is only used in test environments
         this.testMode = options.testMode ?? false;
         // BLOCK-1 FIX: Use globalThis instead of window (service workers don't have window)
@@ -184,23 +185,10 @@ export class JobQueue {
         this._activeOperations = new Map();
         this._activeJobReaperInterval = null;
 
-        // S7 FIX (2026-08-18): ids of jobs currently in a retry-backoff
-        // window (retry timer scheduled, job neither in queue nor in
-        // activeJobs). Their session-ledger entry is kept alive across the
-        // window (see _executeJob retry branch) so SW eviction can't lose
-        // them; clear() uses this set to scrub those entries and prevent
-        // post-clear resurrection (BG-12 phantom-job class).
-        this._backoffJobIds = new Set();
-
-        // R2-F1 (review M11, 2026-08-18): ids whose backoff TIMER was killed
-        // by stop() (BGW-H2 clears all pending timers) but whose S7 ledger
-        // entry deliberately survives for boot-time recovery. Kept separate
-        // from _backoffJobIds so that set only ever contains LIVE backoff
-        // windows (getStatus().backoff feeds the keepalive derivation in
-        // index.js — a stale id there would hold the 30s alarm forever).
-        // clear() scrubs the ledger of BOTH sets (S7/BG-12: explicit clear =
-        // no phantom resurrection at next boot, even after a stop()+clear()).
-        this._orphanedBackoffIds = new Set();
+        // Keep the jobs themselves for local snapshots. A stopped timer no
+        // longer counts as live work, but shutdown must still save its retry.
+        this._backoffJobs = new Map();
+        this._stoppedBackoffJobs = new Map();
 
         // M12 FIX (2026-08-18): dedup index canonicalUrl → jobId for every
         // typed job whose params carry a canonicalUrl, spanning queue +
@@ -389,22 +377,11 @@ export class JobQueue {
         // BGW-H2 FIX: Clear all pending timers
         this._clearPendingTimers();
 
-        // M12: the cleared timers above orphan any backoff job for THIS SW
-        // life (its S7 ledger entry survives for boot-time recovery — made
-        // harmless by the M13 already-scraped guard). Free their dedup keys
-        // so the business stays enqueueable in-session. Snapshot BEFORE the
-        // active-jobs drain: a job entering backoff during the drain gets a
-        // live (un-cleared) timer and must keep its claim.
-        for (const backoffJobId of this._backoffJobIds) {
-            this._unindexJobById(backoffJobId);
-            // R2-F1: the timer is dead — the backoff window is no longer
-            // LIVE. Move the id to the orphan set: getStatus().backoff must
-            // drop to 0 (or the keepalive derivation in index.js would hold
-            // the alarm forever on a run that can no longer progress), while
-            // a later clear() must still be able to scrub the ledger entry.
-            this._orphanedBackoffIds.add(backoffJobId);
+        for (const job of this._backoffJobs.values()) {
+            this._unindexJob(job);
+            this._stoppedBackoffJobs.set(job.id, job);
         }
-        this._backoffJobIds.clear();
+        this._backoffJobs.clear();
 
         // Wait for active jobs to complete
         while (this.activeJobs.size > 0) {
@@ -594,55 +571,22 @@ export class JobQueue {
     /**
      * Clear all pending jobs
      */
-    clear() {
-        // BG-12 FIX (2026-05-10): pre-fix `clear()` only emptied `this.queue`
-        // and reset the dirty flag. The retry path at line ~600 schedules a
-        // `setTimeout(...)` whose callback does:
-        //     if (this.queue.some(j => j.id === retryJobId)) return;
-        //     this.queue.unshift(job);
-        // The `some()` early-return check was meant to skip re-add when the
-        // job was already re-queued, but it does NOT detect "queue was just
-        // cleared". On a clear() during a pending retry: queue becomes [],
-        // the timer stays alive (clear didn't touch the tracked-timers set),
-        // the timer fires, `some()` returns false (empty queue), and the
-        // job is unshift-revived — a phantom job appears AFTER clear()
-        // completed, contradicting the visible "queue cleared" UI signal.
-        // Same applies to the circuit-restart timer scheduled at line ~404
-        // (its callback would call `this.start()` on an already-cleared
-        // queue, but that one is harmless since the queue is empty).
-        // Now: cancel all tracked pending timers as part of clear().
+    async clear() {
         this._clearPendingTimers();
-        // S7 FIX (2026-08-18): cancelling the retry timers above orphans any
-        // job whose only live reference was the backoff closure — but its
-        // session-ledger entry (kept alive across the backoff window) would
-        // resurrect it at the next SW boot, contradicting the explicit clear
-        // (same phantom-job class as BG-12). Scrub the ledger entries of
-        // backoff jobs AND of persistable jobs still in the queue (a
-        // fired-timer retry job re-enters the queue with its ledger entry
-        // still alive until re-dispatch). Active in-flight jobs keep their
-        // entries — clear() does not cancel those. Fire-and-forget: the
-        // writes are mutex-serialized and errors are logged inside.
-        // R2-F1: also scrub the ledger of backoff jobs whose timer a previous
-        // stop() already killed (moved to _orphanedBackoffIds there) — a
-        // stop()+clear() sequence (factory reset, index.js clear_data path)
-        // must not leave resurrectable entries behind.
-        const s7IdsToScrub = new Set([...this._backoffJobIds, ...this._orphanedBackoffIds]);
-        for (const j of this.queue) {
-            if (j && j.persistable && j.type) s7IdsToScrub.add(j.id);
-        }
-        this._backoffJobIds.clear();
-        this._orphanedBackoffIds.clear();
-        for (const id of s7IdsToScrub) {
-            this._unpersistActiveJob(id);
-        }
+        this._backoffJobs.clear();
+        this._stoppedBackoffJobs.clear();
         this.queue = [];
+        this.failedJobs = [];
         this._wakeDispatch?.();
-        // M12: explicit clear wipes the dedup index — every canonicalUrl is
-        // immediately enqueueable again. In-flight active jobs release their
-        // (now unmapped) key via the id-guarded _unindexJob in finally.
         this._canonicalUrlIndex.clear();
-        this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on clear
-        logger.info('Job queue cleared (queue + pending timers)');
+        this._jobsAddedDuringProcessing = false;
+        this.restoredContext = null;
+
+        // Acknowledge only after all older writes to BOTH keys have drained.
+        await Promise.all([
+            this.clearSavedQueue(),
+            this._activeJobsMutex.runExclusive(() => chrome.storage.session.remove(this._activeJobsPersistKey))
+        ]);
     }
 
     /**
@@ -692,7 +636,7 @@ export class JobQueue {
             // as activity — the timer dies with a SW eviction, and without
             // the alarm there is no next boot to recover the ledger from.
             // Additive field: all consumers do property reads only.
-            backoff: this._backoffJobIds.size,
+            backoff: this._backoffJobs.size,
             failed: this.failedJobs.length,
             isProcessing: this.isProcessing,
             dispatchOwned: this.isProcessing && this.mutex.isLocked(),
@@ -849,7 +793,7 @@ export class JobQueue {
                 logger.error('[QUEUE] Processing error:', error);
             } finally {
                 this.isProcessing = false;
-                if (!this.isPaused && !this.queue.length && !this.activeJobs.size && !this._backoffJobIds.size) {
+                if (!this.isPaused && !this.queue.length && !this.activeJobs.size && !this._backoffJobs.size) {
                     this.onQueueEmpty?.();
                 }
 
@@ -989,8 +933,9 @@ export class JobQueue {
                 //    only executes in a fresh SW, where old timers are dead.
                 // Closure jobs (no type) stay unpersistable — B6-2 concern.
                 retryScheduled = true;
-                this._backoffJobIds.add(job.id);
+                this._backoffJobs.set(job.id, job);
                 await this._persistActiveJob(job);
+                if (!this._backoffJobs.has(job.id)) return;
 
                 // Re-add to queue after delay
                 // BUG-009 FIX: Add additional guards to prevent race condition
@@ -1001,7 +946,7 @@ export class JobQueue {
                     // S7: backoff window over — the job re-enters the queue;
                     // its ledger entry stays until the re-dispatch overwrites
                     // it (clear() scrubs persistable queue jobs, so no leak).
-                    this._backoffJobIds.delete(retryJobId);
+                    this._backoffJobs.delete(retryJobId);
                     // Verify job wasn't already processed or queue cleared
                     if (this.queue.some(j => j.id === retryJobId)) {
                         logger.debug(`[QUEUE] Job ${retryJobId} already in queue, skipping re-add`);
@@ -1361,17 +1306,6 @@ export class JobQueue {
     }
 
     /**
-     * Release by job id (used where only the id is at hand, e.g. the
-     * backoff-id set in stop()). Linear scan — the index is queue-sized.
-     * @private
-     */
-    _unindexJobById(jobId) {
-        for (const [key, id] of this._canonicalUrlIndex) {
-            if (id === jobId) { this._canonicalUrlIndex.delete(key); return; }
-        }
-    }
-
-    /**
      * Get failed jobs
      */
     getFailedJobs() {
@@ -1535,11 +1469,7 @@ export class JobQueue {
     // ═══════════════════════════════════════════════════════════════════════════
     // B6-1 P0 FIX: Active-job persistence (eviction-safe)
     // ─────────────────────────────────────────────────────────────────────────
-    // saveQueue() explicitly excludes activeJobs (line above is `!this.activeJobs.has(job.id)`).
-    // Pre-fix consequence: an in-flight job at the moment of SW eviction is
-    // SILENTLY LOST — no recovery, no retry, no metric. For email scraping
-    // with maxConcurrent=5, every eviction wipes up to 5 emails.
-    //
+    // A worker can be evicted between two local saves.
     // Fix: persist each active typed job to chrome.storage.session at dispatch
     // time, remove on completion, and re-enqueue any orphaned entries on next
     // loadQueue() call (with retry counter incremented to bound recovery loops).
@@ -1752,49 +1682,19 @@ export class JobQueue {
      */
     async saveQueue() {
         try {
-            // 2026-05-15 FIX: persist active jobs too, not just pending.
-            //
-            // Pre-fix: only `this.queue` was saved. But the run loop
-            // shifts a job OUT of this.queue and INTO this.activeJobs
-            // the moment it starts executing (line ~562). So any job
-            // currently in-flight was invisible to saveQueue(). If
-            // Chrome evicted the SW with N workers active (typical:
-            // 3–5 concurrent), all N jobs died with the SW and were
-            // LOST from persistence — restore on next boot found
-            // 0 jobs and the operator saw "stuck at 38%" forever.
-            //
-            // Observed today: 40-business scrape stuck at 15/40 after
-            // SW eviction with ~25 active jobs in flight.
-            //
-            // Fix: serialize union(activeJobs, queue). Active jobs
-            // get retries+1 on restore — they were mid-attempt when
-            // killed, so we conservatively count the dead attempt
-            // (prevents infinite loops on jobs that hard-crash the
-            // SW; trade-off: a job that died at the start of an
-            // attempt loses one retry budget). Dedup by id, active
-            // wins (already has the +1).
-            //
-            // MAX_PERSIST_JOBS bound prevents an unbounded queue
-            // from blowing the chrome.storage.local 10 MB quota
-            // (e.g. operator queues 10k businesses by mistake).
             const MAX_PERSIST_JOBS = 500;
-
+            // Retry windows overlap activeJobs while the ledger write is
+            // pending. Count that failure once, even during this overlap.
+            const retries = new Map([...this._stoppedBackoffJobs, ...this._backoffJobs]);
             const activeJobsArr = Array.from(this.activeJobs.values())
-                .filter(job => job.persistable && job.type)
+                .filter(job => job.persistable && job.type && !retries.has(job.id))
                 .map(job => ({ ...job, retries: (job.retries || 0) + 1 }));
-
-            const pendingJobs = this.queue.filter(job =>
-                job.persistable && job.type
-            );
-
-            // Dedup: any pending job with same id as an active job is
-            // dropped from pending (shouldn't happen in practice but
-            // defensive against future code paths re-queuing during
-            // execution).
+            const pendingJobs = this.queue.filter(job => job.persistable && job.type);
             const activeIds = new Set(activeJobsArr.map(j => j.id));
             const combined = [
                 ...activeJobsArr,
-                ...pendingJobs.filter(j => !activeIds.has(j.id))
+                ...Array.from(retries.values()).filter(job => job.persistable && job.type),
+                ...pendingJobs.filter(j => !activeIds.has(j.id) && !retries.has(j.id))
             ];
 
             let toSave = combined;
@@ -1811,6 +1711,7 @@ export class JobQueue {
                 version: 1,
                 timestamp: Date.now(),
                 stats: { ...this.stats },
+                context: this.getSnapshotContext?.(),
                 jobs: toSave.map(job => ({
                     id: job.id,
                     type: job.type,
@@ -1823,7 +1724,7 @@ export class JobQueue {
                 }))
             };
 
-            await chrome.storage.local.set({ [this._persistKey]: serialized });
+            await this._snapshotMutex.runExclusive(() => chrome.storage.local.set({ [this._persistKey]: serialized }));
 
             if (toSave.length > 0) {
                 logger.debug(
@@ -1862,6 +1763,7 @@ export class JobQueue {
             // Filter out jobs that are too old (> 24 hours)
             const maxAge = 24 * 60 * 60 * 1000;
             const now = Date.now();
+            this.restoredContext = now - saved.timestamp < maxAge ? saved.context : null;
             const validJobs = saved.jobs.filter(job =>
                 now - job.addedAt < maxAge
             );
@@ -1927,12 +1829,7 @@ export class JobQueue {
      * @returns {Promise<void>}
      */
     async clearSavedQueue() {
-        try {
-            await chrome.storage.local.remove(this._persistKey);
-            logger.debug('[JobQueue] Cleared saved queue');
-        } catch (error) {
-            logger.warn(`[JobQueue] Clear saved queue failed: ${error.message}`);
-        }
+        await this._snapshotMutex.runExclusive(() => chrome.storage.local.remove(this._persistKey));
     }
 
     /**
@@ -1977,7 +1874,7 @@ export class JobQueue {
         this.stopAutoSave();
 
         this._autoSaveInterval = setInterval(async () => {
-            if (this.queue.length > 0) {
+            if (this.queue.length || this.activeJobs.size || this._backoffJobs.size) {
                 await this.saveQueue();
             }
         }, intervalMs);

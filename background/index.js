@@ -259,53 +259,82 @@ jobQueue.registerJobType('email_scrape', (params) => async (executionContext) =>
 // lock is background/offscreen-manager.js's module-scoped `offscreenCreating`.
 // Pinned by tests/run-census-dead-code-node.mjs.
 
-// PHASE 3 FIX #24: Progress tracking
-//
-// BG-4 FIX (2026-05-10): persist these counters across SW eviction so
-// the sidepanel doesn't reset to 0/0 mid-batch when Chrome reclaims the
-// SW after its idle window. In-memory remains source of truth during
-// normal operation (sync reads in tight loops); a debounced write-
-// through ships changes to chrome.storage.session, and a one-shot
-// restore on boot rehydrates the in-memory copy.
-const _emailProgressState = createSessionState('email_progress.v1', { total: 0, completed: 0 });
+// Only the batch id belongs to the browser session. Counters and residual
+// work must come from the same local snapshot, even during admission.
+const _emailProgressState = createSessionState('email_progress.v1', null);
 let _emailProgressPersistTimer = null;
-let _emailProgressRestored = false;
-
-function _schedulePersistEmailProgress() {
-    if (_emailProgressPersistTimer) clearTimeout(_emailProgressPersistTimer);
-    _emailProgressPersistTimer = setTimeout(async () => {
-        _emailProgressPersistTimer = null;
-        try {
-            await _emailProgressState.set({
-                total: emailBatch?.total ?? 0,
-                completed: emailBatch?.processed ?? 0,
-            });
-        } catch (e) {
-            // SW eviction during the debounce window can drop the latest
-            // mutation (single counter-write loss) — that is acceptable
-            // for a display field.
-            const msg = e instanceof Error ? e.message : String(e);
-            logger.debug(`[BG-4] persist email progress failed: ${msg}`);
-        }
-    }, 200);
-}
-
-async function _restoreEmailProgressOnce() {
-    if (_emailProgressRestored) return;
-    _emailProgressRestored = true;
-    try {
-        const snap = await _emailProgressState.get();
-        if (Number.isFinite(snap?.total) && Number.isFinite(snap.completed) && snap.total > snap.completed) {
-            emailBatch = createEmailBatch(snap.total);
-            emailBatch.processed = snap.completed;
-            emailBatch.producerClosed = true;
-        }
-    } catch {
-        // First boot or storage error.
-    }
-}
 let emailBatch = null;
 let resumeAdmission = null;
+
+jobQueue.getSnapshotContext = () => {
+    if (!emailBatch || emailBatch.finished) return null;
+    const compact = ({ googleMapsUrl, website, priority }) => ({ googleMapsUrl, website, priority });
+    const admission = emailAdmission;
+    return {
+        batch: { ...emailBatch },
+        targets: admission ? admission.valid.slice(admission.queued).map(compact) : [],
+        exclusions: admission ? admission.invalid.slice(admission.recorded).map(compact) : []
+    };
+};
+
+function saveEmailSession() {
+    return _emailProgressState.set({ batchId: emailBatch.batchId })
+        .catch(error => logger.warn('Failed to save email session', error));
+}
+
+function _schedulePersistEmailProgress(immediate = false) {
+    clearTimeout(_emailProgressPersistTimer);
+    if (immediate) {
+        if (emailBatch && !emailBatch.finished) saveEmailSession();
+        return jobQueue.saveQueue();
+    }
+    _emailProgressPersistTimer = setTimeout(() => jobQueue.saveQueue(), 200);
+}
+
+async function restoreEmailBatch(loaded) {
+    const saved = jobQueue.restoredContext;
+    jobQueue.restoredContext = null;
+    // The session ledger can be newer than the snapshot. Do not admit a
+    // pending row twice when it has since reached dispatch.
+    const queued = new Set(jobQueue.queue.map(job => job.params?.canonicalUrl));
+    const targets = Array.isArray(saved?.targets)
+        ? saved.targets.filter(row => row?.googleMapsUrl && !queued.has(row.googleMapsUrl)) : [];
+    const exclusions = Array.isArray(saved?.exclusions) ? saved.exclusions : [];
+    const remaining = loaded + targets.length;
+    if (!remaining && !exclusions.length) return;
+
+    const session = await _emailProgressState.get().catch(() => null);
+    const previous = saved?.batch;
+    if (previous?.batchId && previous.batchId === session?.batchId) {
+        emailBatch = { ...previous, total: previous.processed + remaining };
+    } else {
+        emailBatch = createEmailBatch(remaining);
+        await saveEmailSession();
+    }
+    emailBatch.producerClosed = !targets.length && !exclusions.length;
+    if (!emailBatch.producerClosed) {
+        startKeepAlive('email-scraping');
+        emailAdmission = { valid: targets, invalid: exclusions, queued: 0, recorded: 0 };
+        addJobsInBatches(targets, exclusions, emailBatch);
+    }
+}
+
+async function clearEmailQueue() {
+    emailGeneration++;
+    emailClearing = true;
+    emailBatch = null;
+    const pendingSkip = emailAdmission?.pendingSkip;
+    emailAdmission = null;
+    resumeAdmission?.();
+    resumeAdmission = null;
+    clearTimeout(_emailProgressPersistTimer);
+    _stopPhase2Heartbeat();
+    await jobQueue.stop();
+    await pendingSkip?.catch(() => {});
+    await Promise.all([jobQueue.clear(), _emailProgressState.clear()]);
+    jobQueue.isPaused = false;
+    stopKeepAlive('email-scraping');
+}
 
 // BG-5 FIX (2026-05-10): pre-fix `currentBusinessName` was a single
 // module-scope string overwritten by every concurrent worker in
@@ -439,27 +468,15 @@ async function initialize() {
         // bounds the worst-case in-flight loss. 10 s × ~5KB jobs ≈ 30KB/min
         // storage write — negligible. Hardening, no measured production loss.
         const _restoredJobCount = await jobQueue.initialize({
-            autoSaveIntervalMs: 10000,
+            autoSaveIntervalMs: 0,
             loadFromStorage: true
         });
 
-        if (_restoredJobCount) await _restoreEmailProgressOnce();
         setupQueueCallbacks();
+        await restoreEmailBatch(_restoredJobCount);
+        jobQueue.startAutoSave(10000);
 
-        // 2026-05-15: AUTO-RESUME after SW eviction.
-        // Pre-fix: B6-1/BG-7 persisted the queue across eviction, but
-        // `initialize()` only restored the data — it never called start()
-        // to actually process the restored jobs. Result: after the SW
-        // crashed/eviction mid-scrape, the queue rehydrated as "idle".
-        // The UI still showed "Extracting…" (its own persisted state) and
-        // the user saw progress stuck at N/M forever (e.g. 15/40 → 38%).
-        // Observed today on a 40-business run.
-        //
-        // Heuristic: if there are jobs in the persisted queue, the previous
-        // SW lifetime was in an active scrape — auto-resume. Safe because
-        // saveQueue() only writes when there are pending/in-flight jobs;
-        // a "stopped" scrape leaves an empty queue. Errors swallowed so
-        // a failed start() doesn't break SW init.
+        // Email work auto-resumes at boot, including after a user Stop.
         if (_restoredJobCount > 0) {
             try {
                 logger.info(`[JobQueue] 🔁 Auto-resuming ${_restoredJobCount} restored job(s) after SW boot`);
@@ -735,7 +752,8 @@ function setupQueueCallbacks() {
     };
 
     function recordOutcome(found, failed) {
-        // A queue restored without session counters can still deliver outcomes.
+        if (emailClearing) return;
+        // A retry can still deliver outcomes without an explicit Start.
         if (!emailBatch || emailBatch.finished) {
             const { active, pending, backoff } = jobQueue.getStatus();
             emailBatch = createEmailBatch(active + pending + backoff);
@@ -1847,6 +1865,10 @@ function createEmailBatch(total) {
     };
 }
 
+let emailAdmission = null;
+let emailGeneration = 0;
+let emailClearing = false;
+
 function getEmailQueueStatus() {
     const queue = jobQueue.getStatus();
     if (!emailBatch) return queue;
@@ -1864,6 +1886,7 @@ function finishEmailBatch() {
     if (stats.isPaused || stats.pending || stats.active || stats.backoff) return;
     if (emailBatch.processed !== emailBatch.total) return;
     emailBatch.finished = true;
+    _schedulePersistEmailProgress(true);
     _stopPhase2Heartbeat();
     stopKeepAlive('email-scraping');
     broadcastMessage({
@@ -1875,7 +1898,7 @@ function finishEmailBatch() {
 async function startEmailScraping() {
     // S6: synchronous check-and-set BEFORE any await — an async check here
     // would be theater (the concurrent second start lands in the same tick).
-    if (_emailStartInFlight) {
+    if (_emailStartInFlight || emailClearing) {
         const queueStatus = getEmailQueueStatus();
         logger.warn(`Email scraping start already in flight — second start rejected (S6). ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
         return { status: 'already_running', batchId: queueStatus.batchId, pending: queueStatus.pending, active: queueStatus.active };
@@ -1918,7 +1941,9 @@ async function startEmailScraping() {
             return { status: 'resumed', batchId: resumedStatus.batchId, pending: resumedStatus.pending, active: resumedStatus.active };
         }
 
+        const generation = emailGeneration;
         const targets = await getBusinessesForEmailScraping();
+        if (generation !== emailGeneration) return { status: 'no_targets', count: 0 };
         const validTargets = [], invalidTargets = [];
         for (const business of targets) {
             (isValidScrapableUrl(business.website) ? validTargets : invalidTargets).push(business);
@@ -1926,12 +1951,14 @@ async function startEmailScraping() {
         const batch = createEmailBatch(validTargets.length);
         emailBatch = batch;
         currentBusinessName = '';
-        _schedulePersistEmailProgress();
+        emailAdmission = { valid: validTargets, invalid: invalidTargets, queued: 0, recorded: 0 };
+        _schedulePersistEmailProgress(true);
         if (!batch.total) {
             if (invalidTargets.length) {
                 startKeepAlive('email-scraping');
                 await addJobsInBatches(validTargets, invalidTargets, batch);
             } else {
+                emailAdmission = null;
                 batch.producerClosed = true;
                 finishEmailBatch();
             }
@@ -1957,6 +1984,7 @@ async function startEmailScraping() {
             logger.warn('[OFFSCREEN] Setup failed, will use direct parsing fallback:', setupErr instanceof Error ? setupErr.message : String(setupErr));
         }
 
+        if (batch !== emailBatch) return { status: 'no_targets', count: 0 };
         if (!jobQueue.isPaused) _startPhase2Heartbeat();
         addJobsInBatches(validTargets, invalidTargets, batch);
         return {
@@ -1985,15 +2013,17 @@ async function startEmailScraping() {
  * The first block enters the queue synchronously unless paused.
  */
 async function addJobsInBatches(validTargets, invalidTargets, batch) {
+    const admission = emailAdmission;
     const size = 10;
     // Keep the cursor in this producer across Stop. Resume wakes the same
     // loop, including when all admitted jobs have already drained.
     for (let i = 0; i < validTargets.length; i += size) {
-        while (jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
+        while (batch === emailBatch && jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
         if (batch !== emailBatch) return;
         const block = validTargets.slice(i, i + size);
         block.forEach(addEmailJob);
-        const queued = i + block.length;
+        admission.queued = i + block.length;
+        const queued = batch.total - validTargets.length + admission.queued;
         broadcastMessage({
             action: 'queue_progress',
             payload: { queued, total: batch.total, message: `Queued ${queued}/${batch.total} jobs...` }
@@ -2002,20 +2032,26 @@ async function addJobsInBatches(validTargets, invalidTargets, batch) {
     }
 
     for (const business of invalidTargets) {
-        while (jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
+        while (batch === emailBatch && jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
         if (batch !== emailBatch) return;
         try {
-            const key = await updateExistingBusiness(business.googleMapsUrl, current =>
+            admission.pendingSkip = updateExistingBusiness(business.googleMapsUrl, current =>
                 current.website === business.website ? buildInvalidUrlSkipUpdate() : null);
+            const key = await admission.pendingSkip;
             if (key) batch.skipped++;
         } catch (error) {
             batch.skipErrors++;
             logger.warn('Failed to record excluded website', error);
         }
+        if (batch !== emailBatch) return;
+        admission.recorded++;
+        _schedulePersistEmailProgress();
     }
 
     if (batch !== emailBatch) return;
+    emailAdmission = null;
     batch.producerClosed = true;
+    _schedulePersistEmailProgress();
     if (batch.total) broadcastMessage({ action: 'queue_ready', payload: { count: batch.total } });
     finishEmailBatch();
 }
@@ -2034,6 +2070,7 @@ function yieldToMainThread() {
 function stopEmailScraping() {
     jobQueue.requestCancellation();
     jobQueue.pause();
+    _schedulePersistEmailProgress(true);
     stopKeepAlive('email-scraping');
     _stopPhase2Heartbeat();  // UX-1: stop heartbeat on user-requested pause
     logger.info('Email scraping paused');
@@ -2447,18 +2484,17 @@ async function getStatsWithQueue() {
  */
 async function clearAllData() {
     try {
+        await clearEmailQueue();
         await clearAllBusinesses();
         await clearDetailTargets().catch(error => logger.warn('[ENRICH] clear targets:', error));
-
-        // Also clear in-memory cache if any (though we rely on DB mostly)
-        // Reset job queue
-        jobQueue.clear();
 
         logger.info('All data cleared from database and queue');
         return { status: 'cleared' };
     } catch (error) {
         logger.error('Failed to clear data:', error);
         throw error;
+    } finally {
+        emailClearing = false;
     }
 }
 
@@ -2536,25 +2572,8 @@ async function factoryReset(resetSource) {
     logger.info('🔴 FACTORY RESET INITIATED');
 
     try {
-        // ═══════════════════════════════════════════════════════════════════════════
-        // C3-002 FIX: Factory Reset Await - Ensure all operations complete
-        // ─────────────────────────────────────────────────────────────────────────────
-        // Problem: Previously jobQueue.stop() was NOT awaited, causing:
-        // - Active jobs might continue during reset
-        // - Data could be partially cleared
-        // - User thinks reset is done but old data persists
-        // 
-        // Solution: Await stop() to ensure all active jobs complete before clearing
-        // ═══════════════════════════════════════════════════════════════════════════
-
-        // Step 1: Stop any active scraping - AWAIT required!
         logger.info('[RESET] Step 1: Stopping active jobs...');
-        if (jobQueue) {
-            await jobQueue.stop();  // C3-002 FIX: Was missing await - stop() is async!
-            jobQueue.clear();       // clear() is sync, no await needed
-            // FIX: Reset isPaused flag so new jobs can auto-start after reset
-            jobQueue.isPaused = false;
-        }
+        await clearEmailQueue();
         stopKeepAliveAll();
 
         // Step 2: Clear businesses from database first.
@@ -2602,9 +2621,7 @@ async function factoryReset(resetSource) {
 
         // Step 7: Reset in-memory state
         logger.info('[RESET] Step 7: Resetting in-memory state...');
-        emailBatch = null;
         currentBusinessName = '';
-        _schedulePersistEmailProgress();  // BG-4: persist the cleared state
 
         // BUG-016 FIX: Reset Statistics and SessionPool singletons
         logger.info('[RESET] Step 7b: Resetting Statistics singleton...');
@@ -2686,6 +2703,8 @@ async function factoryReset(resetSource) {
             status: 'error',
             error: serializeError(error)
         };
+    } finally {
+        emailClearing = false;
     }
 }
 
