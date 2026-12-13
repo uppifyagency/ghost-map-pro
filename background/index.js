@@ -355,7 +355,7 @@ async function initialize() {
         await initDB();
         logger.info('Database initialized successfully');
 
-        await loadSettings();
+        const savedMaxConcurrent = await loadSettings();
         logger.info('Settings loaded successfully');
 
         // BUG-1 NEW-2 (PR #73): retroactive cleanup of webhooks registered
@@ -433,18 +433,11 @@ async function initialize() {
         // getAutoScaler() with NO options (pure accessor).
         const autoScaler = configureAutoScaler({
             minConcurrency: 1,
-            maxConcurrency: CONFIG.rateLimits.emailScraping.maxConcurrent || 5,
-            desiredConcurrency: 3,
+            maxConcurrency: savedMaxConcurrent ?? (CONFIG.rateLimits.emailScraping.maxConcurrent || 5),
+            desiredConcurrency: savedMaxConcurrent ?? 3,
             successRateThresholdUp: 0.85,
             successRateThresholdDown: 0.6
         });
-        // Forensic #10: loadSettings() ran BEFORE this authoritative configure
-        // (it must — rate-limit settings feed jobQueue early), so re-apply the
-        // user's persisted concurrency on top of the design default (desired 3).
-        // jobQueue.maxConcurrent carries the clamped persisted value when set.
-        if (jobQueue && Number.isFinite(jobQueue.maxConcurrent) && jobQueue.maxConcurrent >= 1) {
-            autoScaler.setConcurrency(jobQueue.maxConcurrent);
-        }
         logger.info(`AutoScaler initialized (authoritative): ${autoScaler.toString()}`);
 
         // CRAWLEE PHASE 3.3: Initialize JobQueue with persistence
@@ -667,7 +660,7 @@ function clampSetting(name, rawValue) {
 }
 
 /**
- * Load settings from storage
+ * Return the saved ceiling separately from the queue's initial concurrency.
  */
 async function loadSettings() {
     try {
@@ -693,12 +686,10 @@ async function loadSettings() {
             // persisted setting was write-only across SW restarts. Clamp via
             // the shared SETTINGS_LIMITS (M9); setConcurrency re-clamps into
             // the scaler's own [min,max] anyway (defense in depth).
-            if (userSettings.maxConcurrent) {
-                const mc = clampSetting('maxConcurrent', userSettings.maxConcurrent);
-                if (mc !== null) {
-                    jobQueue.maxConcurrent = mc;
-                    try { getAutoScaler().setConcurrency(mc); } catch { /* scaler not ready: initialize() applies authoritative config */ }
-                }
+            const mc = userSettings.maxConcurrent ? clampSetting('maxConcurrent', userSettings.maxConcurrent) : null;
+            if (mc !== null) {
+                jobQueue.maxConcurrent = mc;
+                try { getAutoScaler().setConcurrency(mc); } catch { /* scaler not ready: initialize() applies authoritative config */ }
             }
 
             // Update rate limiting (approximate since we use Gaussian).
@@ -727,6 +718,7 @@ async function loadSettings() {
             }
 
             logger.info(`Settings loaded: ${JSON.stringify(userSettings)}`);
+            return mc;
         }
     } catch (error) {
         logger.error('Failed to load settings:', error);
@@ -1224,11 +1216,9 @@ async function handleMessage(message, sender) {
                                 logger.warn(`[SETTINGS] maxConcurrent ${s.maxConcurrent} clamped to ${validMC} (valid: ${SETTINGS_LIMITS.maxConcurrent.min}-${SETTINGS_LIMITS.maxConcurrent.max})`);
                             }
                             jobQueue.maxConcurrent = validMC;
-                            // Forensic #10: actually DRIVE the live scaler — this is the
-                            // value the run loop reads (autoScaler.getConcurrency()).
-                            // Without this the slider was a no-op that logged "success".
+                            // Keep the target and ceiling together, including on scaler reset.
                             try {
-                                getAutoScaler().setConcurrency(validMC);
+                                getAutoScaler().reconfigure({ maxConcurrency: validMC, desiredConcurrency: validMC });
                             } catch (e) {
                                 logger.warn(`[SETTINGS] could not apply maxConcurrent to AutoScaler: ${e?.message || e}`);
                             }

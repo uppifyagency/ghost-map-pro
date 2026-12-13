@@ -86,6 +86,8 @@ export class JobQueue {
         // AUDIT FIX #8: Gaussian delay parameters
         this.meanDelayMs = CONFIG.rateLimits.emailScraping.meanDelayMs;
         this.jitterStdDev = CONFIG.rateLimits.emailScraping.jitterStdDev;
+        this._nextDispatchAt = 0;
+        this._wakeDispatch = null;
 
         // Burst limiting (AUDIT FIX #8)
         this.burstLimit = CONFIG.rateLimits.emailScraping.burstLimit;
@@ -336,6 +338,7 @@ export class JobQueue {
      */
     pause() {
         this.isPaused = true;
+        this._wakeDispatch?.();
         this._stoppedByCircuit = false; // F1: user pause overrides any circuit auto-restart
         logger.info('Job queue paused');
     }
@@ -371,6 +374,7 @@ export class JobQueue {
      */
     async stop() {
         this.isPaused = true;
+        this._wakeDispatch?.();
         this.isProcessing = false;
         this._jobsAddedDuringProcessing = false; // M4-BUG1: Reset dirty flag on stop
         this._stoppedByCircuit = false; // F1: a plain stop() is NOT a circuit halt
@@ -627,6 +631,7 @@ export class JobQueue {
             this._unpersistActiveJob(id);
         }
         this.queue = [];
+        this._wakeDispatch?.();
         // M12: explicit clear wipes the dedup index — every canonicalUrl is
         // immediately enqueueable again. In-flight active jobs release their
         // (now unmapped) key via the id-guarded _unindexJob in finally.
@@ -644,16 +649,27 @@ export class JobQueue {
         if (this.testMode) return 0; // No delay in test mode
 
         // Use Box-Muller transform for Gaussian distribution
-        const u1 = Math.random();
+        const u1 = 1 - Math.random(); // Box-Muller requires a nonzero logarithm argument.
         const u2 = Math.random();
         const z0 = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
 
         // Apply mean and standard deviation
         const delay = z0 * this.jitterStdDev + this.meanDelayMs;
 
-        // FIX: Reduced min from 2000 to 500ms, max from 20000 to 5000ms
-        // Previous values were too aggressive and blocked parallel execution
-        return Math.max(500, Math.min(5000, delay));
+        return Math.max(500, delay);
+    }
+
+    // The processing loop holds the mutex. Wake it on Stop so resume can acquire it.
+    _waitForDispatch(ms) {
+        return new Promise(resolve => {
+            const wake = () => {
+                clearTimeout(timer);
+                this._wakeDispatch = null;
+                resolve();
+            };
+            const timer = setTimeout(wake, ms);
+            this._wakeDispatch = wake;
+        });
     }
 
     /**
@@ -769,19 +785,21 @@ export class JobQueue {
                         continue;
                     }
 
+                    // Space starts, including jobs added after an idle gap. Never wait on an empty queue.
+                    const remaining = this._nextDispatchAt - Date.now();
+                    if (this.queue.length && remaining > 0) {
+                        await this._waitForDispatch(remaining);
+                        continue;
+                    }
+
                     // AUDIT FIX #8: Burst limiting check
-                    if (this.requestsInBurst >= this.burstLimit) {
+                    if (this.queue.length && this.requestsInBurst >= this.burstLimit) {
                         const timeSinceBurst = Date.now() - this.lastBurstReset;
                         if (timeSinceBurst < this.burstCooldownMs) {
                             const waitTime = this.burstCooldownMs - timeSinceBurst;
                             logger.info(`[QUEUE] Burst limit reached, cooling down for ${Math.round(waitTime / 1000)}s`);
-                            await sleep(waitTime);
-                            // F4 (ATP 2026-07-17): a stop()/pause() during the (up to
-                            // 15s) burst cooldown must not be overrun. Without this
-                            // the loop falls straight through to shift()+dispatch and
-                            // runs one extra job after Stop — the top-of-loop guard
-                            // only re-checks at the NEXT iteration, too late.
-                            if (this.isPaused) break;
+                            await this._waitForDispatch(waitTime);
+                            continue;
                         }
                         // Reset burst counter
                         this.requestsInBurst = 0;
@@ -852,6 +870,7 @@ export class JobQueue {
                     const attemptToken = {};
                     job._activeAttemptToken = attemptToken;
                     job.startedAt = Date.now();
+                    this._nextDispatchAt = job.startedAt + Math.round(this._getGaussianDelay());
                     job.lastStep = null;
                     this.activeJobs.set(job.id, job);
 
@@ -861,11 +880,6 @@ export class JobQueue {
 
                     // Execute job (async, runs in background)
                     this._executeJob(job, attemptToken);
-
-                    // AUDIT FIX #8: Gaussian delay for natural timing
-                    const delay = this._getGaussianDelay();
-                    logger.debug(`[QUEUE] Waiting ${Math.round(delay)}ms before next job (Gaussian jitter)`);
-                    await sleep(delay);
                 }
             } catch (error) {
                 logger.error('[QUEUE] Processing error:', error);
