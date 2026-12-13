@@ -8,25 +8,9 @@
  * scraping had no equivalent. Post-S6 a duplicate Start gets
  * `already_running`, but the UI stays incoherent (Idle while jobs run).
  *
- * CONTRACT (post-fix):
- *   1. initialize() queries the EXISTING pure-query action `get_queue_status`
- *      (background/index.js case 'get_queue_status' → jobQueue.getStatus())
- *      through the shared B10-3 wrapper window.sendMessageWithTimeout with an
- *      explicit bounded timeout (< the 15s default, so a hung SW cannot
- *      stall listener registration).
- *   2. active run = (pending + active + backoff) > 0 AND isPaused !== true:
- *        • backoff counts as live work (R2-F1: retry-backoff jobs are
- *          neither pending nor active);
- *        • a user "Stop" is jobQueue.pause() with jobs left in the queue
- *          (SW stopEmailScraping) — pending>0 + isPaused=true must stay Idle.
- *   3. On active run: state.isExtractingEmails=true + updateEmailExtractionUI(true)
- *      (Start disabled, Stop enabled, statusText 'Extracting', shimmer on).
- *   4. Race vs push: the resync is awaited BEFORE
- *      chrome.runtime.onMessage.addListener(handleBackgroundMessage), so a
- *      fresher push (email_scraping_finished) always lands after the resync
- *      and can never be overwritten by a stale resync response.
- *   5. SW unreachable / MESSAGE_TIMEOUT ⇒ default Idle, initialize() resolves
- *      (no hang, no error-boundary body wipe) — pre-fix behavior preserved.
+ * Reopen with one bounded queue read. Events received during initialization
+ * outrank older snapshots. The same polling loop repairs a missed finish.
+ * A user pause survives reopening until the user clicks Resume.
  *
  * Loads the REAL ui/sidepanel.js headless (s11 stub-DOM convention: classic
  * script imported as ESM; document/chrome/window stubbed; DOMContentLoaded
@@ -158,6 +142,8 @@ globalThis.document = {
 const events = [];        // ordered log: send / resolve / listener-added
 const wrapperCalls = [];  // {msg, timeoutMs}
 const rawCalls = [];      // raw chrome.runtime.sendMessage — must stay empty
+let polls = [];
+globalThis.setInterval = (fn, ms) => { if (ms === 3000) polls.push(fn); return polls.length; };
 let backgroundListeners = []; // handleBackgroundMessage instances
 
 // Per-action response table; values are functions () => response | throw
@@ -213,6 +199,7 @@ const resetScenario = () => {
     events.length = 0;
     wrapperCalls.length = 0;
     rawCalls.length = 0;
+    polls = [];
     backgroundListeners = [];
     responses = defaultResponses();
     bodyWiped = false;
@@ -284,7 +271,10 @@ resetScenario();
 responses.get_queue_status = () => ({ pending: 5, queued: 5, active: 0, backoff: 0, failed: 0, isProcessing: false, isPaused: true, circuitOpen: false, stats: {} });
 await fireInit();
 ok('m16k paused run NOT resynced as active', statusText.textContent !== 'Extracting');
-eq('m16l Start button stays enabled while paused', emailBtn.disabled, false);
+eq('m16l Resume stays enabled while paused', emailBtn.disabled, false);
+ok('pause offers Resume', /Resume/.test(emailBtn.innerHTML));
+ok('reopening never starts or resumes work', !wrapperCalls.some(({msg}) =>
+    ['start_email_scraping', 'resume_email_scraping'].includes(msg.action)));
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SCENARIO 4 — ACTIVE run (pending+active>0) ⇒ UI restored to running.
@@ -300,22 +290,10 @@ eq('m16o Stop button enabled', stopEmailBtn.disabled, false);
 eq('m16p progress label shows the run', emailProgressLabel.textContent, 'Extracting emails...');
 ok('m16q shimmer active', emailShimmer.parentElement.classList.contains('active'));
 
-// Race ordering (contract #4): the resync get_queue_status must SETTLE before
-// handleBackgroundMessage is registered — otherwise a push arriving in the
-// window could be overwritten by the stale resync response.
-{
-    const firstListener = events.findIndex(e => e.type === 'listener-added');
-    const resyncSettles = events
-        .map((e, i) => ({ ...e, i }))
-        .filter(e => (e.type === 'resolve' || e.type === 'reject')
-            && e.action === 'get_queue_status'
-            && e.timeoutMs !== undefined); // explicit bounded timeout marks the resync call
-    ok('m16r resync call uses an explicit bounded timeout (< 15s wrapper default)',
-        resyncSettles.length >= 1 && resyncSettles.every(e => e.timeoutMs < 15000));
-    ok('m16s resync settles BEFORE handleBackgroundMessage registration (no stale-overwrite window)',
-        firstListener !== -1 && resyncSettles.length >= 1
-        && resyncSettles[0].i < firstListener);
-}
+const reads = wrapperCalls.filter(c => c.msg.action === 'get_queue_status');
+ok('m16r one bounded queue read', reads.length === 1 && reads[0].timeoutMs < 15000);
+eq('m16s listen before the first read', events[0]?.type, 'listener-added');
+eq('one stats timer', polls.length, 1);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SCENARIO 5 — push after resync wins: email_scraping_finished flips the
@@ -326,6 +304,7 @@ console.log('\n━━━ Scenario 5: fresher push wins over resync ━━━');
     const listener = backgroundListeners[backgroundListeners.length - 1];
     ok('m16t background listener captured', typeof listener === 'function');
     if (typeof listener === 'function') {
+        responses.get_queue_status = defaultResponses().get_queue_status;
         listener({ type: 'email_scraping_finished', payload: { found: 7 } }, {}, () => { });
         await tick();
         eq('m16u push flipped UI back to Idle', statusText.textContent, 'Idle');
@@ -347,25 +326,36 @@ eq('m16x backoff-only run resynced as Extracting', statusText.textContent, 'Extr
 eq('m16y Start button disabled during backoff window', emailBtn.disabled, true);
 
 // ═══════════════════════════════════════════════════════════════════════════
-// STATIC pins — resync wired in source, before the listener registration
-// ═══════════════════════════════════════════════════════════════════════════
-console.log('\n━━━ Static pins: ui/sidepanel.js + SW routing ━━━');
+responses.get_queue_status = () => ({ producerClosed: false, pending: 0, active: 0 });
+await polls[0]();
+eq('open admission keeps Start disabled', emailBtn.disabled, true);
+responses.get_queue_status = defaultResponses().get_queue_status;
+await polls[0]();
+eq('poll repairs a missed finish', statusText.textContent, 'Idle');
+
+for (const slow of ['get_queue_status', 'get_website_extraction_status']) {
+    resetScenario();
+    const gate = Promise.withResolvers();
+    responses[slow] = () => gate.promise;
+    const init = fireInit();
+    await tick();
+    const push = (action, payload) => backgroundListeners.forEach(fn => fn({ action, payload }, {}, () => {}));
+    responses[slow] = () => undefined;
+    push('email_scraping_finished', { status: 'completed', total: 2, processed: 2, found: 1 });
+    push('website_extraction_finished', { runId: slow, outcome: 'completed', current: 3, total: 3, found: 3 });
+    eq('finish visible before release of ' + slow, getEl('emailProgressStats').textContent, '2 / 2');
+    gate.resolve({ isRunning: true, runId: slow, pending: 2, current: 1, total: 3 });
+    await init;
+    await tick();
+    eq('stale read cannot reactivate email ' + slow, statusText.textContent, 'Idle');
+    eq('stale read cannot reactivate sites ' + slow, getEl('extractWebsitesBtn').disabled, false);
+    eq('site finish survives ' + slow, getEl('websiteProgressStats').textContent, '3 / 3');
+}
+
 const src = readFileSync(resolve(root, 'ui/sidepanel.js'), 'utf8');
 const bgSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');
-
 ok('m16z SW routes get_queue_status as a pure query (getEmailQueueStatus())',
-    /case\s*['"]get_queue_status['"]\s*:\s*\n?\s*return\s+getEmailQueueStatus\(\)/.test(bgSrc));
-ok('m16aa sidepanel resync considers backoff (R2-F1)',
-    /resyncEmailRunState[\s\S]{0,800}backoff/.test(src));
-ok('m16ab sidepanel resync respects isPaused (user Stop must stay Idle)',
-    /resyncEmailRunState[\s\S]{0,800}isPaused/.test(src));
-{
-    const initBody = src.slice(src.indexOf('async function initialize()'));
-    const resyncIdx = initBody.indexOf('resyncEmailRunState');
-    const listenerIdx = initBody.indexOf('chrome.runtime.onMessage.addListener(handleBackgroundMessage)');
-    ok('m16ac initialize() awaits the resync BEFORE registering handleBackgroundMessage',
-        resyncIdx !== -1 && listenerIdx !== -1 && resyncIdx < listenerIdx);
-}
+    /case\s*['"]get_queue_status['"]\s*:\s*return\s+getEmailQueueStatus\(\)/.test(bgSrc));
 ok('m16ad zero raw `await chrome.runtime.sendMessage(` introduced (B10-3 intact)',
     [...src.matchAll(/await\s+chrome\.runtime\.sendMessage\s*\(/g)].length === 0);
 

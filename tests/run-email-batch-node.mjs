@@ -18,6 +18,7 @@ const { JobQueue } = await import('../background/jobQueue.js');
 const read = file => readFileSync(new URL('../background/' + file, import.meta.url), 'utf8');
 const src = read('index.js');
 const producer = src.slice(src.indexOf('let _emailStartInFlight'), src.indexOf('async function scrapeEmailForBusiness('));
+const retryCase = src.slice(src.indexOf("case 'retry_failed_businesses':"), src.indexOf("case 'export_data':"));
 const limiter = src.match(/const BROADCAST_LIMITER = \{[\s\S]*?\n};/)[0];
 const broadcast = src.match(/function broadcastMessage\(message\)[\s\S]*?\n}/)[0];
 const callbacks = src.match(/function setupQueueCallbacks\(\)[\s\S]*?\n}/)[0];
@@ -38,6 +39,7 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
     const deps = {
         jobQueue: q, decideStartAction, getCanonicalDbKey, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
         logger: { debug: noop, info: noop, warn: noop, error: noop },
+        getFailedBusinesses: async () => rows, SKIPPED_INVALID_URL: 'skipped_invalid_url',
         getBusinessesForEmailScraping: async () => rows,
         updateBusinessMerge: save, updateExistingBusiness: save, setupOffscreenDocument: noop,
         startKeepAlive: noop, stopKeepAlive: noop, _schedulePersistEmailProgress: noop,
@@ -54,7 +56,8 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
         ${callbacks}
         ${producer}
         setupQueueCallbacks();
-        return { start: startEmailScraping, stop: stopEmailScraping };
+        async function retry() { switch ('retry_failed_businesses') { ${retryCase} } }
+        return { start: startEmailScraping, stop: stopEmailScraping, retry, status: getEmailQueueStatus };
     `)(...Object.values(deps));
     async function advance(ms = 500) {
         await flush();
@@ -323,4 +326,58 @@ test('the last permanent failure holds new batches only until the idle circuit e
     await f.advance();
     assert.equal(f.calls.filter(key => key === next.googleMapsUrl).length, 1);
     assert.deepEqual(f.ends().map(p => [p.batchId, p.failed]), [[first.batchId, 10], [second.batchId, 0]]);
+});
+
+test('empty Stop before and after no_targets leaves the next Start available', async t => {
+    const rows = [];
+    const f = fixture(t, rows);
+    f.stop();
+    assert.equal((await f.start()).status, 'no_targets');
+    f.stop();
+    rows.push(row(1));
+    assert.equal((await f.start()).status, 'started');
+    await f.advance();
+    assert.deepEqual(f.ends().map(p => p.status), ['no_targets', 'completed']);
+});
+
+test('Retry admits only committed physical rows and keeps a partial batch open', async t => {
+    const key = 'https://www.google.com/maps/place/Legacy?cid=0xab:0x1';
+    const rows = [{ ...row(1), googleMapsUrl: key }, row(2), row(3)];
+    rows.forEach(r => Object.assign(r, { emailScraped: true, scrapeError: 'failure' }));
+    const gate = Promise.withResolvers();
+    const f = fixture(t, rows, { async save(id, patch) {
+        if (id === rows[1].googleMapsUrl) {
+            await gate.promise;
+            throw new DOMException('fixture failure', 'QuotaExceededError');
+        }
+        const current = rows.find(r => r.googleMapsUrl === id);
+        const change = typeof patch === 'function' ? patch(current) : patch;
+        if (!change) return null;
+        Object.assign(current, change);
+        return id;
+    } });
+    const retry = f.retry();
+    await f.advance();
+    const premature = f.ends().length;
+    gate.resolve();
+    const result = await retry;
+    await f.advance();
+    assert.deepEqual(f.calls, [key, rows[2].googleMapsUrl]);
+    assert.equal(premature, 0);
+    assert.deepEqual([result.success, result.partial, result.count, result.failed], [true, true, 2, 1]);
+    assert.equal(rows[1].scrapeError, 'failure');
+    assert.equal(rows[1].emailScraped, true);
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total]), [[2, 2]]);
+});
+
+test('Retry respects Stop and does not clear a single flag', async t => {
+    let writes = 0;
+    const f = fixture(t, [row(1)], { save: () => { writes++; } });
+    f.q.pause();
+    const result = await f.retry();
+    await f.advance();
+    assert.equal(result.success, false);
+    assert.equal(f.status().pauseReason, 'user');
+    assert.equal(writes, 0);
+    assert.deepEqual(f.calls, []);
 });
