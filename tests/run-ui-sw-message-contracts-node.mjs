@@ -35,7 +35,10 @@ const near = (src, anchor, needle, span = 400) => {
 
 console.log('\n=== UI-01: retry_failed_businesses { success, count } / { noFailed } ===');
 // Producer (SW) emits success/count and noFailed.
-ok('SW returns { success: true, count }', indexJs.includes('success: true, count: failedBusinesses.length'));
+// The real producer runs in run-email-batch-node and email-panel-e2e.
+for (const ui of [failedModal, sidepanel]) {
+    ok('Retry reports both counts on partial success', ['partial', 'count', 'failed'].every(key => ui.includes('response.' + key)));
+}
 ok('SW returns { noFailed: true }', indexJs.includes('noFailed: true'));
 // Consumer (failed-modal) reads the SAME shape.
 ok('failed-modal reads response?.success', failedModal.includes('response?.success'));
