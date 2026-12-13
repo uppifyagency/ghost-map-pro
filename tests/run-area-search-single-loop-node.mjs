@@ -107,6 +107,7 @@ test('a finishing loop owns the search until cleanup completes', async t => {
     await tick();
     assert.equal(db.getAllBusinesses.mock.callCount(), 1);
     assert.equal(area.getTurboStatus().isRunning, false);
+    assert.equal(area.getTurboStatus().finishing, true);
     assert.equal((await start()).status, 'already_running');
     closing.resolve([]);
     await finished.promise;
@@ -167,4 +168,29 @@ test('Stop during respawn drains the orphan sweep without opening a batch', asyn
     assert.equal(entries(), 0);
     assert.equal((await start()).status, 'started');
     assert.equal(entries(), 1);
+});
+
+test('Stop survives cleanup and worker restart until a different run starts', async t => {
+    const { area, start, storage } = await fixture(t);
+    const store = {};
+    storage.get = async key => ({ [key]: store[key] });
+    storage.set = async value => Object.assign(store, structuredClone(value));
+    const batch = Promise.withResolvers();
+    db.countBusinesses.mock.mockImplementationOnce(() => batch.promise);
+    const first = await start();
+    const stopping = area.stopTurbo();
+    await tick();
+    batch.resolve(0);
+    await stopping;
+    assert.ok(first.runId);
+    const outcome = area.getTurboStatus().outcome;
+    assert.equal(outcome.runId, first.runId);
+    assert.equal(outcome.reason, 'stopped');
+    const restored = await import('../background/area-search.js?after-stop');
+    await tick();
+    assert.deepEqual(restored.getTurboStatus().outcome, outcome);
+    const next = await restored.startTurboV3({ ...config, city: '45,12' });
+    assert.ok(next.runId);
+    assert.notEqual(next.runId, first.runId);
+    assert.equal(restored.getTurboStatus().outcome?.reason, undefined);
 });
