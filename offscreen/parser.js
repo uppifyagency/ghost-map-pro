@@ -332,22 +332,29 @@ function extractEmails(doc) {
     const emails = new Set();
     const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
-    // Get text content
+    // textContent joins adjacent elements. Separate the link label only for
+    // this read, then restore the document for the other extractors.
+    const recipients = new Set();
+    const separators = [];
+    doc.querySelectorAll('a[href^="mailto:" i]').forEach(link => {
+        const to = link.getAttribute('href').slice(7).split('?')[0];
+        for (const email of to.match(emailRegex) || []) {
+            recipients.add(email.toLowerCase());
+        }
+        const before = doc.createTextNode(' ');
+        const after = doc.createTextNode(' ');
+        link.before(before);
+        link.after(after);
+        separators.push(before, after);
+    });
+
     let textContent = (doc.body?.textContent || '')
         .replace(/\s*\[at\]\s*/gi, '@')
         .replace(/\s*\(at\)\s*/gi, '@')
         .replace(/\s*\[dot\]\s*/gi, '.')
         .replace(/\s*\(dot\)\s*/gi, '.');
 
-    // Also check href attributes for mailto: links
-    const mailtoLinks = doc.querySelectorAll('a[href^="mailto:"]');
-    mailtoLinks.forEach(link => {
-        const href = link.getAttribute('href') || '';
-        const emailMatch = href.replace('mailto:', '').split('?')[0];
-        if (emailMatch && emailMatch.includes('@')) {
-            textContent += ' ' + emailMatch;
-        }
-    });
+    separators.forEach(node => node.remove());
 
     // R7: append Cloudflare-decoded emails to textContent so they flow
     // through the existing dedup/blacklist/cleanTLD pipeline below.
@@ -368,8 +375,10 @@ function extractEmails(doc) {
 
     const matches = textContent.match(emailRegex) || [];
 
+    for (const email of recipients) matches.push(email);
     matches.forEach(email => {
         let clean = email.toLowerCase().trim();
+        const isRecipient = recipients.has(clean);
 
         // BUG-4 / OBS-3 backport: strip Italian CF (16-char) or P.IVA
         // (11-digit) prefix that DOM-text concatenation may have fused
@@ -397,13 +406,13 @@ function extractEmails(doc) {
         // The emailRegex can over-capture text after the TLD (e.g., "gmail.comContattaci")
         // This regex extracts just the valid email by matching up to a known TLD
         // TLDs are ordered by LENGTH DESC to prevent .com → .co truncation!
-        const multiExtMatch = clean.match(/^(.+@[a-zA-Z0-9.-]+\.(?:info|name|mobi|tech|shop|site|online|store|com|org|net|edu|gov|biz|pro|app|dev|it|de|fr|es|nl|ch|at|be|uk|eu|us|ca|io|co|me|tv))(?:[^a-zA-Z].*)?$/i);
+        const multiExtMatch = !isRecipient && clean.match(/^(.+@[a-zA-Z0-9.-]+\.(?:info|name|mobi|tech|shop|site|online|store|com|org|net|edu|gov|biz|pro|app|dev|it|de|fr|es|nl|ch|at|be|uk|eu|us|ca|io|co|me|tv))(?:[^a-zA-Z].*)?$/i);
         if (multiExtMatch && multiExtMatch[1]) {
             clean = multiExtMatch[1];
         }
 
         // Clean corrupted TLD suffix (backup for edge cases)
-        clean = cleanTLD(clean);
+        if (!isRecipient) clean = cleanTLD(clean);
 
         // Skip image files
         if (clean.endsWith('.png') || clean.endsWith('.jpg') || clean.endsWith('.gif')) {

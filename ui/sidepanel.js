@@ -174,9 +174,11 @@ const elements = {
     closeSettingsBtn: document.getElementById('closeSettingsBtn'),
     cancelSettingsBtn: document.getElementById('cancelSettingsBtn'),
     saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-    settingRateLimit: document.getElementById('settingRateLimit'),
-    settingMaxConcurrent: document.getElementById('settingMaxConcurrent'),
-    settingTimeout: document.getElementById('settingTimeout'),
+    generalSettings: {
+        rateLimit: document.getElementById('settingRateLimit'),
+        maxConcurrent: document.getElementById('settingMaxConcurrent'),
+        timeout: document.getElementById('settingTimeout')
+    },
     tabBtns: document.querySelectorAll('.tab-btn'),
     tabContents: document.querySelectorAll('.tab-content')
 };
@@ -233,7 +235,7 @@ async function initialize() {
         chrome.runtime.onMessage.addListener(handleBackgroundMessage);
         setupEventListeners();
         void syncWebsiteRun();
-        await Promise.all([loadStats(), loadSettings()]);
+        await loadStats();
 
         // Start periodic stats refresh
         // UI-004 FIX: Store interval ID for cleanup
@@ -1394,61 +1396,49 @@ function stopLiveStatsPolling() {
 // ============================================
 // SETTINGS MODAL
 // ============================================
-function openSettings() {
-    elements.settingsModal.style.display = 'flex';
+async function openSettings() {
+    try {
+        const stored = await chrome.storage.local.get(['ghostMapSettings', 'userSettings']);
+        const settings = stored.ghostMapSettings ?? stored.userSettings;
+        for (const [key, input] of Object.entries(elements.generalSettings)) {
+            const raw = settings?.[key];
+            const value = raw ? parseInt(raw) : NaN;
+            input.value = Number.isFinite(value)
+                ? Math.max(input.min, Math.min(input.max, value))
+                : input.defaultValue;
+        }
+        elements.settingsModal.style.display = 'flex';
+    } catch (error) {
+        console.error('[GhostMap] Failed to load settings:', error);
+        showToast('Failed to load settings', 'error');
+    }
 }
 
 function closeSettings() {
     elements.settingsModal.style.display = 'none';
 }
 
-async function loadSettings() {
-    try {
-        const result = await chrome.storage.local.get(['ghostMapSettings', 'ghostmap_feature_flags']);
-
-        // SYNC FIX: Defaults now match lib/config.js exactly
-        // CONFIG.rateLimits.emailScraping = { maxConcurrent: 5, timeout: 30000, meanDelayMs: 1200 }
-        // rateLimit = 60000 / meanDelayMs ≈ 50 (but UI had 12 as safe default)
-        const CONFIG_DEFAULTS = {
-            rateLimit: 12,       // UI safe default (requests per minute)
-            maxConcurrent: 5,    // Matches CONFIG.rateLimits.emailScraping.maxConcurrent
-            timeout: 30          // Matches CONFIG.rateLimits.emailScraping.timeout / 1000
-        };
-
-        // Load General tab settings - use CONFIG_DEFAULTS as fallbacks
-        if (result.ghostMapSettings) {
-            elements.settingRateLimit.value = result.ghostMapSettings.rateLimit || CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = result.ghostMapSettings.maxConcurrent || CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = result.ghostMapSettings.timeout || CONFIG_DEFAULTS.timeout;
-        } else {
-            // No saved settings - apply CONFIG defaults to UI
-            elements.settingRateLimit.value = CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = CONFIG_DEFAULTS.timeout;
-        }
-    } catch (error) {
-        console.error('[GhostMap] Failed to load settings:', error);
-    }
-}
-
 async function saveSettings() {
-    try {
-        // General settings
-        const settings = {
-            rateLimit: parseInt(elements.settingRateLimit.value),
-            maxConcurrent: parseInt(elements.settingMaxConcurrent.value),
-            timeout: parseInt(elements.settingTimeout.value)
-        };
-        // Save general settings
-        await chrome.storage.local.set({ ghostMapSettings: settings });
-        // Notify background to apply settings
-        await sendMessageWithTimeout({ action: 'update_settings', settings });
+    const settings = {};
+    for (const [key, input] of Object.entries(elements.generalSettings)) {
+        if (!input.reportValidity()) return;
+        settings[key] = input.valueAsNumber;
+    }
 
+    elements.saveSettingsBtn.disabled = true;
+    try {
+        const response = await sendMessageWithTimeout({ action: 'update_settings', settings, persist: true });
+        if (response?.status !== 'updated' || response.applied !== true || response.persisted !== true) {
+            showToast('Failed to save settings', 'error');
+            return;
+        }
         closeSettings();
         showToast('Settings saved', 'success');
     } catch (error) {
         console.error('[GhostMap] Failed to save settings:', error);
         showToast('Failed to save settings', 'error');
+    } finally {
+        elements.saveSettingsBtn.disabled = false;
     }
 }
 
@@ -2093,48 +2083,103 @@ window.GhostMapUI = {
                 if (chrome?.storage?.local) {
                     const a = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
                     const cfg = a[STORAGE_KEY] || {};
-                    if (enabledEl) enabledEl.checked = !!cfg.enabled;
-                    if (endpointEl) endpointEl.value = cfg.endpoint || 'http://localhost:8787/api/sync';
+                    if (enabledEl) enabledEl.checked = cfg.enabled === true;
+                    if (endpointEl) endpointEl.value = cfg.endpoint ?? 'http://localhost:8787/api/sync';
                     if (tokenEl) tokenEl.value = a[AUTH_KEY]?.token || '';
                 }
             } catch (e) { console.warn('[Opportuni] restore failed', e); }
         };
         restore();
 
-        const persist = async () => {
-            if (!chrome?.storage?.local) return;
-            await chrome.storage.local.set({
-                [STORAGE_KEY]: {
-                    enabled: !!enabledEl?.checked,
-                    endpoint: endpointEl?.value || ''
+        const persist = el => {
+            const local = chrome.storage.local;
+            const token = tokenEl.value.trim();
+            const enabled = enabledEl.checked;
+            const endpoint = endpointEl.value.trim();
+            // Serialize field edits across panels, including the last change on blur before Sync.
+            return navigator.locks.request(STORAGE_KEY, async () => {
+                if (el === tokenEl) {
+                    return token ? local.set({ [AUTH_KEY]: { token, savedAt: Date.now() } }) : local.remove(AUTH_KEY);
                 }
+                const current = (await local.get(STORAGE_KEY))[STORAGE_KEY];
+                await local.set({ [STORAGE_KEY]: {
+                    enabled: el === enabledEl ? enabled : current?.enabled === true,
+                    endpoint: el === endpointEl ? endpoint : current?.endpoint ?? endpoint
+                } });
             });
-            if (tokenEl?.value) {
-                await chrome.storage.local.set({
-                    [AUTH_KEY]: { token: tokenEl.value, savedAt: Date.now() }
-                });
-            } else {
-                await chrome.storage.local.remove(AUTH_KEY);
-            }
         };
 
-        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', persist));
+        const fields = [enabledEl, endpointEl, tokenEl];
+        const saves = new Map();
+        const saveError = 'Salvataggio non riuscito. Correggi il campo e riprova.';
+        fields.forEach(el => el?.addEventListener('change', () => {
+            const save = persist(el).then(() => true, () => {
+                statusEl.textContent = saveError;
+                return false;
+            });
+            saves.set(el, save);
+            return save;
+        }));
 
         syncBtn?.addEventListener('click', async () => {
+            syncBtn.disabled = true;
+            tokenEl.disabled = endpointEl.disabled = true;
             if (statusEl) statusEl.textContent = 'Sync in corso...';
             try {
                 if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
-                await persist();
+                if ((await Promise.all(saves.values())).includes(false)) {
+                    statusEl.textContent = saveError;
+                    return;
+                }
+                const saved = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
+                const { enabled, endpoint } = saved[STORAGE_KEY] || {};
+                if (!enabledEl.checked || enabled !== true) {
+                    enabledEl.checked = false;
+                    statusEl.textContent = 'Sync disattivata';
+                    return;
+                }
+                const token = saved[AUTH_KEY]?.token;
+                if (!token?.trim()) {
+                    tokenEl.value = '';
+                    statusEl.textContent = 'Token mancante';
+                    return;
+                }
+                if (token !== tokenEl.value.trim()) {
+                    statusEl.textContent = 'Token cambiato. Ricarica il pannello o reinserisci il token.';
+                    return;
+                }
+                if (!endpoint || endpoint !== endpointEl.value.trim()) {
+                    endpointEl.value = endpoint || '';
+                    statusEl.textContent = 'Verifica la destinazione e riprova';
+                    return;
+                }
+                const destination = new URL(endpoint);
+                if (destination.username || destination.password) {
+                    statusEl.textContent = 'Usa una destinazione senza credenziali nell’URL';
+                    return;
+                }
+                if (!confirm(`Inviare i metadati senza email, telefono o social a ${destination.href}?`)) {
+                    statusEl.textContent = 'Sync annullata';
+                    return;
+                }
+                const snapshotId = `gmp-${crypto.randomUUID()}`;
+                const key = `opportuni_sync_${snapshotId}`;
+                const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+                await chrome.storage.session.set({ [key]: { endpoint, tokenHash: String(new Uint8Array(digest)) } });
                 const resp = await sendMessageWithTimeout({
                     action: 'sync_to_opportuni',
                     payload: {
-                        snapshotId: `gmp-${Date.now()}`,
+                        snapshotId,
                         coverageComplete: false,
                         businesses: []
                     }
+                }).catch(async error => {
+                    await chrome.storage.session.remove(key);
+                    throw error;
                 });
                 if (resp?.skipped) {
                     statusEl.textContent = `⏭ Skipped: ${resp.reason || 'unknown'}`;
+                    await restore();
                 } else if (resp?.success) {
                     statusEl.textContent = '✅ Sync OK';
                 } else {
@@ -2142,6 +2187,9 @@ window.GhostMapUI = {
                 }
             } catch (e) {
                 if (statusEl) statusEl.textContent = `❌ ${e.message}`;
+            } finally {
+                tokenEl.disabled = endpointEl.disabled = false;
+                syncBtn.disabled = false;
             }
         });
     });
