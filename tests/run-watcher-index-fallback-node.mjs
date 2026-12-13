@@ -31,7 +31,7 @@
  *      no crash, other fields intact
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
@@ -39,6 +39,9 @@ import vm from 'node:vm';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WATCHER_SRC = join(__dirname, '..', 'content', 'gmb', 'maps-state-watcher.js');
 const FIXTURE = join(__dirname, 'runtime', 'fixtures', 'maps-jspb-pizzerie-milano-2026-05-29.json');
+// Private Maps capture, gitignored (real businesses). Sections 0-3 use inline
+// synthetic records and always run; 4-5 need the capture and SKIP without it.
+const HAS_FIXTURE = existsSync(FIXTURE);
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -198,7 +201,7 @@ console.log('\n[W1] index fallback-chains + drift ledger — RED contract\n');
 
 // ── 4. Property test on the REAL fixture: any single-index deletion recovers
 //       or nulls — NEVER ships a type-wrong value.
-{
+if (HAS_FIXTURE) {
     const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8'));
     const raw = fixture.jspb;
     const parsed = JSON.parse(raw.slice(raw.indexOf('\n') + 1));
@@ -240,7 +243,7 @@ console.log('\n[W1] index fallback-chains + drift ledger — RED contract\n');
 
 // ── 5. Fault-injection on the REAL fixture: delete [4][7] → rating null,
 //       no crash, other fields intact.
-{
+if (HAS_FIXTURE) {
     const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8'));
     const raw = fixture.jspb;
     const parsed = JSON.parse(raw.slice(raw.indexOf('\n') + 1));
@@ -278,5 +281,9 @@ if (failed > 0) {
     console.log('\nFAILURES:');
     failures.forEach(f => console.log('  - ' + f));
     process.exit(1);
+}
+if (!HAS_FIXTURE) {
+    console.log(`\nSKIP: sections 4-5, private fixture absent (${FIXTURE}); sections 0-3 passed.`);
+    process.exit(77);
 }
 console.log('\nAll W1 fallback-chain + ledger assertions passed.');
