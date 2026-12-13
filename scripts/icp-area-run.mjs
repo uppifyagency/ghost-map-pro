@@ -306,9 +306,7 @@ const sendMessage = payload =>
     `chrome.runtime.sendMessage(${JSON.stringify(payload)})`;
 
 /**
- * getTurboStatus() exposes only isRunning/isPaused/stats. The batch and search
- * counters live in the session-backed TURBO_STATE mirror, readable from any
- * trusted extension context, so progress needs no production-code change.
+ * The worker owns the outcome. Session counters are only for progress logs.
  */
 const PROGRESS_EXPR = `(async () => {
   const st = await chrome.runtime.sendMessage({ action: 'get_area_search_status' });
@@ -588,7 +586,7 @@ async function main() {
 
     if (cfg.skipSourcing) {
         log('phase1      ', 'skipped by --skipSourcing 1');
-        await runPhase2AndExport(cdp, cfg, swLog, chrome, browser, false);
+        await runPhase2AndExport(cdp, cfg, swLog, chrome, browser);
         return;
     }
 
@@ -610,13 +608,13 @@ async function main() {
 
     const deadline = Date.now() + cfg.maxMinutes * 60_000;
     let lastLine = '';
-    let timedOut = false;
+    let partialReason;
     for (;;) {
         if (chromeExited) throw new Error('chrome exited mid-run');
-        if (Date.now() > deadline) {
+        if (Date.now() >= deadline) {
             log('cap reached  ', `${cfg.maxMinutes} min, stopping and exporting what landed`);
             await cdp.eval(sendMessage({ action: 'stop_area_search' })).catch(() => {});
-            timedOut = true;
+            partialReason = 'time cap hit';
             break;
         }
         await new Promise(r => setTimeout(r, 5000));
@@ -626,7 +624,7 @@ async function main() {
         try { snap = await cdp.eval(PROGRESS_EXPR); }
         catch (e) { log('status error', e.message); continue; }
 
-        const { st, turbo } = snap;
+        const { st, turbo } = snap || {};
         const line = [
             `running=${st?.isRunning}`,
             `paused=${st?.isPaused}`,
@@ -637,13 +635,26 @@ async function main() {
         ].join('  ');
         if (line !== lastLine) { log('progress    ', line); lastLine = line; }
 
-        if (st && st.isRunning === false) break;
+        const outcome = st?.outcome;
+        if (!started.runId || (outcome?.runId && outcome.runId !== started.runId)) {
+            partialReason = 'unconfirmed run ID';
+            break;
+        }
+        if (st?.isRunning || st?.finishing) continue;
+
+        log('area outcome', JSON.stringify(outcome));
+        if (Date.now() > deadline) partialReason = 'time cap hit';
+        else if (st?.isRunning !== false || outcome?.runId !== started.runId) partialReason = 'missing outcome';
+        else if (!['completed', 'saturated'].includes(outcome.reason)) partialReason = outcome.reason || 'missing reason';
+        else if (outcome.cellsNotSearched !== 0) partialReason = 'incomplete coverage';
+        break;
     }
 
     const sourced = await cdp.eval(sendMessage({ action: 'get_stats' }));
     log('phase1 stats', JSON.stringify(sourced));
 
-    await runPhase2AndExport(cdp, cfg, swLog, chrome, browser, timedOut);
+    await runPhase2AndExport(cdp, cfg, swLog, chrome, browser, partialReason);
+    if (partialReason) process.exitCode = 3;
     log('done. profile left at', profile);
 }
 
@@ -652,7 +663,7 @@ async function main() {
  * by --skipSourcing, so the campaign runner's final pass takes exactly the
  * same code path as a single-province run.
  */
-async function runPhase2AndExport(cdp, cfg, swLog, chrome, browser, timedOut) {
+async function runPhase2AndExport(cdp, cfg, swLog, chrome, browser, partialReason) {
     // Website recovery runs BEFORE phase 2 on purpose: a URL found here becomes
     // a scrape target in the very same run, instead of waiting for another pass.
     if (cfg.extractWebsites) {
@@ -674,7 +685,7 @@ async function runPhase2AndExport(cdp, cfg, swLog, chrome, browser, timedOut) {
     }
     writeFileSync(cfg.out, exported.csv, 'utf8');
     log('csv written ', cfg.out, `${exported.count} rows, ${exported.discarded || 0} discarded`,
-        timedOut ? '(PARTIAL: time cap hit)' : '(complete)');
+        partialReason ? `(PARTIAL: ${partialReason})` : cfg.skipSourcing ? '(sourcing skipped)' : '(complete)');
 
     log('sw console  ', `${swLog.lines} lines captured`);
     swLog.close();

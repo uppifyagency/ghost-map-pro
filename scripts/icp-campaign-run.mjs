@@ -47,7 +47,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -137,7 +137,15 @@ function loadState(p) {
     try { return JSON.parse(readFileSync(p, 'utf8')); }
     catch { return { done: [], startedAt: new Date().toISOString(), provinces: {} }; }
 }
-const saveState = (p, s) => writeFileSync(p, `${JSON.stringify(s, null, 2)}\n`, 'utf8');
+function saveState(p, state) {
+    const temp = `${p}.${process.pid}.tmp`;
+    try {
+        writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+        renameSync(temp, p);
+    } finally {
+        rmSync(temp, { force: true });
+    }
+}
 
 /** Run the single-province driver as a child, streaming its output through. */
 function runDriver(args) {
@@ -188,6 +196,10 @@ async function main() {
 
     // ─── sourcing, one province x keyword group at a time ─────────────────
     if (!cfg.skipSourcing) {
+        if (queue.length) {
+            delete state.finishedAt;
+            delete state.finalExport;
+        }
         let n = 0;
         for (const u of queue) {
             n += 1;
@@ -236,11 +248,17 @@ async function main() {
         '--swLog', path.join(cfg.profile, 'campaign-sw.log')
     ]);
 
+    const incomplete = queue.filter(u => state.provinces[u.key]?.exitCode);
+    const exitCode = code || (incomplete.length ? 3 : 0);
     state.finishedAt = new Date().toISOString();
-    state.finalExport = { path: cfg.out, exitCode: code };
+    state.finalExport = { path: cfg.out, exitCode, partial: exitCode !== 0 };
     saveState(cfg.state, state);
 
     if (code !== 0) { log(`✗ phase 2 / export exited ${code}`); return code; }
+    if (incomplete.length) {
+        log(`PARTIAL CSV written to ${cfg.out}. Retry ${incomplete.length} incomplete sourcing unit(s).`);
+        return exitCode;
+    }
 
     log(`✓ campaign export written to ${cfg.out}`);
     log('next: node scripts/icp-geo-enrich.mjs --in <that csv> --out <enriched csv>');

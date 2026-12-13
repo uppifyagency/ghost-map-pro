@@ -708,7 +708,7 @@ function updateProgressUI(progress) {
 }
 
 function handleComplete(result) {
-    console.log('[AREA SEARCH] Complete!', result);
+    console.log('[AREA SEARCH] Search ended', result);
 
     // Close modal first to show main UI
     closeAreaSearchModal();
@@ -748,7 +748,7 @@ function handleComplete(result) {
     const failedSaveEvents = s.failedSaveEvents || 0;
     const pendingInQueue = s.pendingInQueue || 0;
     const quotaFailures = s.quotaFailures || 0;
-    const cellsNotSearched = s.cellsNotSearched || 0;
+    const cellsNotSearched = s.cellsNotSearched;
     let saveHealthText = '';
     if (recoveredFromQueue > 0) saveHealthText += `\n♻️ ${recoveredFromQueue} recuperati da ricerche precedenti`;
     if (failedSaveEvents > 0) saveHealthText += `\n⚠️ ${failedSaveEvents} salvataggi falliti in questa ricerca`;
@@ -757,7 +757,10 @@ function handleComplete(result) {
     // Forensic #18 (2026-06-11): never-visited grid cells (CAPTCHA cooldown /
     // tab-creation failures abandoned the batch tail). Surfaced so the area is
     // not silently reported as fully covered.
-    if (cellsNotSearched > 0) saveHealthText += `\n🔍 ${cellsNotSearched} celle non esplorate (zona sotto-campionata — riprova per coprirle)`;
+    if (cellsNotSearched > 0) {
+        const label = cellsNotSearched === 1 ? 'cella non esplorata' : 'celle non esplorate';
+        saveHealthText += `\n🔍 ${cellsNotSearched} ${label}. Ripeti la ricerca per completare la copertura.`;
+    }
 
     const statsText = result.stats ?
         `\n\nBusinesses found: ${s.businessesFound || 0} ` +
@@ -766,20 +769,19 @@ function handleComplete(result) {
         `With phone: ${s.withPhone || 0}` + saveHealthText :
         '';
 
-    // Forensic #7b (2026-06-11): the SW now tags every run end with a reason
-    // (completed | stopped | aborted | saturated). Pre-fix this alert said
-    // "Complete! 🎉" even when the run aborted after 3 consecutive batch
-    // errors or the user pressed Stop. Unknown/missing reason falls back to
-    // the celebratory message (compatibility with an older SW during update).
-    const reason = result.reason || 'completed';
+    const reason = result.reason;
     const headerByReason = {
         completed: '✅ Area Search Complete!',
         saturated: '✅ Area Search Complete!\n(area saturata: terminata in anticipo — altre celle non avrebbero aggiunto risultati)',
+        no_results: '⚠️ Ricerca interrotta dopo 8 lotti consecutivi senza risultati. Verifica che le schede siano visibili e riprova.',
         stopped: '⏹️ Area Search interrotta dall\'utente.\nI risultati raccolti finora sono salvati.',
         aborted: '⚠️ Area Search INTERROTTA: 3 batch consecutivi falliti.\nI risultati raccolti prima dell\'interruzione sono salvati — controlla connessione/CAPTCHA e riprova.'
     };
-    const header = headerByReason[reason] || headerByReason.completed;
-    const tipText = (reason === 'completed' || reason === 'saturated')
+    const endedNormally = reason === 'completed' || reason === 'saturated';
+    const header = endedNormally && cellsNotSearched !== 0
+        ? '⚠️ Ricerca parziale. Copertura completa non confermata.'
+        : headerByReason[reason] || '⚠️ Esito della ricerca non confermato.';
+    const tipText = endedNormally && cellsNotSearched === 0
         ? '\n\n💡 Tip: Check the main view for scraped businesses.\nClick "Scrape Emails" to extract emails from websites.'
         : '';
     alert(`${header}${statsText}\n\nDuration: ${result.duration}${tipText}`);

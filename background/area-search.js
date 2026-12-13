@@ -381,6 +381,7 @@ const TURBO_CONFIG = {
 //     serialize Set directly).
 
 const _TURBO_DEFAULTS = Object.freeze({
+    outcome: {},
     isRunning: false,
     isPaused: false,
     currentBatch: 0,
@@ -402,6 +403,8 @@ const _TURBO_DEFAULTS = Object.freeze({
 // Nested mutations require explicit _schedulePersist() — see comment above.
 /** @type {Record<string, any>} */
 const _turboInMemory = {
+    // Replaced on accepted start, retained across counter resets and SW restarts.
+    outcome: {},
     isRunning: false,
     isPaused: false,
     currentBatch: 0,
@@ -1128,8 +1131,10 @@ async function startTurboV3(config) {
     // Initialize
     // Forensic #7: clear any stale end-reason from a previous run (stopTurbo
     // sets it even when called with no run active).
+    const runId = crypto.randomUUID();
     _finishReason = null;
     Object.assign(TURBO_STATE, {
+        outcome: { runId },
         isRunning: true,
         isPaused: false,
         currentBatch: 0,
@@ -1150,6 +1155,7 @@ async function startTurboV3(config) {
 
     return {
         status: 'started',
+        runId,
         totalSearches: searches.length,
         batches: totalBatches
     };
@@ -2294,11 +2300,11 @@ async function runTurboV3(orphanSweep = null) {
 
             // Early termination — saturated area, or an engine that stopped
             // finding anything anywhere (two different problems, two reasons).
-            if (verdict.stop === 'saturated') {
+            if (TURBO_STATE.isRunning && verdict.stop === 'saturated') {
                 console.log('[OPTIMIZER] 🏁 Early termination: Area saturated');
                 _finishReason = 'saturated'; // forensic #7: honest completion dialog
                 TURBO_STATE.isRunning = false;
-            } else if (verdict.stop === 'empty') {
+            } else if (TURBO_STATE.isRunning && verdict.stop === 'empty') {
                 console.log(`[OPTIMIZER] ⛔ Early termination: ${GRID_OPTIMIZER.MAX_CONSECUTIVE_EMPTY} consecutive batches surfaced no cards — check consent wall / selectors, this is not saturation`);
                 _finishReason = 'no_results'; // distinct from 'saturated' on purpose
                 TURBO_STATE.isRunning = false;
@@ -2313,7 +2319,7 @@ async function runTurboV3(orphanSweep = null) {
             console.error(`[SECURITY] Consecutive batch errors: ${_newBatchErrors}/${SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS}`);
 
             // Abort if too many consecutive failures
-            if (_newBatchErrors >= SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS) {
+            if (TURBO_STATE.isRunning && _newBatchErrors >= SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS) {
                 console.error(`[SECURITY] ⛔ Aborting area search: ${SECURITY_LIMITS.MAX_CONSECUTIVE_BATCH_ERRORS} consecutive batch failures`);
                 _finishReason = 'aborted';
                 TURBO_STATE.isRunning = false;
@@ -3672,7 +3678,12 @@ async function finishTurbo() {
         console.warn(`[TURBO finalize] DB-truth reconciliation failed: ${msg}`);
     }
 
-    console.log('\n✅ TURBO v3 COMPLETE!');
+    const outcome = {
+        runId: TURBO_STATE.outcome.runId,
+        reason,
+        cellsNotSearched: TURBO_STATE.stats.cellsNotSearched || 0
+    };
+    console.log('[TURBO] Search ended', outcome);
     console.log(`⏱️ Duration: ${formatDuration(duration)}`);
     console.log(`📊 Stats (DB-truth):`);
     console.log(`   Businesses: ${TURBO_STATE.stats.businessesFound} (${newThisRun} new this run, ${duplicatesThisRun} already in DB)`);
@@ -3693,9 +3704,8 @@ async function finishTurbo() {
         action: 'area_search_complete',
         payload: {
             duration: formatDuration(duration),
-            stats: TURBO_STATE.stats,
-            // Forensic #7b: completed | stopped | aborted | saturated — the UI
-            // dialog must not celebrate an abort.
+            stats: { ...TURBO_STATE.stats, cellsNotSearched: outcome.cellsNotSearched },
+            runId: outcome.runId,
             reason
         }
     }).catch(() => { });
@@ -3712,8 +3722,10 @@ async function finishTurbo() {
         console.warn('[TURBO finalize] orphan sweep failed:', e instanceof Error ? e.message : String(e));
     }
 
-    // CRITICAL: Reset state to prevent memory leaks
+    // Publish the terminal result with the cleared counters before releasing ownership.
+    _turboInMemory.outcome = outcome;
     resetTurboState();
+    await _doPersist();
 
     // Forensic #5: EVERY run-end path converges here (natural completion,
     // saturation, abort, and user stop — the run loop awaits finishTurbo
@@ -4006,7 +4018,10 @@ async function _stopAndCleanUp() {
     resetTurboState(); // CRITICAL: Clear memory on stop
     return { status: 'stopped', cleanedUp: true };
 }
-function getTurboStatus() { return { isRunning: TURBO_STATE.isRunning, isPaused: TURBO_STATE.isPaused, stats: TURBO_STATE.stats }; }
+function getTurboStatus() {
+    const { isRunning, isPaused, stats, outcome } = TURBO_STATE;
+    return { isRunning, isPaused, stats, outcome, finishing: !isRunning && !!_runLoopSentinel };
+}
 
 // =====================================================
 // MESSAGE HANDLERS
