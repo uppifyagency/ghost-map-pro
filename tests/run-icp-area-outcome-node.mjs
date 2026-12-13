@@ -37,7 +37,7 @@ for (const scenario of ['stopped', 'aborted', 'no_results', 'stale', 'missing', 
     });
 }
 
-for (const scenario of ['miss', 'timeout', 'completed', 'saturated']) {
+for (const scenario of ['miss', 'timeout', 'completed', 'saturated', 'quotaFailures', 'dlqDropped', 'saved']) {
     test('campaign resume after ' + scenario, t => {
         const { run, read, profile } = fixture(t);
         // R7 runs two groups in one province. Only the first loses a cell.
@@ -51,11 +51,28 @@ for (const scenario of ['miss', 'timeout', 'completed', 'saturated']) {
         const dry = campaign('completed', '--dryRun', '1');
         assert.equal(read('campaign-state.json'), checkpoint);
         if (scenario === 'miss') linkSync(join(profile, 'campaign-state.json'), join(profile, 'old.json'));
-        const retry = campaign('completed');
+        const saveCase = ['quotaFailures', 'dlqDropped', 'saved'].includes(scenario);
+        const retry = campaign(saveCase ? 'saved' : 'completed');
         const starts = r => [...r.stdout.matchAll(/OFFLINE START (.+)/g)].map(m => m[1]);
         console.log(JSON.stringify({ scenario, exit: first.status, done: state.done.length,
             starts: starts(first), dry: dry.stdout.match(/\d+ to run of \d+/)?.[0], retry: starts(retry) }));
-        const partial = scenario === 'miss' || scenario === 'timeout';
+        const partial = ['miss', 'timeout', 'quotaFailures', 'dlqDropped'].includes(scenario);
+        if (saveCase) {
+            const { stats } = JSON.parse(first.stdout.match(/OFFLINE END (.+)/)[1]);
+            const cell = JSON.parse(first.stdout.match(/OFFLINE CELL (.+)/)[1]);
+            assert.equal(cell.attempts, 1);
+            assert.equal(cell.scans, 1);
+            assert.equal(stats.cellsNotSearched, 0);
+            assert.equal(stats.newBusinessesThisRun, partial ? 0 : 1);
+            assert.equal(stats.quotaFailures, Number(scenario === 'quotaFailures'));
+            assert.equal(stats.dlqDropped, Number(scenario === 'dlqDropped'));
+            assert.equal(cell.st.outcome.reason, 'completed');
+            assert.equal(cell.st.outcome.cellsNotSearched, 0);
+            assert.deepEqual(cell.st.outcome, cell.stored);
+            assert.equal(cell.stored.quotaFailures, stats.quotaFailures);
+            assert.equal(cell.stored.dlqDropped, stats.dlqDropped);
+            if (partial) assert.match(retry.stdout, /OFFLINE END .*"newBusinessesThisRun":1/);
+        }
         if (scenario === 'miss') {
             const cell = JSON.parse(first.stdout.match(/OFFLINE CELL (.+)/)[1]);
             assert.equal(cell.attempts, 1);
@@ -109,13 +126,17 @@ function exportTrace(result) {
     return JSON.parse(result.stdout.match(/OFFLINE EXPORT (.+)/g).at(-1).slice('OFFLINE EXPORT '.length));
 }
 
+function controls(result) {
+    return [...result.stdout.matchAll(/OFFLINE CONTROL (.+)/g)].map(m => JSON.parse(m[1]));
+}
+
 function phaseRun(t, phase, exitCode, ...args) {
     const { run } = fixture(t, phase);
     const result = run('area', 'completed', '--skipSourcing', '1', '--scrapeMinutes', '5', '--websiteMinutes', '1', ...args);
     const trace = exportTrace(result);
     assert.equal(result.status, exitCode, JSON.stringify(trace));
     assert.equal(result.stdout.includes('PARTIAL'), exitCode === 3);
-    return trace;
+    return { ...trace, controls: controls(result) };
 }
 
 test('BH12: a rejected email pass preserves the CSV and completed areas on resume', t => {
@@ -261,13 +282,32 @@ test('the last database read catches work queued just before export', t => {
 });
 
 test('the website cap pauses only the current run', t => {
-    const { now, calls } = phaseRun(t, {
+    const { now, calls, runId, controls } = phaseRun(t, {
         extract_missing_websites: [timeout],
         get_website_extraction_status: [{ ...website, isRunning: true, outcome: null }],
         pause_website_extraction: [{ status: 'paused' }]
     }, 3, '--extractWebsites', '1', '--scrapeSites', '0');
     assert.ok(now >= 60000 && now <= 75000);
     assert.equal(calls.pause_website_extraction, 1);
+    assert.deepEqual(controls, [{ action: 'pause_website_extraction', payload: { runId } }]);
+});
+
+test('a late area stop addresses the run that reached its cap', t => {
+    const { run } = fixture(t, { stop_area_search: [{ status: 'run_mismatch' }] });
+    const result = run('area', 'timeout', '--scrapeSites', '0');
+    assert.equal(result.status, 3);
+    assert.deepEqual(controls(result), [{ action: 'stop_area_search', payload: { runId: 'current' } }]);
+});
+
+test('a late sourcing-only stop addresses the email batch seen at startup', t => {
+    const { run } = fixture(t, {
+        get_queue_status: [{ ...idle, pending: 1, batchId: 'at-startup' }],
+        stop_email_scraping: [{ status: 'batch_mismatch' }]
+    });
+    const result = run('area', 'completed', '--scrapeSites', '0');
+    assert.equal(result.status, 0);
+    assert.deepEqual(controls(result), [{ action: 'stop_email_scraping', payload: { batchId: 'at-startup' } }]);
+    assert.doesNotMatch(result.stdout, /paused an auto-resumed/);
 });
 
 test('a zero website budget cannot start a background run', t => {
