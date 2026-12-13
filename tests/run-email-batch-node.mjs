@@ -249,3 +249,55 @@ test('two consecutive empty batches each publish their own no_targets event', as
         [first.batchId, 'no_targets'], [second.batchId, 'no_targets']
     ]);
 });
+
+test('Start cannot replace the first batch between its last result and its finish event', async t => {
+    const rows = [row(1)];
+    const f = fixture(t, rows);
+    const first = await f.start();
+    await flush();
+    assert.equal(f.q.getStatus().active, 0);
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
+    assert.equal(f.ends().length, 0);
+    rows[0] = row(2);
+    const duplicate = await f.start();
+    await f.advance();
+    assert.equal(duplicate.status, 'already_running');
+    assert.equal(duplicate.batchId, first.batchId);
+    assert.deepEqual(f.ends().map(p => p.batchId), [first.batchId]);
+
+    const next = await f.start();
+    await f.advance();
+    assert.equal(next.status, 'started');
+    assert.notEqual(next.batchId, first.batchId);
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl, row(2).googleMapsUrl]);
+    assert.deepEqual(f.ends().map(p => p.batchId), [first.batchId, next.batchId]);
+});
+
+test('Start during a live dispatch delay keeps the original batch and cadence', async t => {
+    const rows = [row(1), row(2)];
+    const f = fixture(t, rows);
+    f.q.testMode = false;
+    f.q.meanDelayMs = 30000;
+    f.q.jitterStdDev = 0;
+    const first = await f.start();
+    await f.advance(1000);
+    const duplicate = await f.start();
+    assert.equal(duplicate.status, 'already_running');
+    assert.equal(duplicate.batchId, first.batchId);
+    await f.advance(28900);
+    assert.deepEqual(f.calls, [rows[0].googleMapsUrl]);
+    await f.advance(200);
+    assert.deepEqual(f.calls, rows.map(r => r.googleMapsUrl));
+    assert.deepEqual(f.ends().map(p => [p.batchId, p.processed]), [[first.batchId, 2]]);
+});
+
+test('Start recovers pending work when isProcessing is stale and no worker owns dispatch', async t => {
+    const f = fixture(t, [row(2)]);
+    f.q.isProcessing = true;
+    f.q.addTypedJob('email_scrape', { canonicalUrl: row(1).googleMapsUrl });
+    const recovery = await f.start();
+    await f.advance();
+    assert.equal(recovery.status, 'resumed');
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total]), [[1, 1]]);
+});
