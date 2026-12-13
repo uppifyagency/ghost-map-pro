@@ -3681,7 +3681,9 @@ async function finishTurbo() {
     const outcome = {
         runId: TURBO_STATE.outcome.runId,
         reason,
-        cellsNotSearched: TURBO_STATE.stats.cellsNotSearched || 0
+        cellsNotSearched: TURBO_STATE.stats.cellsNotSearched || 0,
+        quotaFailures: TURBO_STATE.stats.quotaFailures || 0,
+        dlqDropped: TURBO_STATE.stats.dlqDropped || 0
     };
     console.log('[TURBO] Search ended', outcome);
     console.log(`⏱️ Duration: ${formatDuration(duration)}`);

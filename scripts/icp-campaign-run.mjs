@@ -254,11 +254,13 @@ async function main() {
     state.finalExport = { path: cfg.out, exitCode, partial: exitCode !== 0 };
     saveState(cfg.state, state);
 
-    if (code !== 0) { log(`✗ phase 2 / export exited ${code}`); return code; }
-    if (incomplete.length) {
-        log(`PARTIAL CSV written to ${cfg.out}. Retry ${incomplete.length} incomplete sourcing unit(s).`);
+    if (exitCode === 3) {
+        log(`PARTIAL CSV written to ${cfg.out}.`);
+        if (code === 3) log('Phase 2 incomplete. Run the campaign again to retry.');
+        if (incomplete.length) log(`Retry ${incomplete.length} incomplete sourcing unit(s).`);
         return exitCode;
     }
+    if (code !== 0) { log(`✗ phase 2 / export exited ${code}`); return code; }
 
     log(`✓ campaign export written to ${cfg.out}`);
     log('next: node scripts/icp-geo-enrich.mjs --in <that csv> --out <enriched csv>');
