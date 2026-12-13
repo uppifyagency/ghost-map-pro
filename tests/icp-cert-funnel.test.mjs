@@ -12,8 +12,14 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { parseCsv, toCsv } from '../scripts/icp-geo-enrich.mjs';
 import {
     HUMAN_ONLY_POINTS, OBSERVABLE_MAX, OBSERVED_WEIGHTS, parseArgs, scoreRow,
     stageFor, tierFor
@@ -187,4 +193,86 @@ test('parseArgs derives both cache paths from the input file', () => {
     assert.equal(options.vies, 'x.csv.viescache.jsonl');
     assert.throws(() => parseArgs([]), /--in is required/);
     assert.throws(() => parseArgs(['--in', 'x.csv', '--top', '-1']), /non-negative/);
+});
+
+function rankSites(t, names, historical = false) {
+    const dir = mkdtempSync(join(tmpdir(), 'icp-http-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const write = (name, data) => writeFileSync(join(dir, name), data);
+    const read = name => readFileSync(join(dir, name), 'utf8');
+    const csv = name => {
+        const { header, rows } = parseCsv(read(name));
+        const records = rows.map(row => Object.fromEntries(header.map((h, i) => [h, row[i]])));
+        return Object.fromEntries(records.map(row => [row.Title, row]));
+    };
+    const run = (script, ...args) => {
+        const path = fileURLToPath(new URL(`../scripts/icp-${script}.mjs`, import.meta.url));
+        execFileSync(process.execPath, ['--import', './offline.mjs', path, '--in', 'input.csv', ...args], { cwd: dir, timeout: 10000 });
+    };
+    write('offline.mjs', `
+        import { appendFileSync } from 'node:fs';
+        globalThis.fetch = async url => {
+            appendFileSync('requests', 'x');
+            const name = new URL(url).hostname.split('.')[0];
+            if (name === 'offline') throw new Error('offline');
+            if (name === 'challenge') return new Response('Just a moment...');
+            if (name === 'valid') return new Response("fbq('init') Richiedi un preventivo " + 'x'.repeat(3000));
+            return new Response('', { status: Number(name) });
+        };
+    `);
+    const rows = names.map(name => [name, `https://${name}.example`, '']);
+    if (names.includes(403)) {
+        rows.push(['invalid', 'https://403.example', '00000000000'], ['sole', 'https://403.example', '11111111111']);
+        write('input.csv.viescache.jsonl', [
+            JSON.stringify({ piva: '00000000000', isValid: false }),
+            JSON.stringify({ piva: '11111111111', isValid: true, legalName: 'ROSSI MARIO' })
+        ].join('\n'));
+    }
+    write('input.csv', toCsv(['Title', 'Website', 'Partita IVA'], rows));
+    const cache = 'input.csv.sitecache.jsonl';
+    if (historical) {
+        write(cache, names.map(status => JSON.stringify({
+            host: `${status}.example`, status, ok: false, pageClass: 'no_answer', signals: null
+        })).join('\n'));
+    }
+    const previous = historical ? read(cache) : null;
+    write('requests', '');
+    const produce = () => run('site-signals', '--out', 'signals.csv', '--delayMs', '0');
+    produce();
+    assert.equal(read('requests').length, historical ? 0 : names.length);
+    const first = read(cache);
+    if (historical) assert.equal(first, previous);
+    write('requests', '');
+    produce();
+    run('cert-funnel', '--out', 'queue.csv');
+    assert.equal(read('requests').length, 0);
+    assert.equal(read(cache), first);
+    return { queue: csv('queue.csv'), sites: csv('signals.csv'), records: first.trim().split('\n').map(JSON.parse) };
+}
+
+for (const historical of [false, true]) {
+    test(`denied and temporary HTTP responses stay inconclusive with a ${historical ? 'legacy' : 'fresh'} cache`, t => {
+        const statuses = [403, 429, 500, 502, 503, 504];
+        const { queue, sites, records } = rankSites(t, [...statuses, 404, 410], historical);
+        for (const status of statuses) {
+            const row = queue[status];
+            assert.deepEqual([row.Stage, row.Tier], ['INCONCLUSIVE', 'R'], `HTTP ${status}`);
+            assert.notEqual(row['Page Class'], 'no_answer');
+            assert.equal(sites[status]['Page Class'], row['Page Class']);
+            assert.equal(sites[status]['Site Status'], `fail ${status}`);
+            if (!historical) assert.equal(records.find(r => r.status === status).pageClass, row['Page Class']);
+        }
+        for (const status of [404, 410]) assert.equal(queue[status].Stage, 'REJECTED');
+        assert.deepEqual([queue.invalid.Stage, queue.invalid.Tier], ['REJECTED', 'D']);
+        assert.deepEqual([queue.sole.Stage, queue.sole.Tier], ['ANTI_ICP_LIKELY', 'E']);
+    });
+}
+
+test('permanent errors, an unreachable site, a challenge and a measured site retain their rankings', t => {
+    const { queue } = rankSites(t, [400, 'offline', 'challenge', 'valid']);
+    for (const name of [400, 'offline']) {
+        assert.deepEqual([queue[name].Stage, queue[name].Tier], ['REJECTED', 'D']);
+    }
+    assert.deepEqual([queue.challenge.Stage, queue.challenge.Tier], ['INCONCLUSIVE', 'R']);
+    assert.deepEqual([queue.valid.Stage, queue.valid.Tier, queue.valid['Observed Score']], ['SCORED', 'B', '20']);
 });

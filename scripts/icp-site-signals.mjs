@@ -120,6 +120,17 @@ const MIN_MEASURABLE_BYTES = 2000;
  */
 const MARKER_WINDOW_BYTES = 12000;
 
+function failedPageClass(status) {
+    if (status === 403 || status === 429) return 'blocked';
+    if (status >= 500 && status < 600) return 'unavailable';
+    return 'no_answer';
+}
+
+// Older caches stored every unsuccessful HTTP response as no_answer.
+export function cachedPageClass(entry) {
+    return entry?.pageClass === 'no_answer' ? failedPageClass(entry.status) : entry?.pageClass;
+}
+
 /** `thin` is its own verdict: 900 bytes of HTML cannot disprove a pixel. */
 export function classifyPage(html, { bytes = null } = {}) {
     const body = String(html ?? '');
@@ -418,6 +429,7 @@ async function main() {
     console.log(`distinct own domains ${classByHost.size}`);
 
     const { cache, append } = loadCache(options.cache, entry => entry?.host);
+    for (const entry of cache.values()) entry.pageClass = cachedPageClass(entry);
     /**
      * A domain that timed out once was cached as a failure and never asked
      * again, so a one-minute network blip became a permanent verdict on a real
@@ -436,7 +448,7 @@ async function main() {
             const entry = targets.shift();
             if (!entry) return;
             const result = await fetchSite(entry.url, { timeoutMs: options.timeoutMs, retries: options.retries });
-            const pageClass = result.ok ? classifyPage(result.html, { bytes: result.bytes }) : 'no_answer';
+            const pageClass = result.ok ? classifyPage(result.html, { bytes: result.bytes }) : failedPageClass(result.status);
             const record = {
                 host: entry.host,
                 url: entry.url,
