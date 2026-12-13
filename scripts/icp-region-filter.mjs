@@ -35,8 +35,8 @@
 
 import { createHash } from 'node:crypto';
 import {
-    accessSync, chmodSync, constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
-    rmSync, statSync, writeFileSync
+    accessSync, chmodSync, constants, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+    realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync
 } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -209,7 +209,28 @@ function fingerprint(stat, data) {
     return `${stat.dev}:${stat.ino}:${createHash('sha256').update(data).digest('hex')}`;
 }
 
-function planOutputs(cfg, byProvince) {
+function claimOutput(file, claims) {
+    const dir = realpathSync.native(path.dirname(file));
+    const name = path.basename(file).normalize().toLowerCase();
+    const prefix = `.icp-writer-${createHash('sha256').update(name).digest('hex')}-`;
+    // Announce before looking for peers. Overlapping writers cannot both
+    // pass this check, and a killed writer leaves no live owner to wait for.
+    claims.push(mkdtempSync(path.join(dir, `${prefix}${process.pid}-`)));
+    for (const entry of readdirSync(dir)) {
+        if (!entry.startsWith(prefix)) continue;
+        const pid = Number(entry.slice(prefix.length).match(/^(\d+)-.{6}$/)?.[1]);
+        if (!pid || pid === process.pid) continue;
+        try {
+            process.kill(pid, 0);
+        } catch (error) {
+            if (error.code === 'ESRCH') continue;
+            throw error;
+        }
+        throw new Error(`another export is writing ${file}`);
+    }
+}
+
+function planOutputs(cfg, byProvince, claims) {
     const source = statSync(cfg.in, { bigint: true });
     const paths = new Map([[`${source.dev}:${source.ino}`, cfg.in]]);
     function check(file, writable = true) {
@@ -228,6 +249,8 @@ function planOutputs(cfg, byProvince) {
         return stat;
     }
 
+    claimOutput(cfg.out, claims);
+    claimOutput(cfg.excluded, claims);
     check(cfg.out);
     check(cfg.excluded);
     const active = [];
@@ -241,12 +264,14 @@ function planOutputs(cfg, byProvince) {
         let first = dir;
         while (!statSync(path.dirname(first), { throwIfNoEntry: false })) first = path.dirname(first);
         check(first);
+        mkdirSync(dir, { recursive: true });
     } else if (!dirStat.isDirectory()) {
         throw new Error(`not a split directory: ${dir}`);
     }
 
     const registry = path.join(dir, '.icp-region-filter.json');
-    const registryStat = dirStat && check(registry, byProvince.size > 0);
+    claimOutput(registry, claims);
+    const registryStat = check(registry, byProvince.size > 0);
     let owned = {};
     let registryId;
     if (registryStat) {
@@ -262,7 +287,8 @@ function planOutputs(cfg, byProvince) {
     for (const { code, name } of ER_PROVINCES) {
         const file = path.join(dir, `${code}-${name.replace(/[^\w-]/g, '_')}.csv`);
         const bucket = byProvince.get(code);
-        const stat = dirStat && check(file, !!bucket);
+        if (bucket) claimOutput(file, claims);
+        const stat = check(file, !!bucket);
         if (!bucket) {
             if (stat) stale.push(file);
             continue;
@@ -289,7 +315,6 @@ function publish(temp, file, previous) {
 }
 
 function writeOutputs(cfg, header, kept, excluded, { registry, registryId, owned, active }) {
-    if (registry) mkdirSync(path.dirname(registry), { recursive: true });
     const dir = active.length ? mkdtempSync(path.join(path.dirname(registry), '.icp-stage-')) : null;
     try {
         const pending = { ...owned };
@@ -334,8 +359,14 @@ async function main() {
         keepUnresolved: !!cfg.keepUnresolved
     });
 
-    const plan = planOutputs(cfg, byProvince);
-    writeOutputs(cfg, header, kept, excluded, plan);
+    const claims = [];
+    let plan;
+    try {
+        plan = planOutputs(cfg, byProvince, claims);
+        writeOutputs(cfg, header, kept, excluded, plan);
+    } finally {
+        for (const claim of claims) rmdirSync(claim);
+    }
 
     console.log(`\nin region   ${kept.length}  →  ${cfg.out}`);
     console.log(`excluded    ${excluded.length}  →  ${cfg.excluded}`);

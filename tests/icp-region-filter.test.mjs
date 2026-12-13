@@ -251,7 +251,7 @@ function fixture(t, data = 'A,BO\nB,RN\n') {
 }
 
 test('a concurrent export cannot mix the aggregate, exclusions and province splits', t => {
-    const { run, invoke, put, read } = fixture(t);
+    const { run, invoke, put, read } = fixture(t, 'First,BO\n');
     assert.equal(run().status, 0);
     put('input.csv', 'Title,Province\nSlow,BO\nSlow,MI\n');
     put('fast.csv', 'Title,Province\nFast,BO\nFast,MI\n');
