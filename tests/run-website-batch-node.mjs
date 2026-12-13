@@ -155,3 +155,35 @@ test('failure during candidate lookup replaces an earlier confirmation', async (
     const status = await (await wake()).getWebsiteExtractionStatus();
     assert.deepEqual([status.runId, status.outcome, status.isRunning], ['current', 'error', false]);
 });
+
+test('Resume dispatches nothing until the session write commits', async () => {
+    const mod = await wake();
+    const lookup = Promise.withResolvers();
+    let attempts = 0;
+    const run = mod.extractMissingWebsites({
+        getBusinessesWithoutWebsite: async () => rows(4),
+        extractWebsiteFromGMB: async () => { attempts++; await lookup.promise; throw Error('offline'); }
+    });
+    await tick();
+    await mod.pauseWebsiteExtraction();
+    lookup.resolve();
+    await tick();
+    assert.equal(attempts, 3);
+
+    const commit = Promise.withResolvers();
+    const session = chrome.storage.session;
+    const set = session.set;
+    session.set = async record => {
+        session.set = set;
+        await commit.promise;
+        await set(record);
+    };
+    const resume = mod.resumeWebsiteExtraction();
+    await tick();
+    const pending = attempts;
+    commit.resolve();
+    await resume;
+    await run;
+    assert.equal(pending, 3);
+    assert.equal(attempts, 4);
+});

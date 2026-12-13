@@ -204,3 +204,102 @@ test('native panel: eviction while paused cannot open a popup until Resume', { t
     assert.deepEqual([end.runId, end.outcome, end.current], [paused.runId, 'partial', 3]);
     console.log('eviction', end);
 });
+
+async function pausedWithOneLeft(t) {
+    const f = await fixture(t, 4);
+    await f.click('extractWebsitesBtn');
+    await f.panel.waitForFunction(() => document.querySelector('#websiteProgressStats').textContent === '0 / 4');
+    await f.click('pauseWebsiteBtn');
+    await f.panel.waitForFunction(() => document.querySelector('#pauseWebsiteBtn').textContent === 'Resume');
+    await f.worker.evaluate(() => hold.resolve());
+    await f.panel.waitForFunction(() => document.querySelector('#websiteProgressStats').textContent === '3 / 4');
+    assert.equal(await f.worker.evaluate(() => attempts), 3);
+    return f;
+}
+
+test('native panel: reset releases a paused batch without dispatching row four', async t => {
+    const { click, panel, screen, status, worker, send } = await pausedWithOneLeft(t);
+    panel.on('dialog', d => d.accept());
+    await click('globalResetBtn');
+    await panel.waitForFunction(() => document.querySelector('#toastContainer').innerText.includes('All data has been reset'));
+    const ui = await screen();
+    assert.equal((await send('get_stats')).total, 0);
+    assert.equal((await status()).isRunning, false);
+    assert.equal(await worker.evaluate(() => attempts), 3);
+    assert.equal((await send('business_found', {
+        title: 'Fresh', timestamp: Date.now(), googleMapsUrl: 'https://fixture.invalid/maps/place/Fresh?cid=0x1%3A0x5'
+    })).status, 'saved');
+    const next = await send('extract_missing_websites', { runId: 'fresh' });
+    console.log('after reset', { ui, next });
+    assert.equal(ui.busy, false);
+    assert.equal(ui.pause, 'Pause');
+    assert.deepEqual(ui.toasts, []);
+    assert.equal((await status()).runId, 'fresh');
+    assert.equal(await worker.evaluate(() => attempts), 4);
+});
+
+test('native panel: rejected Resume keeps the last row paused until a successful retry', async t => {
+    const { worker, panel, send, status, screen, click } = await pausedWithOneLeft(t);
+    const before = await status();
+    await worker.evaluate(() => {
+        const session = chrome.storage.session;
+        const set = session.set.bind(session);
+        session.set = async record => {
+            if (record['website_extraction.state']?.isPaused === false) {
+                session.set = set;
+                throw Error('resume unavailable');
+            }
+            return set(record);
+        };
+    });
+    assert.equal((await send('resume_website_extraction')).status, 'error');
+    const after = await status();
+    console.log('after rejected Resume', { after, attempts: await worker.evaluate(() => attempts) });
+    assert.equal(await worker.evaluate(() => attempts), 3);
+    assert.deepEqual(after, before);
+    assert.equal((await screen()).pause, 'Resume');
+    await click('pauseWebsiteBtn');
+    await panel.waitForFunction(() => !document.querySelector('#extractWebsitesBtn').disabled);
+    const end = await status();
+    assert.equal(await worker.evaluate(() => attempts), 4);
+    assert.deepEqual([end.runId, end.current, end.remaining], [before.runId, 4, 0]);
+});
+
+for (const action of ['clear_data', 'factory_reset']) {
+    test(action + ': a late result cannot fill a replacement row or revive the old run', async t => {
+        const { worker, panel, send, status, screen } = await fixture(t, 1);
+        await worker.evaluate(() => {
+            chrome.windows.create = async () => ({ id: 901, tabs: [{ id: 902 }] });
+            const get = chrome.tabs.get.bind(chrome.tabs);
+            chrome.tabs.get = async id => id === 902 ? { status: 'complete', url: 'https://fixture.invalid' } : get(id);
+            chrome.scripting.executeScript = async () => {
+                globalThis.waiting = true;
+                await hold.promise;
+                return [{ result: 'https://stale.example' }];
+            };
+        });
+        const old = send('extract_missing_websites', { runId: 'old' });
+        await panel.waitForFunction(() => document.querySelector('#websiteProgressStats').textContent === '0 / 1');
+        await worker.evaluate(async () => {
+            while (!globalThis.waiting) await new Promise(resolve => setTimeout(resolve, 20));
+        });
+        const reset = await panel.evaluate(action => chrome.runtime.sendMessage({ action }), action);
+        assert.equal(reset.status, action === 'clear_data' ? 'cleared' : 'success');
+        assert.equal((await send('business_found', {
+            title: 'Replacement', timestamp: Date.now(), googleMapsUrl: 'https://fixture.invalid/maps/place/Row1?cid=0x1%3A0x1'
+        })).status, 'saved');
+        await worker.evaluate(() => hold.resolve());
+        await old;
+        const { businesses } = await send('get_all_businesses');
+        const end = await status();
+        const ui = await screen();
+        console.log(action, { website: businesses[0]?.website, end, ui });
+        assert.equal(businesses.length, 1);
+        assert.equal(businesses[0].title, 'Replacement');
+        assert.ok(!businesses[0].website);
+        assert.equal(end.runId, null);
+        assert.equal(ui.busy, false);
+        assert.equal(ui.activities, 0);
+        assert.deepEqual(ui.toasts, []);
+    });
+}
