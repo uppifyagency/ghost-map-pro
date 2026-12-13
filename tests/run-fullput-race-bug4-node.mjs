@@ -215,7 +215,7 @@ globalThis.chrome = {
         },
         session: { get: async () => ({}), set: async () => {} },
     },
-    runtime: { sendMessage: () => {}, lastError: null },
+    runtime: { sendMessage: async () => {}, lastError: null },
 };
 
 // ─── import REAL production modules ──────────────────────────────────────────
@@ -365,6 +365,34 @@ await db.initDB?.() ?? dbInstance.init();
     const after = await db.getBusiness(key);
     ok('merge with missing record + fallback re-persists (no crash, legacy upsert behavior)',
         !err && after && after.email === 'x@y.it' && after.title === 'Deleted MidJob', err && err.message);
+}
+
+// BH20/BH21: release the three lookups only after the concurrent edits commit.
+{
+    const { extractMissingWebsites } = await import('../background/website-extractor.js');
+    const deleted = await seedBusiness({ website: '' });
+    const updated = await seedBusiness({ website: '' });
+    const control = await seedBusiness({ website: '  ' });
+    const snapshots = await Promise.all([deleted, updated, control].map(db.getBusiness));
+    const pending = new Map();
+    const started = Promise.withResolvers();
+    const run = extractMissingWebsites({
+        getBusinessesWithoutWebsite: async () => snapshots,
+        extractWebsiteFromGMB: key => new Promise(resolve => {
+            pending.set(key, resolve);
+            if (pending.size === 3) started.resolve();
+        })
+    });
+    await started.promise;
+    await db.deleteBusiness(deleted);
+    await enrich(updated, { website: 'https://new.example', phone: '123' });
+    for (const resolve of pending.values()) resolve('https://late.example');
+    const stats = await run;
+    const current = await db.getBusiness(updated);
+    ok('BH20: late website does not restore deleted business', !(await db.getBusiness(deleted)));
+    ok('BH21: concurrent site and phone survive', current.website === 'https://new.example' && current.phone === '123');
+    ok('late website fills a blank site', (await db.getBusiness(control)).website === 'https://late.example');
+    ok('only committed websites count as found', stats.found === 1 && stats.processed === 3 && stats.errors === 0);
 }
 
 // ── Case 9: merge with missing record + NO fallback is a no-op (no resurrection) ─
