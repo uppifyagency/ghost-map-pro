@@ -231,6 +231,7 @@ test('Stop overrides the scheduled circuit restart and preserves the retry', asy
     f.stop();
     await f.advance(63000);
     assert.equal(f.q.getStatus().pauseReason, 'user');
+    assert.equal((await f.start()).status, 'paused');
     assert.equal(n, 1);
     assert.equal(f.ends().length, 0);
     await f.q.resume();
@@ -300,4 +301,26 @@ test('Start recovers pending work when isProcessing is stale and no worker owns 
     assert.equal(recovery.status, 'resumed');
     assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
     assert.deepEqual(f.ends().map(p => [p.processed, p.total]), [[1, 1]]);
+});
+
+test('the last permanent failure holds new batches only until the idle circuit expires', async t => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(i));
+    const next = row(11);
+    const f = fixture(t, rows, { run(key) {
+        if (key !== next.googleMapsUrl) throw new Error('permanent');
+        return { emails: [] };
+    } });
+    const first = await f.start();
+    for (let i = 0; i < 90 && !f.ends().length; i++) await f.advance(1000);
+    assert.deepEqual(f.ends().map(p => [p.batchId, p.failed]), [[first.batchId, 10]]);
+    assert.equal(f.q.getStatus().isPaused, false);
+    rows.splice(0, rows.length, next);
+    assert.equal((await f.start()).status, 'circuit_open');
+    await f.advance(180000);
+    assert.equal(f.ends().length, 1);
+    const second = await f.start();
+    assert.equal(second.status, 'started');
+    await f.advance();
+    assert.equal(f.calls.filter(key => key === next.googleMapsUrl).length, 1);
+    assert.deepEqual(f.ends().map(p => [p.batchId, p.failed]), [[first.batchId, 10], [second.batchId, 0]]);
 });
