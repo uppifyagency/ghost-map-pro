@@ -1343,9 +1343,8 @@ async function handleMessage(message, sender) {
                 return AreaSearch.resume();
 
             case 'stop_area_search':
-                // P1 FIX: Stop keep-alive when area search ends
-                stopKeepAlive('area-search');
-                return await AreaSearch.stop();
+                // The run's finish hook releases its keepalive after cleanup.
+                return await AreaSearch.stop(payload.runId);
 
             case 'get_area_search_status':
                 return AreaSearch.status();

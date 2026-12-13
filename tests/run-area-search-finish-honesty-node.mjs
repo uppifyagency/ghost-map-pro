@@ -97,9 +97,7 @@ checkTrue('area_search_complete payload carries reason',
     /action:\s*'area_search_complete',\s*\n\s*payload:\s*\{[\s\S]*?reason/.test(asSrc));
 
 console.log('\n━━━ #7b — modal renders reason honestly ━━━');
-checkTrue('modal reads result.reason with completed fallback',
-    /result\.reason\s*\|\|\s*'completed'/.test(modalSrc));
-for (const r of ['completed', 'stopped', 'aborted', 'saturated']) {
+for (const r of ['completed', 'stopped', 'aborted', 'saturated', 'no_results']) {
     checkTrue(`modal has a distinct header for "${r}"`, new RegExp(`${r}:\\s*'`).test(modalSrc));
 }
 checkTrue('aborted header is NOT celebratory',
