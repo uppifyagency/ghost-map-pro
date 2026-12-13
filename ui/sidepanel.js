@@ -2083,48 +2083,88 @@ window.GhostMapUI = {
                 if (chrome?.storage?.local) {
                     const a = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
                     const cfg = a[STORAGE_KEY] || {};
-                    if (enabledEl) enabledEl.checked = !!cfg.enabled;
-                    if (endpointEl) endpointEl.value = cfg.endpoint || 'http://localhost:8787/api/sync';
+                    if (enabledEl) enabledEl.checked = cfg.enabled === true;
+                    if (endpointEl) endpointEl.value = cfg.endpoint ?? 'http://localhost:8787/api/sync';
                     if (tokenEl) tokenEl.value = a[AUTH_KEY]?.token || '';
                 }
             } catch (e) { console.warn('[Opportuni] restore failed', e); }
         };
         restore();
 
-        const persist = async () => {
-            if (!chrome?.storage?.local) return;
-            await chrome.storage.local.set({
-                [STORAGE_KEY]: {
-                    enabled: !!enabledEl?.checked,
-                    endpoint: endpointEl?.value || ''
+        const persist = el => {
+            const local = chrome.storage.local;
+            const token = tokenEl.value.trim();
+            const enabled = enabledEl.checked;
+            const endpoint = endpointEl.value.trim();
+            // Serialize field edits across panels, including the last change on blur before Sync.
+            return navigator.locks.request(STORAGE_KEY, async () => {
+                if (el === tokenEl) {
+                    return token ? local.set({ [AUTH_KEY]: { token, savedAt: Date.now() } }) : local.remove(AUTH_KEY);
                 }
+                const current = (await local.get(STORAGE_KEY))[STORAGE_KEY];
+                await local.set({ [STORAGE_KEY]: {
+                    enabled: el === enabledEl ? enabled : current?.enabled === true,
+                    endpoint: el === endpointEl ? endpoint : current?.endpoint ?? endpoint
+                } });
             });
-            if (tokenEl?.value) {
-                await chrome.storage.local.set({
-                    [AUTH_KEY]: { token: tokenEl.value, savedAt: Date.now() }
-                });
-            } else {
-                await chrome.storage.local.remove(AUTH_KEY);
-            }
         };
 
-        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', persist));
+        let pendingSave;
+        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', () => {
+            pendingSave = persist(el);
+            pendingSave.catch(e => { statusEl.textContent = `❌ ${e.message}`; });
+            return pendingSave;
+        }));
 
         syncBtn?.addEventListener('click', async () => {
+            syncBtn.disabled = true;
             if (statusEl) statusEl.textContent = 'Sync in corso...';
             try {
                 if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
-                await persist();
+                await pendingSave;
+                const saved = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
+                const { enabled, endpoint } = saved[STORAGE_KEY] || {};
+                if (!enabledEl.checked || enabled !== true) {
+                    enabledEl.checked = false;
+                    statusEl.textContent = 'Sync disattivata';
+                    return;
+                }
+                if (!saved[AUTH_KEY]?.token?.trim()) {
+                    tokenEl.value = '';
+                    statusEl.textContent = 'Token mancante';
+                    return;
+                }
+                if (!endpoint || endpoint !== endpointEl.value.trim()) {
+                    endpointEl.value = endpoint || '';
+                    statusEl.textContent = 'Verifica la destinazione e riprova';
+                    return;
+                }
+                const destination = new URL(endpoint);
+                if (destination.username || destination.password) {
+                    statusEl.textContent = 'Usa una destinazione senza credenziali nell’URL';
+                    return;
+                }
+                if (!confirm(`Inviare i metadati senza email, telefono o social a ${destination.href}?`)) {
+                    statusEl.textContent = 'Sync annullata';
+                    return;
+                }
+                const snapshotId = `gmp-${crypto.randomUUID()}`;
+                const key = `opportuni_sync_${snapshotId}`;
+                await chrome.storage.session.set({ [key]: endpoint });
                 const resp = await sendMessageWithTimeout({
                     action: 'sync_to_opportuni',
                     payload: {
-                        snapshotId: `gmp-${Date.now()}`,
+                        snapshotId,
                         coverageComplete: false,
                         businesses: []
                     }
+                }).catch(async error => {
+                    await chrome.storage.session.remove(key);
+                    throw error;
                 });
                 if (resp?.skipped) {
                     statusEl.textContent = `⏭ Skipped: ${resp.reason || 'unknown'}`;
+                    await restore();
                 } else if (resp?.success) {
                     statusEl.textContent = '✅ Sync OK';
                 } else {
@@ -2132,6 +2172,8 @@ window.GhostMapUI = {
                 }
             } catch (e) {
                 if (statusEl) statusEl.textContent = `❌ ${e.message}`;
+            } finally {
+                syncBtn.disabled = false;
             }
         });
     });
