@@ -1425,21 +1425,18 @@ async function saveSettings() {
         settings[key] = input.valueAsNumber;
     }
 
-    let applied = false;
     elements.saveSettingsBtn.disabled = true;
     try {
-        const response = await sendMessageWithTimeout({ action: 'update_settings', settings });
-        applied = response?.status === 'updated' && response.applied === true;
-        if (!applied) {
-            showToast('Failed to apply settings', 'error');
+        const response = await sendMessageWithTimeout({ action: 'update_settings', settings, persist: true });
+        if (response?.status !== 'updated' || response.applied !== true || response.persisted !== true) {
+            showToast('Failed to save settings', 'error');
             return;
         }
-        await chrome.storage.local.set({ ghostMapSettings: settings });
         closeSettings();
         showToast('Settings saved', 'success');
     } catch (error) {
         console.error('[GhostMap] Failed to save settings:', error);
-        showToast(applied ? 'Settings applied but not saved. Try again.' : 'Failed to save settings', 'error');
+        showToast('Failed to save settings', 'error');
     } finally {
         elements.saveSettingsBtn.disabled = false;
     }

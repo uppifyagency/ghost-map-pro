@@ -656,6 +656,26 @@ const SETTINGS_LIMITS = {
     timeout: { min: 5, max: 120 }          // 5-120 seconds
 };
 
+let pendingSettingsSave = Promise.resolve();
+
+function saveGeneralSettings(input, applySettings) {
+    const settings = {};
+    for (const key of Object.keys(SETTINGS_LIMITS)) {
+        const value = input?.[key];
+        if (!Number.isInteger(value) || value !== clampSetting(key, value)) {
+            return { status: 'error', error: `Invalid setting: ${key}`, applied: false };
+        }
+        settings[key] = value;
+    }
+
+    pendingSettingsSave = pendingSettingsSave.then(async () => {
+        await chrome.storage.local.set({ ghostMapSettings: settings });
+        applySettings(settings);
+        return { status: 'updated', applied: true, persisted: true };
+    }).catch(error => ({ status: 'error', error: error.message, applied: false }));
+    return pendingSettingsSave;
+}
+
 /**
  * Clamp a user-settings value into its SETTINGS_LIMITS range.
  * @returns {number|null} clamped integer, or null when the raw value is not
@@ -674,8 +694,8 @@ function clampSetting(name, rawValue) {
 async function loadSettings() {
     try {
         // NEW-1 FIX (2026-08-18): read the key the UI actually writes.
-        // The UI persists { rateLimit, maxConcurrent, timeout } under
-        // `ghostMapSettings` (ui/sidepanel.js saveSettings); the previously
+        // Explicit saves persist { rateLimit, maxConcurrent, timeout } under
+        // `ghostMapSettings` (update_settings); the previously
         // read `userSettings` key has ZERO writers in the entire git history
         // (`git log --all -S` verified), so this function was a no-op on every
         // real install and user settings died with each SW eviction (~30s
@@ -1166,7 +1186,7 @@ async function handleMessage(message, sender) {
                     return { error: 'AutoScaler stats not available' };
                 }
 
-            case 'update_settings':
+            case 'update_settings': {
                 // P1-002 / Forensic #10 / M9: validation limits live in the
                 // module-level SETTINGS_LIMITS + clampSetting() (single source
                 // of truth, shared with loadSettings — the storage boundary).
@@ -1175,10 +1195,7 @@ async function handleMessage(message, sender) {
                 // scaler at all (it was write-only: the run loop reads
                 // autoScaler.getConcurrency(), never jobQueue.maxConcurrent).
 
-                // Apply settings immediately to jobQueue for seamless UX
-                if (message.settings && jobQueue) {
-                    const s = message.settings;
-
+                const applySettings = s => {
                     if (s.maxConcurrent !== undefined) {
                         // P1-002 FIX: Validate and clamp maxConcurrent
                         const validMC = clampSetting('maxConcurrent', s.maxConcurrent);
@@ -1225,14 +1242,11 @@ async function handleMessage(message, sender) {
                             logger.info(`[SETTINGS] timeout set to ${validTO}s`);
                         }
                     }
-                }
-                // M9 FIX (2026-08-18): the former trailing `await loadSettings()`
-                // (mislabeled as persistence — it never wrote anything) re-read
-                // the legacy `userSettings` storage key and re-applied its RAW
-                // values over the just-clamped ones, self-annulling this
-                // handler. Persistence is UI-side (`ghostMapSettings`,
-                // ui/sidepanel.js saveSettings) — nothing to do here.
+                };
+                if (message.persist === true) return saveGeneralSettings(message.settings, applySettings);
+                if (message.settings && jobQueue) applySettings(message.settings);
                 return { status: 'updated', applied: true };
+            }
 
             case 'clear_data':
                 return await withWebsiteExtractionReset(clearAllData);
