@@ -96,6 +96,29 @@ test('detail after discovery follows the selected legacy key and stops when it d
     assert.deepEqual(await rows(), [other]);
 });
 
+test('a later conflict invalidates the discovery target and stays in the dead-letter queue', async t => {
+    const { save, page, rows, send } = await fixture(t);
+    const alias = key('Alias', 3);
+    await save({ googleMapsUrl: key('First', 3), title: 'First' });
+    assert.equal((await save({ googleMapsUrl: alias })).status, 'duplicate');
+    await page.evaluate(async googleMapsUrl => {
+        const { saveBusiness } = await import(chrome.runtime.getURL('lib/db.js'));
+        await saveBusiness({ googleMapsUrl, title: 'Second' });
+    }, key('Second', 3));
+    const before = await rows();
+    assert.equal(before.length, 2);
+    const conflict = await save({ googleMapsUrl: alias, address: 'Wrong' });
+    assert.equal(conflict.status, 'error');
+    assert.match(conflict.error, /conflict/i);
+    const batch = await send({ action: 'save_business_batch', payload: { businesses: [{ googleMapsUrl: alias, phone: 'Wrong' }] } });
+    assert.equal(batch.errors, 1);
+    const drain = await send({ action: 'drain_save_dead_letter' });
+    assert.equal(drain.drained, 0);
+    assert.equal(drain.remaining, 1);
+    await send({ action: 'business_enrichment', payload: { googleMapsUrl: alias, fields: { address: 'Wrong' } } });
+    assert.deepEqual(await rows(), before);
+});
+
 test('v5 copy preserves physical keys, prefers exact matches and rejects ambiguous aliases', async t => {
     const { page } = await fixture(t);
     await page.evaluate(countAccess);

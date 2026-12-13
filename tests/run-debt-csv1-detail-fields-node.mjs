@@ -96,13 +96,13 @@ checkTrue('detail-fetcher still extracts hoursDaysFound', /fields\.hoursDaysFoun
 // BUG-4 inverse (2026-07-07): the per-field merge moved out of the inline
 // `merged.* = f.*` block in _doEnrichmentMerge into the pure, importable
 // `computeEnrichmentPatch(current, fields)` — applied ATOMICALLY inside
-// db.updateBusinessMerge so it can't regress concurrent email-scraper writes.
+// db.updateExistingBusiness so it can't regress concurrent email-scraper writes.
 // The hole-filling guards + numeric type-guards live there now (naming: cur/patch).
 console.log('\n━━━ Static: lib/enrichmentMerge.js computeEnrichmentPatch consumers ━━━');
 const idxSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');
 const emSrc = readFileSync(resolve(root, 'lib/enrichmentMerge.js'), 'utf8');
-checkTrue('index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateBusinessMerge (atomic)',
-    /updateBusinessMerge\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(idxSrc));
+checkTrue('index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateExistingBusiness (atomic)',
+    /updateExistingBusiness\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(idxSrc));
 checkTrue('merge consumes f.reviewCount (hole-filling guard intact)',
     /\(cur\.reviewCount == null \|\| cur\.reviewCount === ''\) && f\.reviewCount != null/.test(emSrc));
 checkTrue('merge consumes f.hoursRaw (hole-filling guard intact)',

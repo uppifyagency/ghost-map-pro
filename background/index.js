@@ -13,7 +13,8 @@
 import { CONFIG } from '../lib/config.js';
 import {
     initDB,
-    saveBusiness,
+    discoverBusiness,
+    updateExistingBusiness,
     getBusiness,
     getBusinesses,
     getBusinessesForEmailScraping,
@@ -42,7 +43,7 @@ import { buildInvalidUrlSkipUpdate, SKIPPED_INVALID_URL, buildCircuitOpenFailure
 // of ui/failed-modal.js) so the get_failed_businesses action filters with the
 // EXACT algorithm the modal displays — one predicate, no client/server drift.
 import { categorizeFailure } from '../lib/failedCategories.js';
-import { normalizeGoogleMapsUrl, getCanonicalDbKey } from '../lib/urlNormalizer.js';
+import { getCanonicalDbKey } from '../lib/urlNormalizer.js';
 import { createBusinessFoundTelemetry } from '../lib/businessFoundGuards.js';
 import { enrichmentRetryQueue } from '../lib/enrichmentRetryQueue.js';
 // SAVE-DLQ (2026-05-28): dead-letter recovery for save failures that survive the
@@ -111,9 +112,7 @@ import { getAutoScaler, configureAutoScaler } from '../lib/AutoScaler.js';
 import { container } from '../lib/ServiceContainer.js';
 import { validateMessageSender } from './message-validator.js';
 // Step 03-03: Safe merge to prevent prototype pollution on selector config
-import { safeMerge, fillHolesPatch } from '../lib/sanitize.js';
-// BUG-4 inverse (2026-07-07): enrichment per-field merge policy, applied inside
-// the atomic updateBusinessMerge tx so it never regresses concurrent writes.
+import { safeMerge } from '../lib/sanitize.js';
 import { computeEnrichmentPatch } from '../lib/enrichmentMerge.js';
 // Step 03-04: Coordinated infrastructure shutdown
 import { shutdownInfrastructure } from '../lib/infrastructure.js';
@@ -1673,190 +1672,77 @@ async function handleUrlImport(urls) {
     };
 }
 
-/**
- * Handle new business found
- * AUDIT FIX #6: Normalize URLs to prevent duplicates
- */
+// Detail fetches carry the observer URL, even after discovery picked a different
+// physical row. Keep that decision only for the retry queue's 30-second window.
+const enrichmentTargets = new Map();
+
 async function handleBusinessFound(business, telemetryContext = null) {
-    const recordWrite = () => {
+    const raw = business.googleMapsUrl;
+    const dbKey = getCanonicalDbKey(raw);
+    // A previous decision is no longer safe if this discovery reports a conflict.
+    enrichmentTargets.delete(raw);
+    enrichmentTargets.delete(dbKey);
+    const result = await discoverBusiness(business);
+    const { id } = result;
+    if (result.status === 'saved' || result.merged) {
         try {
             telemetryContext?.onWrite?.();
         } catch (error) {
             logger.debug('[BUSINESS_FOUND] write telemetry failed:', error?.message || error);
         }
-    };
-    try {
-        // v9.10: lookup MUST use canonical DB key form (`%3A` encoded), not
-        // the raw `:` form from `normalizeGoogleMapsUrl` alone — `saveBusiness`
-        // stores under the canonical key, so a non-canonical lookup would
-        // miss every existing record. Discovered during URL refactor audit:
-        // same bug class as enrichment Bug #4 (HANDOFF_v9.9.0_DETAIL_FETCH).
-        // Pre-v9.10 this path silently degraded to "always saved" (store.put
-        // is upsert so no DB corruption, but `result.duplicates` was always
-        // 0 — duplicate detection was effectively dead code).
-        const dbKey = getCanonicalDbKey(business.googleMapsUrl);
-        logger.debug(`[BUSINESS] Original URL: ${business.googleMapsUrl}`);
-        logger.debug(`[BUSINESS] Canonical DB key: ${dbKey}`);
-
-        business.googleMapsUrl = dbKey;
-        const normalizedUrl = dbKey;
-
-        const existing = await getBusiness(dbKey);
-        if (existing) {
-            // Fill-holes merge-on-duplicate. First-save-wins previously dropped
-            // EVERY field that arrived after the initial save — proven via the
-            // DUALPATH instrumented run (2026-05-28): the content-script observer
-            // saves each card during scroll, so area-search's later save (carrying
-            // the radius stamp searchCenterLat/Lon/RadiusKm) hit this branch and
-            // was discarded 79/79. Now a later save back-fills only the holes;
-            // populated fields are never overwritten.
-            //
-            // BUG-4 inverse (2026-07-07): this was `fillHolesMerge(existing,…)` +
-            // `saveBusiness(merged)` — a read outside the tx then a full put, which
-            // could regress a field the email-scraper/enrichment wrote between the
-            // read and the put. Now the patch is computed against the CURRENT
-            // record INSIDE `updateBusinessMerge`'s readwrite tx. An empty patch
-            // (nothing new) issues no write — preserving the hot-path skip the old
-            // `changed` guard provided (same card re-fires many times per scroll).
-            const wroteKey = await updateBusinessMerge(
-                dbKey,
-                (current) => fillHolesPatch(current, business, ['googleMapsUrl'])
-            );
-            if (wroteKey) {
-                recordWrite();
-                logger.debug('[BUSINESS] Duplicate back-filled (fill-holes):', business.title);
-                return { status: 'duplicate', merged: true, id: normalizedUrl };
-            }
-            logger.debug('[BUSINESS] Already exists, nothing to merge:', business.title);
-            return { status: 'duplicate', id: normalizedUrl };
-        }
-
-        // Save to database.
-        // BUG-4 #4.2 (2026-07-07): the `existing` lookup above is OUTSIDE any tx,
-        // so a concurrent writer (another observer save of the same card) could
-        // insert this row between the read and the write. A full-put here would
-        // clobber that concurrent insert. Persist through the SAME atomic
-        // read-modify-write the duplicate branch uses: inside the readwrite tx it
-        // re-reads the row and, if it now EXISTS (raced), fill-holes merges (never
-        // clobbers a populated field); if still absent, the `{}` fallback base
-        // makes fillHolesPatch emit every field → a clean insert. DLQ-on-failure
-        // is unchanged (the caller enqueues on throw, background/index.js).
-        const wroteKey = await updateBusinessMerge(
-            dbKey,
-            (current) => fillHolesPatch(current, business, ['googleMapsUrl']),
-            {}
-        );
-        // BUG-4 #4.2 (stats honesty): if a concurrent writer inserted this row
-        // between the outer read and the inner tx, fillHolesPatch found nothing to
-        // fill → no write (wroteKey === null). Report that as a duplicate so
-        // handleBusinessBatch's saved/duplicate counters stay truthful.
-        const inserted = wroteKey != null;
-        if (inserted) recordWrite();
-        logger.info(inserted ? '[BUSINESS] Saved:' : '[BUSINESS] Raced to existing (no-op):', business.title);
-        logger.info('[STEP 3] Email saved. Moving to next job...');
-
-        // v9.10: post-save retry-queue drain. If a business_enrichment for
-        // this dbKey arrived BEFORE this save completed (~2-3% on v9.9.0),
-        // it's queued waiting for the row to exist. Drain it now — faster
-        // than the 500ms timer in the queue.
-        const queuedPayload = enrichmentRetryQueue.takeIfReady(dbKey);
-        if (queuedPayload) {
-            try {
-                await _doEnrichmentMerge(business, queuedPayload.fields, dbKey);
-            } catch (mergeErr) {
-                // BR-4 (ATP 2026-07-17): takeIfReady already dropped the entry
-                // and cleared its retry timers — a bare warn here would LOSE the
-                // enrichment. Re-enqueue so the timer retries still fire (the
-                // queue merges fields on same-key enqueue → no data loss).
-                logger.warn(`[ENRICH] post-save drain failed for ${dbKey}, re-queuing: ${mergeErr?.message}`);
-                enrichmentRetryQueue.enqueue(dbKey, queuedPayload, _enrichmentRetryHandler);
-            }
-        }
-
-        // Check auto-scrape setting
-        // PHASE 4 FIX: Disable auto-scrape on discovery to separate processes
-        // User wants "JUST THE NEW SCRIPT" (Batch Mode)
-        /*
-        const settings = await chrome.storage.local.get(['autoScrape']);
-        if (settings.autoScrape && business.website && !business.emailScraped) {
-            addEmailJob(business);
-        }
-        */
-
-        return { status: inserted ? 'saved' : 'duplicate', id: normalizedUrl };
-
-    } catch (error) {
-        logger.error('[BUSINESS] Failed to save:', error);
-        throw error;
     }
+
+    if (id !== dbKey) {
+        const source = id === raw ? raw : dbKey;
+        const target = { id };
+        enrichmentTargets.set(source, target);
+        setTimeout(() => {
+            if (enrichmentTargets.get(source) === target) enrichmentTargets.delete(source);
+        }, 30_000);
+    }
+
+    const queuedPayload = enrichmentRetryQueue.takeIfReady(dbKey);
+    if (queuedPayload) {
+        try {
+            await _doEnrichmentMerge(business, queuedPayload.fields, id);
+        } catch (mergeErr) {
+            logger.warn(`[ENRICH] post-save drain failed for ${id}, re-queuing: ${mergeErr?.message}`);
+            enrichmentRetryQueue.enqueue(id, queuedPayload, _enrichmentRetryHandler);
+        }
+    }
+    return result;
 }
 
-/**
- * R-DETAIL (2026-05-05): Merge CSV-only deep-fields into an existing business.
- *
- * Source: content/gmb/observer.js → `_tryEnrichDetail` → `business_enrichment`
- * Sink:   IndexedDB business record (keyed by normalized googleMapsUrl)
- * UI:     none — these fields are render-suppressed in the sidepanel and
- *         only surface in the CSV export (see background/data-exporter.js).
- *
- * Behavior:
- *   - If the business exists: merge the 6 fields, preserving non-null existing
- *     values (we never overwrite a populated field with null/empty).
- *   - If the business does NOT exist: no-op. Returning `not_found` lets the
- *     content script log it and (optionally) retry after the list scrape
- *     populates the row. This keeps the data model "list first" and avoids
- *     creating phantom rows from drive-by detail panels.
- *
- * Idempotent: re-sending the same payload does not corrupt state — the merge
- * is a strict "fill the holes" operation.
- *
- * @param {{googleMapsUrl: string, fields: object}} payload
- * @returns {Promise<{status: string, id?: string}>}
- */
 async function handleBusinessEnrichment(payload) {
     try {
-        if (!payload || !payload.googleMapsUrl || !payload.fields) {
+        if (!payload?.googleMapsUrl || !payload.fields) {
             return { status: 'rejected', error: 'invalid_payload' };
         }
-        // v9.10: single canonical helper. Previously this block manually
-        // replicated db._normalizeGoogleMapsUrl's searchParams.delete trick
-        // (commit eb60ab4) — error-prone. getCanonicalDbKey owns the full
-        // pipeline (urlNormalizer step + searchParams.delete encoding).
-        const dbKey = getCanonicalDbKey(payload.googleMapsUrl);
-        let existing = await getBusiness(dbKey);
+        const raw = payload.googleMapsUrl;
+        const dbKey = getCanonicalDbKey(raw);
+        let existing = await getBusiness(raw);
+        if (!existing && raw !== dbKey && !enrichmentTargets.has(raw)) {
+            existing = await getBusiness(dbKey);
+        }
+        // Discovery may have finished during either read. Check its decision
+        // immediately before enqueuing, or the post-save drain could miss us.
         if (!existing) {
-            // TODO-2026-05-21: Remove legacy-shape fallback after 2 weeks
-            // of clean SW logs (no `[ENRICH] legacy-shape match` lines).
-            // Was the safety net during the 2-fn → 1-fn migration; if
-            // canonical helper is truly canonical, this is dead code.
-            const legacyShape = normalizeGoogleMapsUrl(payload.googleMapsUrl);
-            if (legacyShape && legacyShape !== dbKey) {
-                existing = await getBusiness(legacyShape);
-                if (existing) logger.info(`[ENRICH] legacy-shape match for ${legacyShape}`);
+            const target = enrichmentTargets.get(raw) ?? enrichmentTargets.get(dbKey);
+            if (!target) {
+                enrichmentRetryQueue.enqueue(dbKey, payload, _enrichmentRetryHandler);
+                return { status: 'queued', id: dbKey };
             }
+            existing = await getBusiness(target.id);
+            if (!existing) return { status: 'not_found', id: target.id };
         }
-        if (!existing) {
-            // v9.10: race-window retry queue. If business_enrichment beat
-            // business_found to the SW (~2-3% on v9.9.0), enqueue and let
-            // either (a) the post-save hook in handleBusinessFound or (b) a
-            // 500ms/1s/2s timer drain it. Hard expiry at 30s.
-            enrichmentRetryQueue.enqueue(dbKey, payload, _enrichmentRetryHandler);
-            logger.info(`[ENRICH] No existing business for ${dbKey} — queued for retry`);
-            return { status: 'queued', id: dbKey };
-        }
-        await _doEnrichmentMerge(existing, payload.fields, dbKey);
-        return { status: 'enriched', id: dbKey };
+        await _doEnrichmentMerge(existing, payload.fields, existing.googleMapsUrl);
+        return { status: 'enriched', id: existing.googleMapsUrl };
     } catch (error) {
         logger.error('[ENRICH] failed:', error);
         return { status: 'error', error: error.message };
     }
 }
 
-/**
- * BR-4 (ATP 2026-07-17): shared onRetry handler for the enrichment retry
- * queue. A single reference so BOTH the initial enqueue and the post-save
- * drain's re-enqueue-on-failure use the same lookup+merge logic.
- */
 const _enrichmentRetryHandler = async (key, p) => {
     const e = await getBusiness(key);
     if (!e) return false;
@@ -1864,36 +1750,9 @@ const _enrichmentRetryHandler = async (key, p) => {
     return true;
 };
 
-/**
- * Strict "fill the holes" merge of detail-fetch fields into an existing
- * business record, then persist via saveBusiness. Extracted v9.10 so the
- * retry queue can call the merge directly without recursing through
- * handleBusinessEnrichment.
- *
- * Idempotent: re-running with same inputs is a no-op (saveBusiness
- * upserts, merge never overwrites a populated field).
- *
- * @param {object} existing - Current DB record (must be non-null)
- * @param {object} fields - Detail-fetch payload.fields
- * @param {string} dbKey - Canonical DB key (for logging only)
- */
 async function _doEnrichmentMerge(existing, fields, dbKey) {
     const f = fields || {};
-    // BUG-4 inverse (2026-07-07): was `merged = {...existing}` + per-field merge
-    // + `saveBusiness(merged)` — a read OUTSIDE the tx then a full put, which
-    // regressed email/emailScraped/social/partitaIva if the email-scraper wrote
-    // them into the DB between this enrichment's `getBusiness` snapshot and its
-    // put. Now the per-field patch (`computeEnrichmentPatch`, lib/enrichmentMerge)
-    // is applied against the CURRENT record INSIDE updateBusinessMerge's single
-    // readwrite tx, so nothing written concurrently is regressed.
-    // W2 (ATP 2026-07-17): the fallback is `null`, NOT `existing` — enrichment is
-    // pure hole-fill and must never resurrect a row deleted between the read and the
-    // merge tx (db.js:1131 no-ops on a null base).
-    await updateBusinessMerge(
-        dbKey,
-        (current) => computeEnrichmentPatch(current, f),
-        null
-    );
+    await updateExistingBusiness(dbKey, current => computeEnrichmentPatch(current, f));
     // Telemetry depends only on the incoming fields, not on the merge result —
     // keep it OUTSIDE the tx.
     if (f.hoursRaw) {
