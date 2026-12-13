@@ -43,7 +43,7 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop, readFaile
         jobQueue: q, decideStartAction, getCanonicalDbKey, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
         logger: { debug: noop, info: noop, warn: noop, error: noop },
         getFailedBusinesses: readFailed, SKIPPED_INVALID_URL: 'skipped_invalid_url',
-        clearAllBusinesses: noop, _emailProgressState: { clear: noop }, _emailProgressPersistTimer: null,
+        clearAllBusinesses: noop, clearDetailTargets: async () => {}, _emailProgressState: { clear: noop }, _emailProgressPersistTimer: null,
         getBusinessesForEmailScraping: async () => rows,
         updateBusinessMerge: save, updateExistingBusiness: save, setupOffscreenDocument: noop,
         startKeepAlive: noop, stopKeepAlive: noop, _schedulePersistEmailProgress: noop,
