@@ -247,8 +247,39 @@ function fixture(t, data = 'A,BO\nB,RN\n') {
         assert.match(result.stderr, /simulated RN failure/);
     };
     put('input.csv', 'Title,Province\n' + data);
-    return { file, put, read, hash, snapshot, run, interrupt };
+    return { file, put, read, hash, snapshot, run, interrupt, invoke };
 }
+
+test('a concurrent export cannot mix the aggregate, exclusions and province splits', t => {
+    const { run, invoke, put, read } = fixture(t);
+    assert.equal(run().status, 0);
+    put('input.csv', 'Title,Province\nSlow,BO\nSlow,MI\n');
+    put('fast.csv', 'Title,Province\nFast,BO\nFast,MI\n');
+    put('race.mjs', `
+        import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        import { spawnSync } from 'node:child_process';
+        const write = fs.writeFileSync;
+        fs.writeFileSync = (file, ...args) => {
+            if (file === 'region.csv') {
+                const fast = spawnSync(process.execPath, [
+                    process.argv[1], '--in', 'fast.csv', '--out', './region.csv', '--split-dir', 'split/'
+                ], { timeout: 5000 });
+                write('fast.status', String(fast.status));
+            }
+            return write(file, ...args);
+        };
+        syncBuiltinESMExports();
+    `);
+    const slow = invoke(['--import', './race.mjs'], []);
+    assert.equal(read('region.csv'), read(BO));
+    assert.equal(read('fast.status'), '2');
+    assert.equal(slow.status, 0, slow.stderr);
+    assert.equal(read(BO), 'Title,Province\nSlow,BO\n');
+    assert.match(read('region.csv.excluded.csv'), /Slow,MI,/);
+    assert.equal(run('--in', 'fast.csv').status, 0);
+    assert.equal(read(BO), 'Title,Province\nFast,BO\n');
+});
 
 for (const operation of ['writeFileSync', 'renameSync']) {
     test(`retry after RN ${operation} failure updates both splits in the same directory`, t => {
