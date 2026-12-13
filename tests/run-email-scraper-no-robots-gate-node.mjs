@@ -1,6 +1,7 @@
 /**
  * Regression: a site that disallows every path in robots.txt must still be
- * fetched by scrapeEmailForBusiness and return page email results.
+ * fetched by scrapeEmailForBusiness. Only persist and return results for
+ * the row and site that started the scrape.
  *
  * Run: node tests/run-email-scraper-no-robots-gate-node.mjs
  */
@@ -44,6 +45,15 @@ class FakeObjectStore {
         const request = new FakeRequest();
         this._transaction._enqueue(() => {
             request.result = clone(this._data.get(key));
+            request.onsuccess?.({ target: request });
+        });
+        return request;
+    }
+
+    delete(key) {
+        const request = new FakeRequest();
+        this._transaction._enqueue(() => {
+            this._data.delete(key);
             request.onsuccess?.({ target: request });
         });
         return request;
@@ -314,6 +324,7 @@ const business = {
     website: `https://${host}`,
     emailScraped: false
 };
+await db.saveBusiness(business);
 const result = await scraper.scrapeEmailForBusiness(
     business,
     business.title,
@@ -327,6 +338,49 @@ check('robots.txt disallows every path', fetchLog.includes(`https://${host}/robo
 check('scrapeEmailForBusiness fetches a page anyway', fetchLog.some((url) => url === `https://${host}/`));
 check('page email result is returned', result.emails.includes(`hello@${host}`));
 check('page email result is persisted', (await db.getBusiness(business.googleMapsUrl))?.email === `hello@${host}`);
+
+// Hold the parser response while another writer changes the stored row.
+const { CONFIG } = await import('../lib/config.js');
+const { isDeepStrictEqual } = await import('node:util');
+for (const path of ['high confidence', 'stop on first', 'contact page', 'protected']) {
+    CONFIG.emailScraping.stopOnFirstSuccess = path === 'stop on first';
+    const email = path === 'stop on first' ? 'sales@another.example' : `info@${host}`;
+    for (const change of ['deleted', 'different site', 'same site']) {
+        const key = 'import://race.example/' + path + '/' + change;
+        await db.saveBusiness({ ...business, googleMapsUrl: key, website: `http://${host}` });
+        const row = await db.getBusiness(key);
+        const started = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const run = scraper.scrapeEmailForBusiness(row, row.title, async (_, url) => {
+            started.resolve();
+            await release.promise;
+            if (path === 'protected') throw new Error('CLOUDFLARE_PROTECTED');
+            if (path === 'contact page' && url === `https://${host}`) return { emails: [] };
+            return { emails: [email] };
+        });
+        await started.promise;
+        if (change === 'deleted') await db.deleteBusiness(key);
+        else await db.updateBusinessMerge(key, change === 'different site'
+            ? { website: 'https://other.example', email: 'keep@other.example' }
+            : { phone: '123' });
+        const before = await db.getBusiness(key);
+        release.resolve();
+        const output = await run;
+        const after = await db.getBusiness(key);
+        const label = `${path}, ${change}`;
+        if (change === 'same site') {
+            check(label + ' preserves concurrent phone and HTTP source',
+                after?.phone === '123' && after.website === `http://${host}`);
+            check(label + ' saves the result', path === 'protected'
+                ? after?.scrapeError === 'cloudflare_protected'
+                : after?.email === email && output.emails.includes(email));
+        } else {
+            check(label + ' leaves storage untouched', isDeepStrictEqual(before, after));
+            check(label + ' returns no email to announce', output.emails.length === 0);
+        }
+    }
+}
+
 const legacyBusiness = {
     googleMapsUrl: 'https://legacy-robots-row.example/maps/place/Legacy',
     title: 'Legacy policy row',

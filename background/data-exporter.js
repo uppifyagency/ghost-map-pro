@@ -412,7 +412,7 @@ export function generateCSV(businesses) {
         // the guarantee is enforced by tests/run-rating-reviews-escape-f8b-node.mjs
         // (column-shift "4,4" + =HYPERLINK injection). Keep that runner as the gate.
         escapeCsv(b.rating || ''),
-        escapeCsv(b.reviews || ''),
+        escapeCsv(b.reviews),
         escapeCsv(b.address),
         escapeCsv(b.social?.facebook),
         escapeCsv(b.social?.instagram),

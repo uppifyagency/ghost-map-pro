@@ -337,6 +337,7 @@ function handleNewBusiness(business) {
             // back online, drain whatever was queued during the outage.
             // Fire-and-forget; flushPendingBusinesses is single-flight.
             flushPendingBusinesses().catch(() => { /* logged inside */ });
+            return response.id;
         } catch (error) {
             // CO-10 FIX (2026-05-10): the retry-trigger condition was
             // `chrome.runtime.lastError || error.message?.includes('Extension
@@ -383,7 +384,7 @@ function handleNewBusiness(business) {
         }
     };
 
-    sendWithRetry();
+    return sendWithRetry();
 }
 
 // ─── B2-7 FIX: kick flush on multiple triggers ───────────────────────────

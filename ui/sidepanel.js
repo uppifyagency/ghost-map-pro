@@ -19,7 +19,9 @@ const state = {
     currentPhase: 1,
     isMonitoring: false,
     isExtractingEmails: false,
+    emailPauseReason: null,
     isExtractingWebsites: false,
+    websiteRunId: null,
     isWebsiteExtractionPaused: false,  // FIX: Track pause state for resume toggle
     activityExpanded: false,
     stats: {
@@ -172,9 +174,11 @@ const elements = {
     closeSettingsBtn: document.getElementById('closeSettingsBtn'),
     cancelSettingsBtn: document.getElementById('cancelSettingsBtn'),
     saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-    settingRateLimit: document.getElementById('settingRateLimit'),
-    settingMaxConcurrent: document.getElementById('settingMaxConcurrent'),
-    settingTimeout: document.getElementById('settingTimeout'),
+    generalSettings: {
+        rateLimit: document.getElementById('settingRateLimit'),
+        maxConcurrent: document.getElementById('settingMaxConcurrent'),
+        timeout: document.getElementById('settingTimeout')
+    },
     tabBtns: document.querySelectorAll('.tab-btn'),
     tabContents: document.querySelectorAll('.tab-content')
 };
@@ -205,50 +209,21 @@ const sendMessageWithTimeout = window.sendMessageWithTimeout;
 // INITIALIZATION
 // ============================================
 
-// ═══════════════════════════════════════════════════════════════════════════
-// M16 FIX (2026-08-18): resync email-scraping run state on sidepanel (re)open.
-// Pre-fix, reopening the panel during an ACTIVE run showed "Idle" with Start
-// enabled — only stats were reloaded, never run state (the area-search modal
-// already resyncs via get_area_search_status; email scraping had nothing).
-// Post-S6 a duplicate Start gets `already_running`, but the UI stayed
-// incoherent. We query the EXISTING pure-read action `get_queue_status`
-// (background/index.js → jobQueue.getStatus()) through the shared B10-3
-// wrapper.
-//   • active = (pending + active + backoff) > 0 AND !isPaused:
-//       - backoff counts as live work (R2-F1: jobs inside a retry-backoff
-//         window are neither pending nor active);
-//       - a user "Stop" is jobQueue.pause() with jobs left queued (SW
-//         stopEmailScraping) — resyncing that to "running" would silently
-//         undo the user's Stop, so isPaused wins.
-//   • Race vs push messages: initialize() AWAITS this BEFORE registering
-//     handleBackgroundMessage, so a fresher push (email_scraping_finished,
-//     phase2_heartbeat) always lands after the resync — a stale resync
-//     response can never overwrite a fresher pushed state.
-//   • SW unreachable / timeout ⇒ keep the default Idle (pre-fix behavior).
-//     Explicit 4s timeout (not the wrapper's 15s default) so a hung SW
-//     cannot stall listener registration for the whole init.
-// Progress numbers are NOT restored here: the phase2_heartbeat push (every
-// 2s while a batch is active) repopulates the bar right after the listener
-// registers — duplicating that would just race it.
-// ═══════════════════════════════════════════════════════════════════════════
 const RUN_RESYNC_TIMEOUT_MS = 4000;
+// A push or click invalidates older queue reads, even during initialization.
+let emailRevision = 0;
+let statsRequest = 0;
 
-async function resyncEmailRunState() {
-    try {
-        const queueStatus = await sendMessageWithTimeout(
-            { action: 'get_queue_status' }, RUN_RESYNC_TIMEOUT_MS);
-        const inFlight = (queueStatus?.pending || 0)
-            + (queueStatus?.active || 0)
-            + (queueStatus?.backoff || 0);
-        if (inFlight > 0 && queueStatus?.isPaused !== true) {
-            state.isExtractingEmails = true;
-            updateEmailExtractionUI(true);
-        }
-        // else: queue empty or user-paused — keep the default Idle UI.
-    } catch (error) {
-        // Timeout / SW unreachable: default Idle, same as pre-fix. Never
-        // rethrow — a resync failure must not trip the init error boundary.
-        console.warn('[GhostMap] Email run-state resync failed (defaulting to Idle):', error?.message);
+function applyEmailQueueStatus(queue) {
+    const running = queue.pending > 0 || queue.active > 0 || queue.backoff > 0
+        || queue.producerClosed === false || queue.status === 'running';
+    updateEmailExtractionUI(running, queue.isPaused ? queue.pauseReason || 'user' : null);
+    if (queue.batchId && (queue.finished || queue.isPaused)) {
+        const { processed, total } = queue;
+        updateEmailProgress({
+            current: processed, total, percent: total ? Math.round(processed / total * 100) : 0,
+            complete: queue.status === 'completed'
+        });
     }
 }
 
@@ -257,22 +232,10 @@ async function initialize() {
 
     // BLOCK-2 FIX (MED-015): Error boundary around initialization
     try {
-        // Setup event listeners
-        setupEventListeners();
-
-        // Load initial stats
-        await loadStats();
-
-        // Load settings
-        await loadSettings();
-
-        // M16 FIX: restore run-active UI if an email-scraping run survives in
-        // the SW. MUST settle before the push listener below registers (see
-        // resyncEmailRunState docblock for the race rationale).
-        await resyncEmailRunState();
-
-        // Setup message listener
         chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+        setupEventListeners();
+        void syncWebsiteRun();
+        await loadStats();
 
         // Start periodic stats refresh
         // UI-004 FIX: Store interval ID for cleanup
@@ -450,7 +413,6 @@ function switchPhase(phase) {
 
     // Phase-specific actions
     if (phase === 3) {
-        updateQualityGauge();
         updateExportPreview();
     }
 }
@@ -573,124 +535,93 @@ function updateMonitoringUI(isActive) {
 // ============================================
 // WEBSITE EXTRACTION (Phase 1) - Sends to BACKGROUND
 // ============================================
-async function startWebsiteExtraction() {
-    try {
-        elements.extractWebsitesBtn.disabled = true;
-        elements.extractWebsitesBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Extracting...`;
+const websiteButtonLabel = elements.extractWebsitesBtn.innerHTML;
+let websiteRevision = 0;
+let lastClosedWebsiteRun = null;
 
-        elements.websiteProgressSection.style.display = 'block';
-        elements.websiteProgressBar.parentElement.classList.add('active');
+function renderWebsiteRun(run) {
+    websiteRevision++;
+    state.isExtractingWebsites = !!run.isRunning;
+    state.isWebsiteExtractionPaused = !!run.isPaused;
+    state.websiteRunId = run.isRunning ? run.runId : null;
+    elements.extractWebsitesBtn.disabled = !!run.isRunning;
+    elements.extractWebsitesBtn.innerHTML = run.isRunning
+        ? '<div class="loading-spinner"></div> Extracting...' : websiteButtonLabel;
+    elements.websiteProgressSection.style.display = run.isRunning ? 'block' : 'none';
+    elements.websiteProgressBar.parentElement.classList.toggle('active', !!run.isRunning);
+    elements.pauseWebsiteBtn.disabled = !run.isRunning;
+    elements.pauseWebsiteBtn.textContent = run.isPaused ? 'Resume' : 'Pause';
+    const { current = 0, total = 0 } = run;
+    updateWebsiteProgress({
+        current, total, percent: total ? Math.floor(current * 100 / total) : 0,
+        message: run.isPaused ? 'Paused' : run.currentItem
+    });
+}
 
-        // ═══════════════════════════════════════════════════════════════════════════
-        // C3-003 FIX: State After Await - Move state updates to AFTER response
-        // ─────────────────────────────────────────────────────────────────────────────
-        // Problem: Previously state was set BEFORE await, causing:
-        // - UI shows "Extracting" but backend didn't start
-        // - State is desynced if message fails
-        // 
-        // Solution: Only set extraction state after we confirm the backend started
-        // UI elements (button, pause) are set optimistically for responsiveness,
-        // but core state (isExtractingWebsites) is set after confirmation.
-        // ═══════════════════════════════════════════════════════════════════════════
+function finishWebsiteRun(run) {
+    if (!run.outcome || run.runId === lastClosedWebsiteRun) return;
+    if (state.websiteRunId && state.websiteRunId !== run.runId) return;
+    lastClosedWebsiteRun = run.runId;
+    renderWebsiteRun(run);
+    const success = run.outcome === 'completed' || run.outcome === 'empty';
+    const type = success ? 'success' : run.outcome === 'error' ? 'error' : 'warning';
+    const label = { completed: 'complete', empty: 'complete', error: 'failed',
+        stopped: 'stopped', partial: 'incomplete' }[run.outcome];
+    let detail = `${run.found} found, ${run.errors + run.blocked} failed, ${run.remaining} remaining`;
+    if (run.outcome === 'empty') detail = 'No missing websites';
+    if (run.outcome === 'completed') detail = `${run.found} found`;
+    if (run.outcome === 'error' && !run.total) detail = 'Could not start the batch';
+    showToast(`Website extraction ${label}: ${detail}`, type);
+    addActivity({ name: 'Website extraction', status: type, detail });
+    loadStats();
+}
 
-        // FIX: Enable pause button optimistically (UX), but defer state change
-        elements.pauseWebsiteBtn.disabled = false;
-        elements.pauseWebsiteBtn.textContent = 'Pause';
-
-        const response = await sendMessageWithTimeout({ action: 'extract_missing_websites' });
-
-        // IDX-01 FOLLOW-THROUGH (2026-06-10): the SW now rejects a duplicate
-        // start with { status:'already_running', processed:0, ... }. Without
-        // this branch the zeroed stats fell into the success path below and
-        // the user saw a false "Done! Found 0 websites". Sync to the live
-        // run instead: its website_extraction_progress/_finished broadcasts
-        // (handled below at L1778/L1791) drive the UI from here on.
-        if (response?.status === 'already_running') {
-            state.isExtractingWebsites = true;
-            showToast('Website extraction already in progress', 'info');
-            return; // button stays disabled/spinner — correct: a run IS active
-        }
-
-        // C3-003 FIX: Now set state AFTER await confirms backend started
-        if (response && response.processed !== undefined) {
-            // Set state during active extraction (immediate sync on success)
-            state.isExtractingWebsites = true;
-            state.isWebsiteExtractionPaused = false;
-
-            // Immediately mark as complete since response contains final results
-            state.isExtractingWebsites = false;
-            updateWebsiteProgress({
-                current: response.processed,
-                total: response.processed,
-                percent: 100,
-                message: `Done! Found ${response.found} websites`
-            });
-
-            showToast(`✓ Website extraction complete: ${response.found} found`, 'success');
-            addActivity({ name: 'Website extraction', status: 'success', detail: `+${response.found}` });
-
-            // Reset button
-            setTimeout(() => {
-                elements.extractWebsitesBtn.disabled = false;
-                elements.extractWebsitesBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                    </svg>
-                    Extract Websites`;
-                elements.websiteProgressSection.style.display = 'none';
-                // FIX: Reset pause button state on completion
-                elements.pauseWebsiteBtn.disabled = true;
-                elements.pauseWebsiteBtn.textContent = 'Pause';
-                state.isWebsiteExtractionPaused = false;
-            }, 2000);
-
-            await loadStats();
-        } else {
-            throw new Error('Invalid response');
-        }
-
-    } catch (error) {
-        console.error('[GhostMap] Website extraction failed:', error);
-        showToast('Website extraction failed', 'error');
-        elements.extractWebsitesBtn.disabled = false;
-        elements.extractWebsitesBtn.innerHTML = `
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="2" y1="12" x2="22" y2="12"/>
-            </svg>
-            Extract Websites`;
+async function syncWebsiteRun(requestId, fallback) {
+    const revision = websiteRevision;
+    const run = await sendMessageWithTimeout(
+        { action: 'get_website_extraction_status' }, RUN_RESYNC_TIMEOUT_MS
+    ).catch(() => null);
+    // A broadcast or a new click supersedes an older status read.
+    if (revision !== websiteRevision) return;
+    if (run?.isRunning) {
+        renderWebsiteRun(run);
+    } else if (requestId && run?.runId === requestId && run.outcome) {
+        finishWebsiteRun(run);
+    } else if (requestId) {
+        renderWebsiteRun({});
+        showToast(fallback, 'warning');
     }
 }
 
+async function startWebsiteExtraction() {
+    const runId = crypto.randomUUID();
+    renderWebsiteRun({ runId, isRunning: true });
+    const response = await sendMessageWithTimeout({
+        action: 'extract_missing_websites', payload: { runId }
+    }).catch(() => null);
+    if (state.websiteRunId !== runId) return;
+    if (response?.status === 'reset') {
+        renderWebsiteRun({});
+        return;
+    }
+    // Neither a channel timeout nor the legacy counters prove success.
+    let fallback = 'Could not confirm website extraction status';
+    if (response?.status === 'already_running') {
+        fallback = 'Another website extraction was already running';
+    } else if (response && response.processed !== undefined) {
+        fallback = 'Website extraction ended without a confirmed result';
+    }
+    await syncWebsiteRun(runId, fallback);
+}
+
 async function pauseWebsiteExtraction() {
-    try {
-        if (!state.isWebsiteExtractionPaused) {
-            // PAUSE
-            const response = await sendMessageWithTimeout({ action: 'pause_website_extraction' });
-            if (response?.status === 'paused') {
-                state.isWebsiteExtractionPaused = true;
-                elements.pauseWebsiteBtn.textContent = 'Resume';
-                showToast('⏸ Website extraction paused', 'info');
-            } else {
-                showToast('Could not pause extraction', 'warning');
-            }
-        } else {
-            // RESUME
-            const response = await sendMessageWithTimeout({ action: 'resume_website_extraction' });
-            if (response?.status === 'resumed') {
-                state.isWebsiteExtractionPaused = false;
-                elements.pauseWebsiteBtn.textContent = 'Pause';
-                showToast('▶ Website extraction resumed', 'success');
-            } else {
-                showToast('Could not resume extraction', 'warning');
-            }
-        }
-    } catch (error) {
-        console.error('[GhostMap] Pause/Resume website extraction failed:', error);
-        showToast('Pause/Resume failed: ' + error.message, 'error');
+    const paused = state.isWebsiteExtractionPaused;
+    const response = await sendMessageWithTimeout(paused
+        ? { action: 'resume_website_extraction' }
+        : { action: 'pause_website_extraction' }).catch(() => null);
+    if (response?.status !== (paused ? 'resumed' : 'paused')) {
+        showToast('Could not change website extraction state', 'warning');
+        await syncWebsiteRun();
     }
 }
 
@@ -706,81 +637,48 @@ function updateWebsiteProgress(progress) {
 // EMAIL EXTRACTION (Phase 2) - Sends to BACKGROUND
 // ============================================
 async function startEmailScraping() {
+    const revision = ++emailRevision;
+    const resume = state.emailPauseReason === 'user';
+    elements.emailBtn.disabled = true;
     try {
-        elements.emailBtn.disabled = true;
-        elements.emailBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Starting...`;
+        const response = await sendMessageWithTimeout(resume
+            ? { action: 'resume_email_scraping' }
+            : { action: 'start_email_scraping' });
 
-        elements.emailShimmer.parentElement.classList.add('active');
-
-        const response = await sendMessageWithTimeout({ action: 'start_email_scraping' });
-
-        // FIX: Handle no_targets response explicitly
         if (response?.status === 'no_targets') {
-            showToast('📭 No websites found to scrape. Run "Extract Websites" first.', 'warning');
-            addActivity({ name: 'Email extraction', status: 'warning', detail: 'no websites' });
-            // Reset button state
-            elements.emailBtn.disabled = false;
-            elements.emailBtn.innerHTML = `
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="5 3 19 12 5 21 5 3"/>
-                </svg>
-                Start Extraction`;
-            elements.emailShimmer.parentElement.classList.remove('active');
-            return;
+            showToast(response.reason === 'no_scrapable_websites'
+                ? 'All websites were excluded from email extraction.'
+                : 'No websites to scrape. Run "Extract Websites" first.', 'warning');
         }
-
-        if (response?.status === 'paused' || response?.status === 'circuit_open') {
-            state.isExtractingEmails = false;
+        // Resume can finish the last job before its reply reaches the panel.
+        if (revision !== emailRevision) return;
+        if (response?.status === 'no_targets' || response?.status === 'incomplete') {
             updateEmailExtractionUI(false);
-            showToast(response.status === 'paused'
-                ? 'Email extraction is paused'
-                : 'Email extraction paused by circuit breaker', 'warning');
-            return;
-        }
-
-        if (response && (response.status === 'started'
-            || response.status === 'resumed'
-            || response.status === 'already_running')) {
-            state.isExtractingEmails = true;
+        } else if (response?.status === 'paused' || response?.status === 'circuit_open') {
+            updateEmailExtractionUI(false, response.status === 'circuit_open' ? 'circuit' : 'user');
+        } else if (response?.status === 'already_running' || response?.status === 'resumed') {
+            await loadStats();
+        } else if (response?.status === 'started') {
             updateEmailExtractionUI(true);
-            showToast(response.status === 'resumed'
-                ? '📧 Email extraction resumed'
-                : '📧 Email extraction started', 'success');
-            addActivity({
-                name: 'Email extraction',
-                status: 'success',
-                detail: response.status === 'resumed' ? 'resumed' : 'started'
-            });
-
-            // If already running, try to resume
-            if (response.status === 'already_running') {
-                await sendMessageWithTimeout({ action: 'resume_email_scraping' });
-            }
+            showToast('📧 Email extraction started', 'success');
+            addActivity({ name: 'Email extraction', status: 'success', detail: 'started' });
         } else {
             throw new Error(response?.error || 'Failed to start');
         }
-
     } catch (error) {
         console.error('[GhostMap] Email extraction failed:', error);
         showToast('Failed to start email extraction', 'error');
-        elements.emailBtn.disabled = false;
-        elements.emailBtn.innerHTML = `
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
-            Start Extraction`;
-        elements.emailShimmer.parentElement.classList.remove('active');
+        if (revision === emailRevision) updateEmailExtractionUI(false, resume ? 'user' : null);
     }
 }
 
 async function stopEmailScraping() {
+    const revision = ++emailRevision;
     try {
-        await sendMessageWithTimeout({ action: 'stop_email_scraping' });
-        state.isExtractingEmails = false;
-        updateEmailExtractionUI(false);
-        showToast('Email extraction paused', 'success');
+        const response = await sendMessageWithTimeout({ action: 'stop_email_scraping' });
+        if (revision !== emailRevision) return;
+        updateEmailExtractionUI(false, response?.status === 'paused' ? 'user' : null);
+        if (state.emailPauseReason) showToast('Email extraction paused', 'success');
     } catch (error) {
         console.error('[GhostMap] Stop email scraping failed:', error);
     }
@@ -790,17 +688,15 @@ async function stopEmailScraping() {
 async function retryFailedBusinesses() {
     try {
         elements.retryFailedBtn.disabled = true;
-        elements.retryFailedBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Retrying...`;
-
         const response = await sendMessageWithTimeout({ action: 'retry_failed_businesses' });
 
         if (response?.success) {
-            state.isExtractingEmails = true;
-            updateEmailExtractionUI(true);
-            elements.retrySection.style.display = 'none';
-            showToast(`Retrying ${response.count || 'failed'} businesses`, 'info');
+            if (response.partial) {
+                showToast(`Retrying ${response.count}. Could not queue ${response.failed}.`, 'warning');
+            } else {
+                showToast(`Queued ${response.count} for retry.`, 'info');
+            }
+            await loadStats();
         } else if (response?.noFailed) {
             showToast('No failed businesses to retry', 'warning');
         } else {
@@ -810,24 +706,22 @@ async function retryFailedBusinesses() {
         console.error('[GhostMap] Retry failed:', error);
         showToast('Retry failed', 'error');
     } finally {
-        if (elements.retryFailedBtn) {
-            elements.retryFailedBtn.disabled = false;
-            elements.retryFailedBtn.innerHTML = `
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="1 4 1 10 7 10"></polyline>
-                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-                </svg>
-                Retry Failed (<span id="retryCount">${state.stats.failed || 0}</span>)`;
-        }
+        elements.retryFailedBtn.disabled = false;
     }
 }
 
-function updateEmailExtractionUI(isActive) {
-    elements.emailBtn.disabled = isActive;
-    elements.stopEmailBtn.disabled = !isActive;
-    elements.emailProgressLabel.textContent = isActive ? 'Extracting emails...' : 'Ready to extract';
+function updateEmailExtractionUI(running, pauseReason = null) {
+    emailRevision++;
+    const isActive = running && !pauseReason;
+    const circuit = pauseReason === 'circuit';
+    state.isExtractingEmails = isActive;
+    state.emailPauseReason = pauseReason;
+    elements.emailBtn.disabled = isActive || circuit;
+    elements.stopEmailBtn.disabled = !isActive && !circuit;
+    elements.emailProgressLabel.textContent = pauseReason ? 'Email extraction paused'
+        : isActive ? 'Extracting emails...' : 'Ready to extract';
     elements.statusIndicator.classList.toggle('active', isActive || state.isMonitoring);
-    elements.statusText.textContent = isActive ? 'Extracting' : (state.isMonitoring ? 'Monitoring' : 'Idle');
+    elements.statusText.textContent = pauseReason ? 'Paused' : isActive ? 'Extracting' : (state.isMonitoring ? 'Monitoring' : 'Idle');
 
     if (isActive) {
         elements.emailShimmer.parentElement.classList.add('active');
@@ -840,7 +734,7 @@ function updateEmailExtractionUI(isActive) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
-            Start Extraction`;
+            ${circuit ? 'Cooling down' : pauseReason ? 'Resume' : 'Start Extraction'}`;
     }
 }
 
@@ -850,38 +744,12 @@ function updateEmailProgress(progress) {
     elements.emailProgressPercent.textContent = `${Math.round(progress.percent)}%`;
     elements.emailProgressStats.textContent = `${progress.current} / ${progress.total}`;
 
-    if (progress.eta) {
-        elements.emailProgressETA.textContent = `~${progress.eta} remaining`;
-    } else if (progress.percent >= 100) {
-        elements.emailProgressETA.textContent = 'Complete!';
-    }
-
-    if (progress.currentItem) {
-        elements.emailCurrentItem.style.display = 'flex';
-        elements.emailCurrentText.textContent = progress.currentItem;
-    }
-
-    // FIX: Detect completion and reset UI when at 100%
-    // If progress is 100% and current equals total, trigger completion
-    if (progress.percent >= 100 && progress.current >= progress.total && state.isExtractingEmails) {
-        // Use a small delay to allow final messages to process
-        setTimeout(() => {
-            if (state.isExtractingEmails && state.emailProgress?.percent >= 100) {
-                state.isExtractingEmails = false;
-                updateEmailExtractionUI(false);
-                elements.emailProgressLabel.textContent = 'Extraction complete!';
-                if (elements.exportTransition) {
-                    elements.exportTransition.style.display = 'block';
-                }
-            }
-        }, 1500); // 1.5 second delay for final processing
-    }
-
-    // Show export transition when complete
-    if (progress.percent >= 100) {
-        if (elements.exportTransition) {
-            elements.exportTransition.style.display = 'block';
-        }
+    elements.emailProgressETA.textContent = progress.eta ? `~${progress.eta} remaining`
+        : progress.complete ? 'Complete!' : '—';
+    elements.emailCurrentItem.style.display = progress.currentItem ? 'flex' : 'none';
+    elements.emailCurrentText.textContent = progress.currentItem || '';
+    if (elements.exportTransition) {
+        elements.exportTransition.style.display = progress.complete ? 'block' : 'none';
     }
 }
 
@@ -898,20 +766,25 @@ function openAreaSearch() {
 // ============================================
 // STATS & DATA
 // ============================================
+let resetVersion = 0;
 async function loadStats() {
+    const version = resetVersion;
     try {
         // B9-2 FIX (2026-05-10): wrap with sendMessageWithTimeout so a
         // hung SW can't freeze the sidepanel UI for Chrome's internal
         // 5min default. Without this, "loading stats" spinner would
         // persist indefinitely if SW is in eviction recovery loop.
+        const request = ++statsRequest;
+        const revision = emailRevision;
         const [stats, queueStatus] = await Promise.all([
             sendMessageWithTimeout({ action: 'get_stats' }),
-            sendMessageWithTimeout({ action: 'get_queue_status' })
+            sendMessageWithTimeout({ action: 'get_queue_status' }, RUN_RESYNC_TIMEOUT_MS).then(queue => {
+                if (version !== resetVersion || request !== statsRequest || revision !== emailRevision || !queue || queue.error) return null;
+                applyEmailQueueStatus(queue);
+                return queue;
+            }).catch(() => null)
         ]);
-
-        if (stats) {
-            updateStats(stats, queueStatus);
-        }
+        if (request === statsRequest && version === resetVersion && stats) updateStats(stats, queueStatus);
     } catch (error) {
         console.error('[GhostMap] Failed to load stats:', error);
     }
@@ -1073,7 +946,7 @@ function showContextualTip() {
     }
 
     // Tip 2: Ready for email extraction
-    if (state.stats.withWebsite >= 5 && state.stats.withEmail === 0 && !state.isExtractingEmails) {
+    if (state.stats.withWebsite >= 5 && state.stats.withEmail === 0 && !state.isExtractingEmails && !state.emailPauseReason) {
         tips.show('ready_extract', 'You have websites ready! Click "Start Extraction" to find emails.', { icon: '📧' });
         return;
     }
@@ -1092,10 +965,12 @@ function showContextualTip() {
 }
 
 function animateCounter(element, from, to) {
+    const version = resetVersion;
     const duration = 500;
     const start = performance.now();
 
     const update = (now) => {
+        if (version !== resetVersion) return;
         const progress = Math.min((now - start) / duration, 1);
         const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic
         element.textContent = Math.round(from + (to - from) * eased);
@@ -1157,6 +1032,7 @@ function updateQualityGauge() {
 }
 
 function updateExportPreview() {
+    updateQualityGauge();
     elements.previewTotal.textContent = state.stats.total;
     elements.previewEmails.textContent = state.stats.withEmail;
     elements.previewWebsites.textContent = state.stats.withWebsite;
@@ -1263,32 +1139,56 @@ function confirmReset() {
     }
 }
 
+// Each ID holds the cleanup for its progress indicator, then null once either channel confirms it.
+const resetRequests = new Map();
+
 async function resetAll() {
+    const resetSource = crypto.randomUUID();
+    resetRequests.set(resetSource, hideLoading);
     showLoading('Resetting all data...');
     try {
-        // Forensic #19 (2026-06-11): capture the result. Pre-fix this ignored
-        // the response entirely and ALWAYS showed "All data has been reset",
-        // even when the SW reported the DB could not be cleared (open in
-        // another tab). Honor a 'partial' status with a real warning.
-        const resetResponse = await sendMessageWithTimeout({ action: 'factory_reset' });
+        const resetResponse = await sendMessageWithTimeout({ action: 'factory_reset', payload: { resetSource } });
+        applyResetResult(resetResponse, resetSource);
+    } catch (error) {
+        if (resetRequests.get(resetSource) === null) return;
+        hideLoading();
+        if (error?.message?.startsWith('MESSAGE_TIMEOUT')) {
+            const notice = showToast('Reset response delayed. Waiting for confirmation.', 'info');
+            resetRequests.set(resetSource, () => notice.remove());
+        } else {
+            resetRequests.delete(resetSource);
+            console.error('[GhostMap] Reset failed:', error);
+            showToast('Reset failed', 'error');
+        }
+    }
+}
 
-        // Reset state
-        state.stats = { total: 0, withEmail: 0, withWebsite: 0, withPhone: 0, queue: 0, failed: 0, successRate: 0, avgTime: null };
+function applyResetResult(resetResponse, resetSource) {
+    if (resetSource) {
+        const dismissProgress = resetRequests.get(resetSource);
+        if (dismissProgress === null) return;
+        dismissProgress?.();
+        resetRequests.set(resetSource, null);
+    }
+
+    if (resetResponse?.status === 'partial') {
+        showToast(resetResponse.message || 'Reset incomplete — close other Ghost Map tabs and retry', 'error');
+    } else if (resetResponse?.status !== 'success') {
+        showToast('Reset failed — data deletion was not confirmed', 'error');
+    } else {
+        // Discard pre-reset reads, scheduled renders and animation frames.
+        resetVersion++;
+        clearTimeout(updateStatsTimeout);
         state.previousTotal = 0;
         state.activities = [];
         state.isExtractingEmails = false;
         state.emailProgress = { current: 0, total: 0, percent: 0 };
 
-        // FIX: Reset website extraction state (M7-MISS7)
-        state.isExtractingWebsites = false;
-        state.isWebsiteExtractionPaused = false;
-        state.websiteProgress = { current: 0, total: 0, percent: 0 };
+        renderWebsiteRun({});
 
         // Update UI
         elements.heroNumber.textContent = '0';
-        elements.emailCount.textContent = '0';
-        elements.websiteCount.textContent = '0';
-        if (elements.phoneCount) elements.phoneCount.textContent = '0';
+        updateStatsDebounced({});
 
         // FIX: Reset email progress bar UI to 0%
         elements.emailProgressBar.style.width = '0%';
@@ -1298,23 +1198,6 @@ async function resetAll() {
         elements.emailProgressLabel.textContent = 'Ready to extract';
         elements.emailCurrentItem.style.display = 'none';
         updateEmailExtractionUI(false);
-
-        // FIX: Reset website progress bar UI (M7-MISS7)
-        if (elements.websiteProgressSection) {
-            elements.websiteProgressSection.style.display = 'none';
-        }
-        if (elements.websiteProgressBar) {
-            elements.websiteProgressBar.style.width = '0%';
-        }
-        if (elements.websiteProgressPercent) {
-            elements.websiteProgressPercent.textContent = '0%';
-        }
-        if (elements.websiteProgressStats) {
-            elements.websiteProgressStats.textContent = '0 / 0';
-        }
-        if (elements.websiteProgressMessage) {
-            elements.websiteProgressMessage.textContent = '';
-        }
 
         // FIX: Clear website badge (M7-MISS7)
         if (elements.missingWebsiteBadge) {
@@ -1333,21 +1216,7 @@ async function resetAll() {
         // Clear activities
         renderActivities();
 
-        // Forensic #19: honor the SW's honest status. 'partial' = storage was
-        // cleared but the business DB could not be confirmed wiped (likely open
-        // in another Maps tab) — tell the user instead of claiming success.
-        if (resetResponse?.status === 'partial') {
-            showToast(resetResponse.message || 'Reset incomplete — close other Ghost Map tabs and retry', 'error');
-        } else if (resetResponse?.status === 'error') {
-            showToast('Reset failed — see logs', 'error');
-        } else {
-            showToast('All data has been reset', 'success');
-        }
-    } catch (error) {
-        console.error('[GhostMap] Reset failed:', error);
-        showToast('Reset failed', 'error');
-    } finally {
-        hideLoading();
+        showToast('All data has been reset', 'success');
     }
 }
 
@@ -1371,6 +1240,7 @@ function addActivity(activity) {
 
 function renderActivities() {
     if (state.activities.length === 0) {
+        elements.activityList.replaceChildren(elements.activityEmpty);
         elements.activityEmpty.style.display = 'flex';
         return;
     }
@@ -1526,61 +1396,49 @@ function stopLiveStatsPolling() {
 // ============================================
 // SETTINGS MODAL
 // ============================================
-function openSettings() {
-    elements.settingsModal.style.display = 'flex';
+async function openSettings() {
+    try {
+        const stored = await chrome.storage.local.get(['ghostMapSettings', 'userSettings']);
+        const settings = stored.ghostMapSettings ?? stored.userSettings;
+        for (const [key, input] of Object.entries(elements.generalSettings)) {
+            const raw = settings?.[key];
+            const value = raw ? parseInt(raw) : NaN;
+            input.value = Number.isFinite(value)
+                ? Math.max(input.min, Math.min(input.max, value))
+                : input.defaultValue;
+        }
+        elements.settingsModal.style.display = 'flex';
+    } catch (error) {
+        console.error('[GhostMap] Failed to load settings:', error);
+        showToast('Failed to load settings', 'error');
+    }
 }
 
 function closeSettings() {
     elements.settingsModal.style.display = 'none';
 }
 
-async function loadSettings() {
-    try {
-        const result = await chrome.storage.local.get(['ghostMapSettings', 'ghostmap_feature_flags']);
-
-        // SYNC FIX: Defaults now match lib/config.js exactly
-        // CONFIG.rateLimits.emailScraping = { maxConcurrent: 5, timeout: 30000, meanDelayMs: 1200 }
-        // rateLimit = 60000 / meanDelayMs ≈ 50 (but UI had 12 as safe default)
-        const CONFIG_DEFAULTS = {
-            rateLimit: 12,       // UI safe default (requests per minute)
-            maxConcurrent: 5,    // Matches CONFIG.rateLimits.emailScraping.maxConcurrent
-            timeout: 30          // Matches CONFIG.rateLimits.emailScraping.timeout / 1000
-        };
-
-        // Load General tab settings - use CONFIG_DEFAULTS as fallbacks
-        if (result.ghostMapSettings) {
-            elements.settingRateLimit.value = result.ghostMapSettings.rateLimit || CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = result.ghostMapSettings.maxConcurrent || CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = result.ghostMapSettings.timeout || CONFIG_DEFAULTS.timeout;
-        } else {
-            // No saved settings - apply CONFIG defaults to UI
-            elements.settingRateLimit.value = CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = CONFIG_DEFAULTS.timeout;
-        }
-    } catch (error) {
-        console.error('[GhostMap] Failed to load settings:', error);
-    }
-}
-
 async function saveSettings() {
-    try {
-        // General settings
-        const settings = {
-            rateLimit: parseInt(elements.settingRateLimit.value),
-            maxConcurrent: parseInt(elements.settingMaxConcurrent.value),
-            timeout: parseInt(elements.settingTimeout.value)
-        };
-        // Save general settings
-        await chrome.storage.local.set({ ghostMapSettings: settings });
-        // Notify background to apply settings
-        await sendMessageWithTimeout({ action: 'update_settings', settings });
+    const settings = {};
+    for (const [key, input] of Object.entries(elements.generalSettings)) {
+        if (!input.reportValidity()) return;
+        settings[key] = input.valueAsNumber;
+    }
 
+    elements.saveSettingsBtn.disabled = true;
+    try {
+        const response = await sendMessageWithTimeout({ action: 'update_settings', settings, persist: true });
+        if (response?.status !== 'updated' || response.applied !== true || response.persisted !== true) {
+            showToast('Failed to save settings', 'error');
+            return;
+        }
         closeSettings();
         showToast('Settings saved', 'success');
     } catch (error) {
         console.error('[GhostMap] Failed to save settings:', error);
         showToast('Failed to save settings', 'error');
+    } finally {
+        elements.saveSettingsBtn.disabled = false;
     }
 }
 
@@ -1608,6 +1466,7 @@ function showToast(message, type = 'info') {
         toast.classList.add('removing');
         setTimeout(() => toast.remove(), 200);
     }, 3000);
+    return toast;
 }
 
 // ============================================
@@ -1713,15 +1572,16 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // Live equivalents kept below: business_found, email_found,
         // scraping_progress, website_extraction_progress/finished.
         // Pinned by tests/run-census-dead-code-node.mjs.
-        case 'business_found':
-
+        case 'business_found': {
+            const website = message.payload?.website || message.business?.website || message.data?.website;
             addActivity({
-                name: message.business?.title || message.data?.title || 'New business',
-                status: message.business?.website || message.data?.website ? 'success' : 'warning',
-                detail: message.business?.website || message.data?.website ? '+website' : 'no website'
+                name: message.payload?.title || message.business?.title || message.data?.title || 'New business',
+                status: website ? 'success' : 'warning',
+                detail: website ? '+website' : 'no website'
             });
             loadStats();
             break;
+        }
 
         case 'email_found':
             // UI-03 FIX (2026-06-09): the SW broadcasts the address under
@@ -1738,6 +1598,7 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         case 'scraping_progress':  // FIX: This is what background actually sends
             // Handle both flat and nested payload formats
             const progressData = message.payload || message;
+            updateEmailExtractionUI(true, progressData.pauseReason);
             const current = progressData.current || 0;
             const total = progressData.total || 0;
             const percent = total > 0 ? Math.round((current / total) * 100) : 0;
@@ -1758,6 +1619,7 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // sees "⚠️ Pausa: troppi siti falliscono" instead of a silent freeze.
         case 'phase2_heartbeat': {
             const hb = message.payload || {};
+            updateEmailExtractionUI(true, hb.pauseReason);
             const hbTotal = hb.total || 0;
             const hbProcessed = hb.processed || 0;
             const hbPercent = hbTotal > 0 ? Math.round((hbProcessed / hbTotal) * 100) : 0;
@@ -1801,20 +1663,24 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // These were causing broken progress bars and stuck buttons
         // ============================================
 
-        case 'email_scraping_finished':
-            state.isExtractingEmails = false;
+        case 'email_scraping_finished': {
             updateEmailExtractionUI(false);
-            stopLiveStatsPolling();  // FIX: Stop live stats polling when scraping ends
-            const emailPayload = message.payload || message;
+            stopLiveStatsPolling();
+            const { status, processed = 0, total = 0, found = 0, failed = 0, skipErrors = 0 } = message.payload || message;
             updateEmailProgress({
-                current: emailPayload.found || emailPayload.processed || 0,
-                total: emailPayload.found || emailPayload.processed || 0,
-                percent: 100
+                current: processed, total,
+                percent: total ? Math.round(processed / total * 100) : 0,
+                complete: status === 'completed'
             });
-            showToast(`✓ Email extraction complete: ${emailPayload.found || 0} emails found`, 'success');
-            if (elements.exportTransition) elements.exportTransition.style.display = 'block';
+            if (status !== 'no_targets') {
+                const summary = [`${found} ${found === 1 ? 'email' : 'emails'} found`];
+                if (failed) summary.push(`${failed} failed`);
+                if (skipErrors) summary.push(`${skipErrors} exclusions not saved`);
+                showToast(summary.join(', '), failed || skipErrors ? 'warning' : 'success');
+            }
             loadStats();
             break;
+        }
 
         case 'queue_progress':
         case 'queue_ready':
@@ -1822,54 +1688,29 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             loadStats();
             break;
 
-        case 'reset_complete':
-            showToast('✓ Factory reset complete', 'success');
-            loadStats();
+        case 'reset_complete': {
+            const { partial, resetSource } = message.payload || {};
+            if (typeof partial === 'boolean') {
+                applyResetResult({ status: partial ? 'partial' : 'success' }, resetSource);
+            }
+            break;
+        }
+
+        case 'website_extraction_reset':
+            lastClosedWebsiteRun = message.payload.runId;
+            if (!state.websiteRunId || state.websiteRunId === lastClosedWebsiteRun) renderWebsiteRun({});
             break;
 
         case 'website_extraction_progress':
-            // FIX: Handle nested payload structure
-            const wxProgress = message.payload || message;
-            const wxTotal = wxProgress.total || 0;
-            const wxCurrent = wxProgress.current || 0;
-            updateWebsiteProgress({
-                current: wxCurrent,
-                total: wxTotal,
-                percent: wxTotal > 0 ? Math.round((wxCurrent / wxTotal) * 100) : 0,
-                message: wxProgress.currentItem || 'Processing...'
-            });
+        case 'website_extraction_paused':
+        case 'website_extraction_resumed': {
+            const run = message.payload || message;
+            if (run.isRunning && run.runId !== lastClosedWebsiteRun) renderWebsiteRun(run);
             break;
+        }
 
         case 'website_extraction_finished':
-            state.isExtractingWebsites = false;
-            state.isWebsiteExtractionPaused = false;  // FIX: Reset paused state
-            const wxFinished = message.payload || message;
-            if (elements.extractWebsitesBtn) {
-                elements.extractWebsitesBtn.disabled = false;
-                elements.extractWebsitesBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                    </svg>
-                    Extract Websites`;
-            }
-            if (elements.websiteProgressSection) {
-                elements.websiteProgressSection.style.display = 'none';
-            }
-            // FIX: Reset pause button state
-            elements.pauseWebsiteBtn.disabled = true;
-            elements.pauseWebsiteBtn.textContent = 'Pause';
-            showToast(`✓ Website extraction complete: ${wxFinished.found || 0} found`, 'success');
-            addActivity({ name: 'Website extraction', status: 'success', detail: `+${wxFinished.found || 0}` });
-            loadStats();
-            break;
-
-        case 'website_extraction_paused':
-            showToast('⏸ Website extraction paused', 'info');
-            break;
-
-        case 'website_extraction_resumed':
-            showToast('▶ Website extraction resumed', 'success');
+            finishWebsiteRun(message.payload || message);
             break;
 
         // ─── B12-1 FIX: orphan area_search_warning message handler ──────
@@ -1971,7 +1812,7 @@ function setupImportHandlers() {
     const importSection = document.getElementById('importSection');
 
     // Guard: Skip if elements don't exist
-    if (!btnImportFile || !importFileInput) {
+    if (!btnImportFile || !importFileInput || !btnConfirmImport) {
         console.log('[IO7] Import elements not found, skipping setup');
         return;
     }
@@ -2001,6 +1842,8 @@ function setupImportHandlers() {
             // Show preview
             document.getElementById('importFileName').textContent = file.name;
             document.getElementById('importCountBadge').textContent = `${urls.length} URLs`;
+            btnConfirmImport.disabled = false;
+            btnConfirmImport.textContent = 'Add to Discovery';
             importPreview.classList.remove('hidden');
             importSection.classList.add('file-selected');
 
@@ -2013,29 +1856,38 @@ function setupImportHandlers() {
     });
 
     // Confirm import - send to background
-    btnConfirmImport?.addEventListener('click', async () => {
+    btnConfirmImport.addEventListener('click', async () => {
         if (pendingImportUrls.length === 0) return;
 
+        const urls = pendingImportUrls;
         btnConfirmImport.disabled = true;
         btnConfirmImport.innerHTML = '<div class="loading-spinner"></div>';
 
         try {
             const response = await sendMessageWithTimeout({
                 action: 'import_url_batch',
-                payload: { urls: pendingImportUrls }
+                payload: { urls }
             });
 
-            if (response?.success) {
-                const msg = `Added ${response.saved} businesses`;
+            if (response?.errors > 0) {
+                const { saved, duplicates, errors, quotaFailures } = response;
+                const status = saved || duplicates ? 'warning' : 'error';
+                const detail = `${saved} added, ${duplicates} duplicates, ${errors} failed`;
+                const reason = quotaFailures ? 'Storage full. Free space and retry.' : 'Retry the import.';
+                showToast(`${detail}. ${reason}`, status);
+                addActivity({ name: 'URL Import', status, detail });
+                if (saved) await loadStats();
+            } else if (response?.success) {
+                const msg = `Added ${response.saved} ${response.saved === 1 ? 'business' : 'businesses'}`;
                 const detail = response.duplicates > 0 ? ` (${response.duplicates} duplicates)` : '';
                 showToast(`✅ ${msg}${detail}`, 'success');
                 addActivity({
                     name: 'URL Import',
                     status: 'success',
-                    detail: `+${response.saved}`
+                    detail: `+${response.saved}${detail}`
                 });
 
-                // Reload stats to reflect new businesses
+                if (pendingImportUrls === urls) clearImportState();
                 await loadStats();
             } else {
                 showToast('Import failed: ' + (response?.error || 'Unknown error'), 'error');
@@ -2045,8 +1897,10 @@ function setupImportHandlers() {
             console.error('[IO7] Import failed:', error);
             showToast('Import failed: ' + error.message, 'error');
         } finally {
-            // Reset UI
-            clearImportState();
+            if (pendingImportUrls === urls) {
+                btnConfirmImport.disabled = false;
+                btnConfirmImport.textContent = 'Retry import';
+            }
         }
     });
 
@@ -2094,7 +1948,7 @@ function parseUrlFile(content, filename) {
 
         for (const part of parts) {
             // Skip headers
-            if (part.toLowerCase().includes('website') || part.toLowerCase().includes('url')) {
+            if (/^(website|url)$/i.test(part)) {
                 continue;
             }
 
@@ -2127,13 +1981,13 @@ function parseUrlFile(content, filename) {
         try {
             const parsed = new URL(url);
             const normalized = `${parsed.protocol}//${parsed.hostname}`;
-            const hostname = parsed.hostname.toLowerCase();
+            const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
 
             // Skip duplicates
             if (seen.has(normalized)) return;
 
             // Skip blocked domains
-            if (blockedDomains.some(b => hostname.includes(b))) return;
+            if (blockedDomains.some(b => hostname === b || hostname.endsWith('.' + b))) return;
 
             // Skip IPs and localhost
             if (hostname.match(/^(\d{1,3}\.){3}\d{1,3}$/) || hostname === 'localhost') return;
@@ -2229,48 +2083,103 @@ window.GhostMapUI = {
                 if (chrome?.storage?.local) {
                     const a = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
                     const cfg = a[STORAGE_KEY] || {};
-                    if (enabledEl) enabledEl.checked = !!cfg.enabled;
-                    if (endpointEl) endpointEl.value = cfg.endpoint || 'http://localhost:8787/api/sync';
+                    if (enabledEl) enabledEl.checked = cfg.enabled === true;
+                    if (endpointEl) endpointEl.value = cfg.endpoint ?? 'http://localhost:8787/api/sync';
                     if (tokenEl) tokenEl.value = a[AUTH_KEY]?.token || '';
                 }
             } catch (e) { console.warn('[Opportuni] restore failed', e); }
         };
         restore();
 
-        const persist = async () => {
-            if (!chrome?.storage?.local) return;
-            await chrome.storage.local.set({
-                [STORAGE_KEY]: {
-                    enabled: !!enabledEl?.checked,
-                    endpoint: endpointEl?.value || ''
+        const persist = el => {
+            const local = chrome.storage.local;
+            const token = tokenEl.value.trim();
+            const enabled = enabledEl.checked;
+            const endpoint = endpointEl.value.trim();
+            // Serialize field edits across panels, including the last change on blur before Sync.
+            return navigator.locks.request(STORAGE_KEY, async () => {
+                if (el === tokenEl) {
+                    return token ? local.set({ [AUTH_KEY]: { token, savedAt: Date.now() } }) : local.remove(AUTH_KEY);
                 }
+                const current = (await local.get(STORAGE_KEY))[STORAGE_KEY];
+                await local.set({ [STORAGE_KEY]: {
+                    enabled: el === enabledEl ? enabled : current?.enabled === true,
+                    endpoint: el === endpointEl ? endpoint : current?.endpoint ?? endpoint
+                } });
             });
-            if (tokenEl?.value) {
-                await chrome.storage.local.set({
-                    [AUTH_KEY]: { token: tokenEl.value, savedAt: Date.now() }
-                });
-            } else {
-                await chrome.storage.local.remove(AUTH_KEY);
-            }
         };
 
-        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', persist));
+        const fields = [enabledEl, endpointEl, tokenEl];
+        const saves = new Map();
+        const saveError = 'Salvataggio non riuscito. Correggi il campo e riprova.';
+        fields.forEach(el => el?.addEventListener('change', () => {
+            const save = persist(el).then(() => true, () => {
+                statusEl.textContent = saveError;
+                return false;
+            });
+            saves.set(el, save);
+            return save;
+        }));
 
         syncBtn?.addEventListener('click', async () => {
+            syncBtn.disabled = true;
+            tokenEl.disabled = endpointEl.disabled = true;
             if (statusEl) statusEl.textContent = 'Sync in corso...';
             try {
                 if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
-                await persist();
+                if ((await Promise.all(saves.values())).includes(false)) {
+                    statusEl.textContent = saveError;
+                    return;
+                }
+                const saved = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
+                const { enabled, endpoint } = saved[STORAGE_KEY] || {};
+                if (!enabledEl.checked || enabled !== true) {
+                    enabledEl.checked = false;
+                    statusEl.textContent = 'Sync disattivata';
+                    return;
+                }
+                const token = saved[AUTH_KEY]?.token;
+                if (!token?.trim()) {
+                    tokenEl.value = '';
+                    statusEl.textContent = 'Token mancante';
+                    return;
+                }
+                if (token !== tokenEl.value.trim()) {
+                    statusEl.textContent = 'Token cambiato. Ricarica il pannello o reinserisci il token.';
+                    return;
+                }
+                if (!endpoint || endpoint !== endpointEl.value.trim()) {
+                    endpointEl.value = endpoint || '';
+                    statusEl.textContent = 'Verifica la destinazione e riprova';
+                    return;
+                }
+                const destination = new URL(endpoint);
+                if (destination.username || destination.password) {
+                    statusEl.textContent = 'Usa una destinazione senza credenziali nell’URL';
+                    return;
+                }
+                if (!confirm(`Inviare i metadati senza email, telefono o social a ${destination.href}?`)) {
+                    statusEl.textContent = 'Sync annullata';
+                    return;
+                }
+                const snapshotId = `gmp-${crypto.randomUUID()}`;
+                const key = `opportuni_sync_${snapshotId}`;
+                const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+                await chrome.storage.session.set({ [key]: { endpoint, tokenHash: String(new Uint8Array(digest)) } });
                 const resp = await sendMessageWithTimeout({
                     action: 'sync_to_opportuni',
                     payload: {
-                        snapshotId: `gmp-${Date.now()}`,
+                        snapshotId,
                         coverageComplete: false,
                         businesses: []
                     }
+                }).catch(async error => {
+                    await chrome.storage.session.remove(key);
+                    throw error;
                 });
                 if (resp?.skipped) {
                     statusEl.textContent = `⏭ Skipped: ${resp.reason || 'unknown'}`;
+                    await restore();
                 } else if (resp?.success) {
                     statusEl.textContent = '✅ Sync OK';
                 } else {
@@ -2278,6 +2187,9 @@ window.GhostMapUI = {
                 }
             } catch (e) {
                 if (statusEl) statusEl.textContent = `❌ ${e.message}`;
+            } finally {
+                tokenEl.disabled = endpointEl.disabled = false;
+                syncBtn.disabled = false;
             }
         });
     });

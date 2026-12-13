@@ -110,7 +110,10 @@ const mkLogger = () => ({ info() {}, warn() {}, error() {}, debug() {} });
 const mkQueue = () => ({ maxConcurrent: 3, meanDelayMs: 0, jitterStdDev: 0 });
 const mkScaler = () => {
     const calls = [];
-    return { calls, get: () => ({ setConcurrency: v => calls.push(v) }) };
+    return { calls, get: () => ({
+        setConcurrency: v => calls.push(v),
+        reconfigure: options => calls.push(options)
+    }) };
 };
 const mkChrome = userSettings => ({
     storage: { local: { get: async () => (userSettings === undefined ? {} : { userSettings }) } }
@@ -205,7 +208,8 @@ console.log('\n━━━ M9: update_settings non si auto-annulla (niente clobber
     });
     check('update rateLimit=999 → clampato a 60/min (1000ms)', jobQueue.meanDelayMs, 1000);
     check('update maxConcurrent=99 → clampato a 5', jobQueue.maxConcurrent, 5);
-    check('scaler pilotato col valore clampato (Forensic #10)', scaler.calls, [5]);
+    check('scaler pilotato col valore clampato (Forensic #10, BH18)', scaler.calls,
+        [{ maxConcurrency: 5, desiredConcurrency: 5 }]);
 }
 
 // ═══ M9 — statico: un solo clamp, due confini; commento bugiardo corretto ════

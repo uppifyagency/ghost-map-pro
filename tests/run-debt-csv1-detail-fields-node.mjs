@@ -30,8 +30,7 @@
  *   • Static: observer.js forwards the 3 fields inside _maybeFireDetailFetch;
  *     index.js merge block still consumes them (hole-filling guards intact,
  *     plus the EXP-01-style type guards added on the numerics — the
- *     postMessage bridge is page-forgeable and reviewCount lands unescaped
- *     in the CSV Reviews cell).
+ *     postMessage bridge is page-forgeable).
  *   • REAL module behavior: background/data-exporter.js generateCSV —
  *     fallback semantics for Reviews / Opening Hours cells.
  *   • Static: lib/ExportAPI.js Reviews fallback.
@@ -96,13 +95,13 @@ checkTrue('detail-fetcher still extracts hoursDaysFound', /fields\.hoursDaysFoun
 // BUG-4 inverse (2026-07-07): the per-field merge moved out of the inline
 // `merged.* = f.*` block in _doEnrichmentMerge into the pure, importable
 // `computeEnrichmentPatch(current, fields)` — applied ATOMICALLY inside
-// db.updateBusinessMerge so it can't regress concurrent email-scraper writes.
+// db.updateExistingBusiness so it can't regress concurrent email-scraper writes.
 // The hole-filling guards + numeric type-guards live there now (naming: cur/patch).
 console.log('\n━━━ Static: lib/enrichmentMerge.js computeEnrichmentPatch consumers ━━━');
 const idxSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');
 const emSrc = readFileSync(resolve(root, 'lib/enrichmentMerge.js'), 'utf8');
-checkTrue('index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateBusinessMerge (atomic)',
-    /updateBusinessMerge\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(idxSrc));
+checkTrue('index.js _doEnrichmentMerge delegates to computeEnrichmentPatch via updateExistingBusiness (atomic)',
+    /updateExistingBusiness\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(idxSrc));
 checkTrue('merge consumes f.reviewCount (hole-filling guard intact)',
     /\(cur\.reviewCount == null \|\| cur\.reviewCount === ''\) && f\.reviewCount != null/.test(emSrc));
 checkTrue('merge consumes f.hoursRaw (hole-filling guard intact)',
@@ -111,9 +110,7 @@ checkTrue('merge consumes f.hoursDaysFound (hole-filling guard intact)',
     /cur\.hoursDaysFound == null && f\.hoursDaysFound != null/.test(emSrc));
 checkTrue('hours telemetry still keyed on f.hoursRaw (stays in index.js _doEnrichmentMerge)',
     /if \(f\.hoursRaw\) \{[\s\S]{0,200}hoursDaysFoundSum/.test(idxSrc));
-// Adversarial-review hardening: the bridge is page-forgeable and reviewCount
-// lands UNESCAPED in the CSV Reviews cell — the merge must type-validate the
-// numerics (EXP-01 standard, same trust boundary as lat/lng above it).
+// Validate reviewCount at the bridge even though CSV excludes it.
 checkTrue('merge type-guards f.reviewCount (number, finite, >= 0 — formula-injection hardening)',
     // BR-3 (ATP 2026-07-17): the inline numeric guard moved to the shared
     // predicate isPlausibleReviewCount (lib/rangeGuards.js) — same semantics,
@@ -137,7 +134,7 @@ const cardWins = {              // card-extracted values must NOT be overridden
     ...base, title: 'CardWins', googleMapsUrl: 'https://maps.google.com/?cid=2',
     reviews: 55, reviewCount: 999, openingHours: 'Mon 9-18', hoursRaw: 'SHOULD_NOT_APPEAR',
 };
-const zeroReviews = {           // card-extracted 0 keeps historical 0 → '' cell
+const zeroReviews = {
     ...base, title: 'ZeroReviews', googleMapsUrl: 'https://maps.google.com/?cid=3',
     reviews: 0, reviewCount: 777,
 };
@@ -174,8 +171,8 @@ checkTrue('detail-only row: hoursRaw does NOT surface in Opening Hours (raw JSPB
 check('card-wins row: card reviews kept (55, not 999)', cellsOf('CardWins')[reviewsIdx], '55');
 checkTrue('card-wins row: card openingHours kept',
     rowOf('CardWins').includes('Mon 9-18') && !rowOf('CardWins').includes('SHOULD_NOT_APPEAR'));
-check('zero-reviews row: historical 0 → empty cell, detail 777 NOT surfaced',
-    cellsOf('ZeroReviews')[reviewsIdx], '');
+check('zero-reviews row keeps the card value 0 over detail reviewCount 777',
+    cellsOf('ZeroReviews')[reviewsIdx], '0');
 check('neither row: Reviews cell empty', cellsOf('Neither')[reviewsIdx], '');
 checkTrue('neither row: Opening Hours cell empty', cellsOf('Neither')[hoursIdx] === '');
 

@@ -8,11 +8,11 @@
  *   observer.js  _tryEnrichDetail       → coords from the panel URL (after gate)
  *   lib/enrichmentMerge.js computeEnrichmentPatch → fill-holes merge + range checks
  *   index.js     _doEnrichmentMerge     → applies that patch ATOMICALLY via
- *                                         db.updateBusinessMerge (BUG-4 inverse)
+ *                                         db.updateExistingBusiness (BUG-4 inverse)
  *
  * The merge test exercises the REAL production merge policy — the pure
  * `computeEnrichmentPatch` that `_doEnrichmentMerge` now runs INSIDE the
- * updateBusinessMerge readwrite tx — plus a static check that index.js is
+ * updateExistingBusiness readwrite tx — plus a static check that index.js is
  * actually wired to it (BUG-4 inverse fix, 2026-07-07). Applying the sparse
  * patch as `{...existing, ...patch}` reproduces the persisted record.
  *
@@ -35,8 +35,8 @@ const ok = (label, cond) => {
 const bgSrc = readFileSync(join(ROOT, 'background/index.js'), 'utf8');
 const fnMatch = bgSrc.match(/async function _doEnrichmentMerge\(existing, fields, dbKey\) \{[\s\S]*?\n\}/);
 ok('_doEnrichmentMerge source extracted from index.js', !!fnMatch);
-ok('_doEnrichmentMerge applies computeEnrichmentPatch inside updateBusinessMerge (atomic, BUG-4 inverse)',
-    !!fnMatch && /updateBusinessMerge\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(fnMatch[0]));
+ok('_doEnrichmentMerge applies computeEnrichmentPatch inside updateExistingBusiness (atomic, BUG-4 inverse)',
+    !!fnMatch && /updateExistingBusiness\(\s*[\s\S]*computeEnrichmentPatch\(current, f\)/.test(fnMatch[0]));
 
 // The persisted record is `{...current, ...computeEnrichmentPatch(current, f)}`.
 const merge = (existing, fields) => ({ ...existing, ...computeEnrichmentPatch(existing, fields) });
