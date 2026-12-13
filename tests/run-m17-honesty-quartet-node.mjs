@@ -172,6 +172,8 @@ ${securityLimitsSrc};
 ${gridOptimizerSrc};
 const TURBO_CONFIG = { parallelTabs: 6, pageLoadWait: 0, scrollDuration: 0, extractionWait: 0, batchDelay: 0 };
 const TURBO_STATE = { isRunning: false };
+const _restoreReady = Promise.resolve();
+let _pendingStart = null, _runLoopSentinel = null, _stopPromise = null;
 let _finishReason = null;
 const chrome = { runtime: { sendMessage: (m) => { H.sent.push(m); return Promise.resolve(); } } };
 const resetTurboState = () => {};

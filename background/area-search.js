@@ -570,44 +570,23 @@ const TURBO_STATE = new Proxy(_turboInMemory, {
     }
 });
 
-// 2026-05-15 REVERT (top-level-await ban): Chrome MV3 stable rejects SW
-// modules containing top-level `await` ("Top-level await is disallowed in
-// service workers" — Status code: 3 at registration). Converted to
-// fire-and-forget. Eviction-recovery dispatch moved into the .then() so it
-// still observes restored state. The race is benign: any consumer that
-// reads TURBO_STATE before _restoreTurboState resolves sees the zero-init
-// values, identical to a fresh SW boot — and re-attach via .then() still
-// fires once restore completes. Originally added for B3-1 / B3-3 recovery.
-let _runLoopActive = false;
-_restoreTurboState()
+// MV3 forbids top-level await. Start and Stop must see the restored owner
+// before touching the grid, but must not wait for the whole resumed run.
+const _restoreReady = _restoreTurboState()
     .then(() => {
-        if (_turboInMemory.isRunning && _turboInMemory.searches.length > 0) {
-            console.log('[TURBO_STATE] Eviction recovery: respawning run loop');
-            queueMicrotask(() => {
-                if (!_runLoopActive) {
-                    _runLoopActive = true;
-                    // R5-F5 FIX (2026-08-19): chi riprende un flusso arma il
-                    // keepalive (pattern R2-F2). index.js wira questo hook a
-                    // startKeepAlive('area-search') — idempotente quando
-                    // l'alarm persistito è sopravvissuto, salvavita quando la
-                    // finestra F8 (self-heal pre-restore) l'ha cancellato.
-                    try {
-                        if (_onRunResumed) _onRunResumed('eviction_respawn');
-                    } catch (err) {
-                        console.warn('[TURBO_STATE] onRunResumed hook failed:', err?.message || err);
-                    }
-                    // AS-01 FIX (2026-06-10): the interrupted batch's popups are
-                    // orphans (their owner loop died with the SW). Close them
-                    // BEFORE the respawned loop redoes the batch and creates new
-                    // windows — pre-fix they lingered until a manual Stop.
-                    _closeOrphanWindows('TURBO_STATE respawn')
-                        .catch(err => console.warn('[TURBO_STATE] orphan sweep failed:', err?.message || err))
-                        .then(() => runTurboV3())
-                        .catch(err => console.error('[TURBO_STATE] Re-attached run loop crashed:', err))
-                        .finally(() => { _runLoopActive = false; });
-                }
-            });
+        if (!_turboInMemory.isRunning || !_turboInMemory.searches.length) return;
+        console.log('[TURBO_STATE] Eviction recovery: respawning run loop');
+        try {
+            if (_onRunResumed) _onRunResumed('eviction_respawn');
+        } catch (err) {
+            console.warn('[TURBO_STATE] onRunResumed hook failed:', err?.message || err);
         }
+        // AS-01: sweep the interrupted batch's popups before replaying it.
+        // Install the loop sentinel now so Stop also drains this sweep.
+        const sweep = _closeOrphanWindows('TURBO_STATE respawn')
+            .catch(err => console.warn('[TURBO_STATE] orphan sweep failed:', err?.message || err));
+        runTurboV3(sweep)
+            .catch(err => console.error('[TURBO_STATE] Re-attached run loop crashed:', err));
     })
     .catch(err => console.warn('[TURBO_STATE] restore failed:', err?.message || err));
 
@@ -771,11 +750,10 @@ async function _getTrackedWindowIds() {
     }
 }
 
-// SW-EVICTION-SAFE: Sentinel exists only during a runTurboV3() call. At
-// eviction the call dies, and the next wake re-creates it via runTurboV3()
-// (either user-triggered or our re-attach above). stopTurbo's await on
-// the sentinel handles the case where it's null (skip wait — nothing to drain).
-// F-03 lifecycle pattern; cross-eviction semantics: "no carry-over".
+// Worker-local ownership. isRunning is false during lookup and cleanup.
+// Eviction drops these handles. Restore creates a fresh loop sentinel.
+let _pendingStart = null;
+let _stopPromise = null;
 let _runLoopSentinel = null;
 function _makeRunLoopSentinel() {
     let resolve;
@@ -1063,7 +1041,8 @@ function validateAreaSearchConfig(config) {
 // =====================================================
 
 async function startTurboV3(config) {
-    if (TURBO_STATE.isRunning) {
+    await _restoreReady;
+    if (_pendingStart || _runLoopSentinel || _stopPromise || TURBO_STATE.isRunning) {
         return { status: 'already_running' };
     }
 
@@ -1091,8 +1070,16 @@ async function startTurboV3(config) {
     console.log(`🔍 Keywords: ${keywords.join(', ')}`);
     console.log(`⚡ Parallel tabs: ${parallelTabs} (enforced limit: ${SECURITY_LIMITS.MAX_PARALLEL_TABS})`);
 
-    // Get coordinates
-    const coords = await getCoords(city);
+    // Stop can cancel this lookup and admit another before it answers.
+    const request = Symbol();
+    _pendingStart = request;
+    let coords;
+    try {
+        coords = await getCoords(city);
+        if (_pendingStart !== request) return { status: 'stopped', message: 'Search stopped' };
+    } finally {
+        if (_pendingStart === request) _pendingStart = null;
+    }
     if (!coords) {
         return { status: 'error', message: `Location not found: ${city}` };
     }
@@ -1953,11 +1940,12 @@ function _recordWakeOutcome(stats, woken, failedCount, totalTabs) {
     }
 }
 
-async function runTurboV3() {
+async function runTurboV3(orphanSweep = null) {
     // F-03: install lifecycle sentinel BEFORE any await so stopTurbo can
     //       always observe it.
     _runLoopSentinel = _makeRunLoopSentinel();
     try {
+    if (orphanSweep) await orphanSweep;
     const { parallelTabs, pageLoadWait, scrollDuration, extractionWait, batchDelay } = TURBO_STATE.config;
 
     // Initialize batch error tracking (SECURITY: abort after consecutive failures)
@@ -3770,6 +3758,7 @@ async function getCoords(city) {
     console.log(`[GEOCODE] Looking up: ${city}`);
 
     try {
+        const request = _pendingStart;
         // First try: search globally without country restriction
         const resp = await fetch(
             `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&addressdetails=1&limit=10`,
@@ -3805,7 +3794,7 @@ async function getCoords(city) {
             console.log(`[GEOCODE] ✓ Found: ${city} → ${result.lat.toFixed(4)}, ${result.lon.toFixed(4)} (${chosen.addresstype}/${chosen.class}; ${chosen.display_name})`);
 
             // Cache in the ephemeral runtime map — NOT in the curated CITIES table.
-            GEOCODE_CACHE.set(lower, result);
+            if (_pendingStart === request) GEOCODE_CACHE.set(lower, result);
 
             return result;
         }
@@ -3980,6 +3969,15 @@ async function _closeOrphanWindows(label) {
 }
 
 async function stopTurbo() {
+    await _restoreReady;
+    if (!_stopPromise) {
+        _pendingStart = null;
+        _stopPromise = _stopAndCleanUp().finally(() => { _stopPromise = null; });
+    }
+    return _stopPromise;
+}
+
+async function _stopAndCleanUp() {
     // Forensic #7b: user stop flows through the run loop's finishTurbo (we
     // await its sentinel below) — tag the reason BEFORE flipping the flag so
     // the completion dialog says "stopped", not "Complete! 🎉".
