@@ -148,14 +148,13 @@ test('clear without getKeys preserves a new decision for the same source URL', {
         expression: "chrome.runtime.sendMessage({action: 'clear_data'})", awaitPromise: true, returnByValue: true
     });
     await worker.evaluate(() => listing.promise);
-    const saving = save({ googleMapsUrl: raw, title: 'After' });
-    await page.waitForFunction(async id => {
-        const { getBusiness } = await import(chrome.runtime.getURL('lib/db.js'));
-        return (await getBusiness(id))?.title === 'After';
-    }, {}, id);
+    const business = { googleMapsUrl: raw, title: 'After' };
+    const during = await save(business);
+    assert.equal(during.status, 'rejected');
+    assert.equal(during.success, false);
     await worker.evaluate(() => resume.resolve());
     assert.equal((await clear).result.value.status, 'cleared');
-    assert.equal((await saving).status, 'saved');
+    assert.equal((await save(business)).status, 'saved');
     const payload = { googleMapsUrl: raw, fields: { address: 'Via Quattro' } };
     assert.deepEqual(await send({ action: 'business_enrichment', payload }), { status: 'enriched', id });
 });
