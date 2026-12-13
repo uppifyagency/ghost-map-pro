@@ -44,12 +44,17 @@ async function fixture(t) {
 test('reopen after the last active job drained under Stop, then explicitly Resume once', async t => {
     const { browser, page, url, send, worker, until, release } = await fixture(t);
     await send('import_url_batch', { urls: ['https://one.example'] });
-    await send('start_email_scraping');
+    const { batchId } = await send('start_email_scraping');
     await worker.evaluate(async () => {
         for (let i = 0; !roots.length && i < 250; i++) await new Promise(resolve => setTimeout(resolve, 20));
         if (!roots.length) throw Error('First request did not reach the worker');
     });
-    await send('stop_email_scraping');
+    assert.ok(batchId);
+    const stale = await send('stop_email_scraping', { batchId: 'earlier-run' });
+    assert.equal(stale.status, 'batch_mismatch');
+    const running = await send('get_queue_status');
+    assert.deepEqual([running.batchId, running.isPaused, running.active], [batchId, false, 1]);
+    assert.equal((await send('stop_email_scraping')).status, 'paused');
     await release();
     await until(async () => !(await chrome.runtime.sendMessage({ action: 'get_queue_status' })).active);
     const reopened = await browser.newPage();

@@ -18,6 +18,7 @@ const { JobQueue } = await import('../background/jobQueue.js');
 const read = file => readFileSync(new URL('../background/' + file, import.meta.url), 'utf8');
 const src = read('index.js');
 const producer = src.slice(src.indexOf('let _emailStartInFlight'), src.indexOf('async function scrapeEmailForBusiness('));
+const legacyCase = src.slice(src.indexOf("case 'retry_failed_jobs':"), src.indexOf("case 'get_failed_businesses_count':"));
 const retryCase = src.slice(src.indexOf("case 'retry_failed_businesses':"), src.indexOf("case 'export_data':"));
 const limiter = src.match(/const BROADCAST_LIMITER = \{[\s\S]*?\n};/)[0];
 const broadcast = src.match(/function broadcastMessage\(message\)[\s\S]*?\n}/)[0];
@@ -57,7 +58,8 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
         ${producer}
         setupQueueCallbacks();
         async function retry() { switch ('retry_failed_businesses') { ${retryCase} } }
-        return { start: startEmailScraping, stop: stopEmailScraping, retry, status: getEmailQueueStatus };
+        function retryJobs() { switch ('retry_failed_jobs') { ${legacyCase} } }
+        return { start: startEmailScraping, stop: stopEmailScraping, retry, retryJobs, status: getEmailQueueStatus };
     `)(...Object.values(deps));
     async function advance(ms = 500) {
         await flush();
@@ -380,4 +382,28 @@ test('Retry respects Stop and does not clear a single flag', async t => {
     assert.equal(f.status().pauseReason, 'user');
     assert.equal(writes, 0);
     assert.deepEqual(f.calls, []);
+});
+
+test('only Stop for the current batch can pause it and legacy Retry cannot resume it', async t => {
+    const rows = [];
+    const gate = Promise.withResolvers();
+    const f = fixture(t, rows, { run: () => gate.promise });
+    const previous = await f.start();
+    rows.push(row(1));
+    const current = await f.start();
+    await flush();
+    const stale = f.stop(previous.batchId);
+    const afterStale = [f.status().isPaused, f.heartbeat()];
+    const stopped = f.stop(current.batchId);
+    gate.resolve({ emails: [] });
+    await f.advance();
+    assert.equal(stale.status, 'batch_mismatch');
+    assert.deepEqual(afterStale, [false, true]);
+    assert.equal(stopped.status, 'paused');
+    f.retryJobs();
+    assert.equal(f.status().pauseReason, 'user');
+    await f.q.resume();
+    await f.advance();
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
+    assert.deepEqual(f.ends().map(p => p.status), ['no_targets', 'completed']);
 });
