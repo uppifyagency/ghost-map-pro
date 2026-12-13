@@ -8,6 +8,9 @@ if (basename(process.argv[1]) === 'icp-area-run.mjs') {
     childProcess.spawn = () => ({ on() {}, kill() {} });
     syncBuiltinESMExports();
     const scenario = process.env.AREA_CASE;
+    const phase = JSON.parse(process.env.ICP_PHASE || 'null');
+    const calls = {};
+    let runId;
     const store = {};
     const session = {
         get: async key => ({ [key]: store[key] }),
@@ -17,6 +20,18 @@ if (basename(process.argv[1]) === 'icp-area-run.mjs') {
     const finished = Promise.withResolvers();
     let area, scans = 0, attempts = 0, polls = 0;
     async function sendMessage({ action, payload }) {
+        if (phase) {
+            calls[action] = (calls[action] || 0) + 1;
+            if (action === 'export_data') console.log('OFFLINE EXPORT', JSON.stringify({ now, calls, runId }));
+            if (action === 'extract_missing_websites') runId = payload?.runId;
+            const replies = (now < phase.until && phase.during[action]) || phase[action];
+            if (replies) {
+                const reply = replies.length > 1 ? replies.shift() : replies[0];
+                if (reply === 'unanswered') return new Promise(() => {});
+                if (reply.runId === 'caller') return { ...reply, runId };
+                return reply;
+            }
+        }
         switch (action) {
             case 'ping': return {};
             case 'start_area_search':
@@ -53,7 +68,7 @@ if (basename(process.argv[1]) === 'icp-area-run.mjs') {
                 } };
             }
             case 'stop_area_search': return { status: 'stopped' };
-            case 'get_queue_status': return { pending: 0, active: 0 };
+            case 'get_queue_status': return { pending: 0, active: 0, backoff: 0, isPaused: false, circuitOpen: false };
             case 'get_stats': return { total: 1, pending: 0 };
             case 'export_data': return { status: 'success', csv: 'Title\nFixture\n', count: 1 };
             case 'area_search_complete': console.log('OFFLINE END', JSON.stringify(payload)); return;
@@ -66,10 +81,11 @@ if (basename(process.argv[1]) === 'icp-area-run.mjs') {
         runtime: { id: 'fixture', sendMessage },
         windows: { async create() { attempts++; throw Error('offline popup failure'); } }
     };
-    // The clock jumps past the cap only in the timeout case.
+
     let now = 0;
     Date.now = () => now;
-    globalThis.setTimeout = fn => {
+    globalThis.setTimeout = (fn, ms) => {
+        if (phase) now += ms;
         if (scenario === 'timeout') now += 5000;
         return setImmediate(fn);
     };
