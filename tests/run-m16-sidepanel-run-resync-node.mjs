@@ -326,6 +326,9 @@ eq('m16x backoff-only run resynced as Extracting', statusText.textContent, 'Extr
 eq('m16y Start button disabled during backoff window', emailBtn.disabled, true);
 
 // ═══════════════════════════════════════════════════════════════════════════
+resetScenario();
+await fireInit();
+eq('open admission starts from one registered poll', polls.length, 1);
 responses.get_queue_status = () => ({ producerClosed: false, pending: 0, active: 0 });
 await polls[0]();
 eq('open admission keeps Start disabled', emailBtn.disabled, true);
