@@ -3,6 +3,9 @@
   "version": "9.13.0",
   "private": true,
   "description": "Ghost Map Pro — Chrome MV3 extension. This package.json exists only for local dev tooling (e.g. bug-hunter). Runtime entry point remains manifest.json.",
+  "engines": {
+    "node": ">=22.23.0"
+  },
   "scripts": {
     "dev": "node dev-log-server.mjs",
     "lint": "eslint .",
