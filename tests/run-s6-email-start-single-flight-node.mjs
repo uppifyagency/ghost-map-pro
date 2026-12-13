@@ -97,7 +97,10 @@ const decideStartAction = ({ active = 0, pending = 0 }) =>
 const getBusinessesForEmailScraping = () => H.getBusinesses();
 const broadcastMessage = (m) => H.broadcasts.push(m);
 const isValidScrapableUrl = (u) => typeof u === 'string' && /^https?:/.test(u);
-let totalEmailJobs = 0, completedEmailJobs = 0, currentBusinessName = '';
+let emailBatch = null, currentBusinessName = '';
+const stopKeepAlive = () => {};
+const _stopPhase2Heartbeat = () => {};
+${idxSrc.slice(idxSrc.indexOf('function createEmailBatch('), idxSrc.indexOf('async function startEmailScraping()'))}
 const _schedulePersistEmailProgress = () => {};
 const startKeepAlive = (holder) => H.keepAlives.push(holder);
 const setupOffscreenDocument = async () => {};

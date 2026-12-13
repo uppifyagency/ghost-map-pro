@@ -687,18 +687,14 @@ async function startEmailScraping() {
 
         const response = await sendMessageWithTimeout({ action: 'start_email_scraping' });
 
-        // FIX: Handle no_targets response explicitly
-        if (response?.status === 'no_targets') {
-            showToast('📭 No websites found to scrape. Run "Extract Websites" first.', 'warning');
-            addActivity({ name: 'Email extraction', status: 'warning', detail: 'no websites' });
-            // Reset button state
-            elements.emailBtn.disabled = false;
-            elements.emailBtn.innerHTML = `
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="5 3 19 12 5 21 5 3"/>
-                </svg>
-                Start Extraction`;
-            elements.emailShimmer.parentElement.classList.remove('active');
+        if (response?.status === 'no_targets' || response?.status === 'incomplete') {
+            state.isExtractingEmails = false;
+            updateEmailExtractionUI(false);
+            if (response.status === 'no_targets') {
+                showToast(response.reason === 'no_scrapable_websites'
+                    ? 'All websites were excluded from email extraction.'
+                    : 'No websites to scrape. Run "Extract Websites" first.', 'warning');
+            }
             return;
         }
 
@@ -821,38 +817,12 @@ function updateEmailProgress(progress) {
     elements.emailProgressPercent.textContent = `${Math.round(progress.percent)}%`;
     elements.emailProgressStats.textContent = `${progress.current} / ${progress.total}`;
 
-    if (progress.eta) {
-        elements.emailProgressETA.textContent = `~${progress.eta} remaining`;
-    } else if (progress.percent >= 100) {
-        elements.emailProgressETA.textContent = 'Complete!';
-    }
-
-    if (progress.currentItem) {
-        elements.emailCurrentItem.style.display = 'flex';
-        elements.emailCurrentText.textContent = progress.currentItem;
-    }
-
-    // FIX: Detect completion and reset UI when at 100%
-    // If progress is 100% and current equals total, trigger completion
-    if (progress.percent >= 100 && progress.current >= progress.total && state.isExtractingEmails) {
-        // Use a small delay to allow final messages to process
-        setTimeout(() => {
-            if (state.isExtractingEmails && state.emailProgress?.percent >= 100) {
-                state.isExtractingEmails = false;
-                updateEmailExtractionUI(false);
-                elements.emailProgressLabel.textContent = 'Extraction complete!';
-                if (elements.exportTransition) {
-                    elements.exportTransition.style.display = 'block';
-                }
-            }
-        }, 1500); // 1.5 second delay for final processing
-    }
-
-    // Show export transition when complete
-    if (progress.percent >= 100) {
-        if (elements.exportTransition) {
-            elements.exportTransition.style.display = 'block';
-        }
+    elements.emailProgressETA.textContent = progress.eta ? `~${progress.eta} remaining`
+        : progress.complete ? 'Complete!' : '—';
+    elements.emailCurrentItem.style.display = progress.currentItem ? 'flex' : 'none';
+    elements.emailCurrentText.textContent = progress.currentItem || '';
+    if (elements.exportTransition) {
+        elements.exportTransition.style.display = progress.complete ? 'block' : 'none';
     }
 }
 
@@ -1771,20 +1741,25 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // These were causing broken progress bars and stuck buttons
         // ============================================
 
-        case 'email_scraping_finished':
+        case 'email_scraping_finished': {
             state.isExtractingEmails = false;
             updateEmailExtractionUI(false);
-            stopLiveStatsPolling();  // FIX: Stop live stats polling when scraping ends
-            const emailPayload = message.payload || message;
+            stopLiveStatsPolling();
+            const { status, processed = 0, total = 0, found = 0, failed = 0, skipErrors = 0 } = message.payload || message;
             updateEmailProgress({
-                current: emailPayload.found || emailPayload.processed || 0,
-                total: emailPayload.found || emailPayload.processed || 0,
-                percent: 100
+                current: processed, total,
+                percent: total ? Math.round(processed / total * 100) : 0,
+                complete: status === 'completed'
             });
-            showToast(`✓ Email extraction complete: ${emailPayload.found || 0} emails found`, 'success');
-            if (elements.exportTransition) elements.exportTransition.style.display = 'block';
+            if (status !== 'no_targets') {
+                const summary = [`${found} ${found === 1 ? 'email' : 'emails'} found`];
+                if (failed) summary.push(`${failed} failed`);
+                if (skipErrors) summary.push(`${skipErrors} exclusions not saved`);
+                showToast(summary.join(', '), failed || skipErrors ? 'warning' : 'success');
+            }
             loadStats();
             break;
+        }
 
         case 'queue_progress':
         case 'queue_ready':

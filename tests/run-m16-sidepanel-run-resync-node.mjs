@@ -353,8 +353,8 @@ console.log('\n━━━ Static pins: ui/sidepanel.js + SW routing ━━━');
 const src = readFileSync(resolve(root, 'ui/sidepanel.js'), 'utf8');
 const bgSrc = readFileSync(resolve(root, 'background/index.js'), 'utf8');
 
-ok('m16z SW routes get_queue_status as a pure query (jobQueue.getStatus())',
-    /case\s*['"]get_queue_status['"]\s*:\s*\n?\s*return\s+jobQueue\.getStatus\(\)/.test(bgSrc));
+ok('m16z SW routes get_queue_status as a pure query (getEmailQueueStatus())',
+    /case\s*['"]get_queue_status['"]\s*:\s*\n?\s*return\s+getEmailQueueStatus\(\)/.test(bgSrc));
 ok('m16aa sidepanel resync considers backoff (R2-F1)',
     /resyncEmailRunState[\s\S]{0,800}backoff/.test(src));
 ok('m16ab sidepanel resync respects isPaused (user Stop must stay Idle)',

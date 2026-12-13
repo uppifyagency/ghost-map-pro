@@ -130,6 +130,7 @@ export class JobQueue {
 
         // Callbacks
         this.onQueueEmpty = null;
+        this.onResume = null;
         this.onJobComplete = null;
         this.onJobFailed = null;
 
@@ -352,17 +353,15 @@ export class JobQueue {
         if (!this.isPaused) return;
 
         // P0-001 FIX: Mutex ensures atomic state transition
-        this.mutex.runExclusive(() => {
-            if (!this.isPaused) return; // Double-check after acquiring lock
-
+        return this.mutex.runExclusive(() => {
+            if (!this.isPaused) return false;
             this.isPaused = false;
-            logger.info('Job queue resumed');
-        }).then(() => {
-            // FIX: Schedule start AFTER mutex is released to prevent deadlock
-            // _processQueue() needs to acquire mutex, so we can't call it inside mutex
-            if (!this.isProcessing && this.queue.length > 0) {
-                setTimeout(() => this.start(), 0);
-            }
+            this.resetCancellation();
+            return true;
+        }).then(resumed => {
+            if (!resumed || this.isPaused) return;
+            this.onResume?.();
+            if (!this.isProcessing && (this.queue.length || this.activeJobs.size)) this.start();
         }).catch(err => {
             logger.error('[QUEUE] Resume mutex error:', err);
         });
@@ -691,6 +690,7 @@ export class JobQueue {
             failed: this.failedJobs.length,
             isProcessing: this.isProcessing,
             isPaused: this.isPaused,
+            pauseReason: this.isPaused ? (this._stoppedByCircuit ? 'circuit' : 'user') : null,
             circuitOpen: this.circuitOpen,
             burstCount: this.requestsInBurst,
             burstLimit: this.burstLimit,
@@ -731,45 +731,18 @@ export class JobQueue {
                             this._schedulePersistCircuit();  // BG-7: persist closed
                         } else {
                             logger.warn('Circuit breaker open. Pausing queue...');
-                            // BG-8 FIX (2026-05-10): pre-fix called `this.stop()`
-                            // without awaiting. stop() is async — it sets
-                            // isPaused, calls `_clearPendingTimers()`, and
-                            // awaits each active job. The setTimeout below
-                            // was scheduled and tracked synchronously
-                            // immediately after, BEFORE stop()'s clear had
-                            // run. Result: stop()'s `_clearPendingTimers()`
-                            // (line 248) wiped our newly-tracked circuit-
-                            // restart timer along with all the others, and
-                            // the queue was left without an auto-restart —
-                            // a subsequent factoryReset() / clear() also
-                            // could not restart since `circuitOpen` was
-                            // never closed and no timer was pending.
-                            //
-                            // Now: await stop() to completion BEFORE
-                            // scheduling the restart timer. The timer is
-                            // registered AFTER stop() finishes, so it
-                            // survives.
-                            await this.stop();
-                            // F1 FIX: mark this halt as circuit-initiated so the
-                            // cooldown timer can auto-restart it (stop() cleared it).
+                            // A circuit pause must preserve retry timers. A later
+                            // user pause clears the restart intent synchronously.
+                            this.pause();
                             this._stoppedByCircuit = true;
-                            // Schedule a restart check after timeout
                             const circuitTimerId = setTimeout(() => {
                                 this._untrackTimer(circuitTimerId);
-                                // F1 FIX: gate on _stoppedByCircuit, NOT !isPaused.
-                                // stop() left isPaused=true, so the old guard was
-                                // always false and the queue froze forever. If the
-                                // user has since taken manual control, stop()/pause()
-                                // cleared _stoppedByCircuit and we correctly skip the
-                                // auto-restart. start() itself clears isPaused.
-                                if (this.queue.length > 0 && this._stoppedByCircuit) {
-                                    logger.info('[QUEUE] Circuit breaker cooldown complete, restarting...');
-                                    this.circuitOpen = false;
-                                    this.consecutiveFailures = 0;
-                                    this._stoppedByCircuit = false;
-                                    this._schedulePersistCircuit();  // BG-7: persist closed
-                                    this.start();
-                                }
+                                if (!this._stoppedByCircuit) return;
+                                this.circuitOpen = false;
+                                this.consecutiveFailures = 0;
+                                this._schedulePersistCircuit();
+                                this.start();
+                                this.onResume?.();
                             }, CONFIG.errors.circuitBreakerTimeout + 1000);
                             this._trackTimer(circuitTimerId);
                             break;
@@ -810,25 +783,7 @@ export class JobQueue {
                     const job = this.queue.shift();
 
                     if (!job) {
-                        // Queue empty
-                        if (this.activeJobs.size === 0) {
-                            // Don't set isProcessing = false here, let the loop continue or exit naturally
-                            // this.isProcessing = false; <--- REMOVED
-                            logger.info('[QUEUE] Empty, all jobs completed');
-
-                            if (this.onQueueEmpty) {
-                                this.onQueueEmpty();
-                            }
-
-                            // Break the loop if empty to allow clean exit and restart via add()
-                            // But wait a bit to see if more jobs come in (debounce)
-                            await sleep(100);
-                            if (this.queue.length === 0) {
-                                break;
-                            }
-                        } else {
-                            await sleep(100);
-                        }
+                        await sleep(100);
                         continue;
                     }
 
@@ -837,9 +792,10 @@ export class JobQueue {
                         // Domain has exceeded retry budget, mark as failed
                         this.stats.processed++;
                         this.stats.failed++;
+                        const error = `Domain retry budget exceeded (${this.maxRetryPerDomain} failures per hour)`;
                         this.failedJobs.push({
                             ...job,
-                            error: `Domain retry budget exceeded (${this.maxRetryPerDomain} failures per hour)`,
+                            error,
                             failedAt: Date.now(),
                             reason: 'domain_rate_limited'
                         });
@@ -849,6 +805,7 @@ export class JobQueue {
                         // the business would never be enqueueable again in
                         // this SW life.
                         this._unindexJob(job);
+                        this.onJobFailed?.(job, { message: error });
                         logger.warn(`[QUEUE] Domain ${job.domain} exceeded retry budget, skipping job ${job.id}`);
                         continue;
                     }
@@ -885,6 +842,9 @@ export class JobQueue {
                 logger.error('[QUEUE] Processing error:', error);
             } finally {
                 this.isProcessing = false;
+                if (!this.isPaused && !this.queue.length && !this.activeJobs.size && !this._backoffJobIds.size) {
+                    this.onQueueEmpty?.();
+                }
 
                 // M4-BUG1 FIX: Check dirty flag OR queue length to decide re-trigger.
                 // The _jobsAddedDuringProcessing flag catches jobs added while the
@@ -1044,10 +1004,7 @@ export class JobQueue {
                     this.queue.unshift(job); // Add to front of queue
 
                     // Ensure queue is running to process the retry
-                    // BUG-009 FIX: Use setTimeout(0) to avoid immediate re-entry
-                    if (!this.isProcessing && !this.isPaused) {
-                        setTimeout(() => this.start(), 0);
-                    }
+                    if (!this.isProcessing && !this.isPaused) this.start();
                 }, backoffDelay);
                 this._trackTimer(retryTimerId);
 
@@ -1103,7 +1060,7 @@ export class JobQueue {
                 }
 
                 if (this.onJobFailed) {
-                    this.onJobFailed(job, { message: errorMessage, stack: errorStack });
+                    await this.onJobFailed(job, { message: errorMessage, stack: errorStack });
                 }
             }
         } finally {
@@ -1137,16 +1094,6 @@ export class JobQueue {
                 // IMPROVEMENT: Pass system status for system-aware scaling
                 const systemStatus = getSystemMonitor().getStatus();
                 this.autoScaler.evaluate(systemStatus);
-
-                // H-3 FIX: Check if this was the LAST job and queue is empty
-                // The main loop may have exited before this job completed,
-                // so we need to trigger onQueueEmpty callback here
-                if (this.queue.length === 0 && this.activeJobs.size === 0 && !this.isProcessing) {
-                    logger.info('[QUEUE] Last job completed, triggering queue empty callback');
-                    if (this.onQueueEmpty) {
-                        this.onQueueEmpty();
-                    }
-                }
             }
         }
     }

@@ -277,8 +277,8 @@ function _schedulePersistEmailProgress() {
         _emailProgressPersistTimer = null;
         try {
             await _emailProgressState.set({
-                total: totalEmailJobs,
-                completed: completedEmailJobs,
+                total: emailBatch?.total ?? 0,
+                completed: emailBatch?.processed ?? 0,
             });
         } catch (e) {
             // SW eviction during the debounce window can drop the latest
@@ -295,25 +295,17 @@ async function _restoreEmailProgressOnce() {
     _emailProgressRestored = true;
     try {
         const snap = await _emailProgressState.get();
-        if (snap && typeof snap === 'object') {
-            if (typeof snap.total === 'number' && Number.isFinite(snap.total)) {
-                totalEmailJobs = snap.total;
-            }
-            if (typeof snap.completed === 'number' && Number.isFinite(snap.completed)) {
-                completedEmailJobs = snap.completed;
-            }
+        if (Number.isFinite(snap?.total) && Number.isFinite(snap.completed) && snap.total > snap.completed) {
+            emailBatch = createEmailBatch(snap.total);
+            emailBatch.processed = snap.completed;
+            emailBatch.producerClosed = true;
         }
     } catch {
-        // First boot or storage error — keep defaults of 0/0.
+        // First boot or storage error.
     }
 }
-let totalEmailJobs = 0;
-let completedEmailJobs = 0;
-// Fire the restore at module load AFTER the let bindings exist (TDZ-safe).
-// The async function returns a Promise that we don't await here because
-// background.js boot is sync-style. Any reader before restore finishes
-// sees 0/0 (acceptable; restore is ~ms).
-_restoreEmailProgressOnce();
+let emailBatch = null;
+let resumeAdmission = null;
 
 // BG-5 FIX (2026-05-10): pre-fix `currentBusinessName` was a single
 // module-scope string overwritten by every concurrent worker in
@@ -451,6 +443,9 @@ async function initialize() {
             loadFromStorage: true
         });
 
+        if (_restoredJobCount) await _restoreEmailProgressOnce();
+        setupQueueCallbacks();
+
         // 2026-05-15: AUTO-RESUME after SW eviction.
         // Pre-fix: B6-1/BG-7 persisted the queue across eviction, but
         // `initialize()` only restored the data — it never called start()
@@ -486,9 +481,6 @@ async function initialize() {
             }
         }
         logger.info('JobQueue persistence enabled');
-
-        // Setup queue callbacks
-        setupQueueCallbacks();
 
         // DI Registration
         container.register('jobQueue', jobQueue);
@@ -731,15 +723,38 @@ async function loadSettings() {
  * PHASE 3 FIX #24: Added progress broadcasting
  */
 function setupQueueCallbacks() {
-    jobQueue.onQueueEmpty = () => {
-        logger.info('All email scraping jobs completed');
-        stopKeepAlive('email-scraping'); // Stop keepalive when queue empty
-        _stopPhase2Heartbeat();  // UX-1: stop progress heartbeat
-        broadcastMessage({
-            action: 'email_scraping_finished',
-            payload: { stats: jobQueue.getStatus() }
-        });
+    jobQueue.onQueueEmpty = finishEmailBatch;
+    jobQueue.onResume = () => {
+        resumeAdmission?.();
+        resumeAdmission = null;
+        finishEmailBatch();
+        if (emailBatch && !emailBatch.finished) {
+            if (!emailBatch.producerClosed) startKeepAlive('email-scraping');
+            if (emailBatch.total) _startPhase2Heartbeat();
+        }
     };
+
+    function recordOutcome(found, failed) {
+        // A queue restored without session counters can still deliver outcomes.
+        if (!emailBatch || emailBatch.finished) {
+            const { active, pending, backoff } = jobQueue.getStatus();
+            emailBatch = createEmailBatch(active + pending + backoff);
+            emailBatch.producerClosed = true;
+        }
+        emailBatch.processed++;
+        emailBatch.found += found;
+        if (failed) emailBatch.failed++;
+        _schedulePersistEmailProgress();
+        broadcastMessage({
+            action: 'scraping_progress',
+            payload: {
+                batchId: emailBatch.batchId,
+                current: emailBatch.processed,
+                total: emailBatch.total,
+                currentItem: _currentBusinessNamesDisplay()
+            }
+        });
+    }
 
     jobQueue.onJobComplete = (job, result) => {
         logger.debug('Job completed:', job.id);
@@ -752,24 +767,10 @@ function setupQueueCallbacks() {
         const duration = result?.duration || 0;
         performanceMonitor.recordJob(duration, true);
 
-        // PHASE 3 FIX #24: Update progress tracking
-        completedEmailJobs++;
-        _schedulePersistEmailProgress();  // BG-4: persist for SW-eviction restore
-
-        // Broadcast progress update
-        // BG-5: use the multi-name display function so concurrent workers
-        // are aggregated into one truthful UI string.
-        broadcastMessage({
-            action: 'scraping_progress',
-            payload: {
-                current: completedEmailJobs,
-                total: totalEmailJobs,
-                currentItem: _currentBusinessNamesDisplay()
-            }
-        });
+        recordOutcome(result?.emails?.length ?? 0, false);
     };
 
-    jobQueue.onJobFailed = (job, error) => {
+    jobQueue.onJobFailed = async (job, error) => {
         logger.error('Job failed permanently:', job.id, error.message);
 
         // Record failure metrics
@@ -783,12 +784,12 @@ function setupQueueCallbacks() {
         // with the BUG-7/cloudflare honesty convention (emailScraped:true +
         // scrapeError:'circuit_open'): visible in the export as
         // 'scrape_failed', listed in "Retry Failed" for a later manual run,
-        // out of the automatic candidate set (no silent loop). Fire-and-forget
-        // merge — a storage error must not break the queue callback.
+        // out of the automatic candidate set (no silent loop).
         if (error?.message === CIRCUIT_OPEN_ERROR && job?.params?.canonicalUrl) {
-            updateBusinessMerge(job.params.canonicalUrl, buildCircuitOpenFailureUpdate())
+            await updateExistingBusiness(job.params.canonicalUrl, buildCircuitOpenFailureUpdate())
                 .catch(e => logger.warn(`[S8] Could not mark circuit-open failure for ${job.params.canonicalUrl}: ${e?.message || e}`));
         }
+        recordOutcome(0, true);
     };
 }
 
@@ -1058,7 +1059,7 @@ async function handleMessage(message, sender) {
 
             case 'resume_email_scraping': {
                 // BUG FIX #3: Add resume handler for paused queue
-                jobQueue.resume();
+                await jobQueue.resume();
                 const resumeStatus = jobQueue.getStatus();
                 // R2-F2 (review M11, 2026-08-18): a user pause releases the
                 // keepalive alarm BY DESIGN (M11: parked queue = the SW may
@@ -1310,7 +1311,7 @@ async function handleMessage(message, sender) {
 
 
             case 'get_queue_status':
-                return jobQueue.getStatus();
+                return getEmailQueueStatus();
 
             // @deprecated 2026-05-07 (audit): no UI caller for get_failed_jobs.
             // The "failed businesses" UI flow uses get_failed_businesses_count instead.
@@ -1839,25 +1840,53 @@ async function handleBusinessBatch(businesses) {
 // across eviction it resets together with the in-memory queue state.
 let _emailStartInFlight = false;
 
-/**
- * Start email scraping batch - NON-BLOCKING VERSION
- */
+function createEmailBatch(total) {
+    return {
+        batchId: crypto.randomUUID(), total, processed: 0, found: 0, failed: 0,
+        skipped: 0, skipErrors: 0, producerClosed: false, finished: false
+    };
+}
+
+function getEmailQueueStatus() {
+    const queue = jobQueue.getStatus();
+    if (!emailBatch) return queue;
+    const batch = emailBatch;
+    let status = queue.isPaused ? 'paused' : 'running';
+    if (batch.finished) {
+        status = batch.skipErrors ? 'incomplete' : batch.total ? 'completed' : 'no_targets';
+    }
+    return { ...queue, ...batch, remaining: batch.total - batch.processed, status };
+}
+
+function finishEmailBatch() {
+    if (!emailBatch?.producerClosed || emailBatch.finished) return;
+    const stats = jobQueue.getStatus();
+    if (stats.isPaused || stats.pending || stats.active || stats.backoff) return;
+    if (emailBatch.processed !== emailBatch.total) return;
+    emailBatch.finished = true;
+    _stopPhase2Heartbeat();
+    stopKeepAlive('email-scraping');
+    broadcastMessage({
+        action: 'email_scraping_finished',
+        payload: { ...emailBatch, remaining: 0, status: getEmailQueueStatus().status, stats }
+    });
+}
+
 async function startEmailScraping() {
     // S6: synchronous check-and-set BEFORE any await — an async check here
     // would be theater (the concurrent second start lands in the same tick).
     if (_emailStartInFlight) {
-        const queueStatus = jobQueue.getStatus();
+        const queueStatus = getEmailQueueStatus();
         logger.warn(`Email scraping start already in flight — second start rejected (S6). ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
-        return { status: 'already_running', pending: queueStatus.pending, active: queueStatus.active };
+        return { status: 'already_running', batchId: queueStatus.batchId, pending: queueStatus.pending, active: queueStatus.active };
     }
     _emailStartInFlight = true;
     try {
-        const queueStatus = jobQueue.getStatus();
-        // Active jobs are the only proof that a worker is currently running.
+        const queueStatus = getEmailQueueStatus();
         const startAction = decideStartAction(queueStatus);
         if (startAction === 'reject_running') {
             logger.warn(`Email scraping already in progress. ${queueStatus.pending} pending, ${queueStatus.active} active jobs.`);
-            return { status: 'already_running', pending: queueStatus.pending, active: queueStatus.active };
+            return { status: 'already_running', batchId: queueStatus.batchId, pending: queueStatus.pending, active: queueStatus.active };
         }
         if (startAction === 'paused') {
             logger.info(`Email scraping remains paused. ${queueStatus.pending} pending jobs.`);
@@ -1869,9 +1898,9 @@ async function startEmailScraping() {
         }
         if (startAction === 'resume_wedged') {
             if (!jobQueue.forceRestartWorkers()) {
-                const currentStatus = jobQueue.getStatus();
+                const currentStatus = getEmailQueueStatus();
                 if (currentStatus.active > 0) {
-                    return { status: 'already_running', pending: currentStatus.pending, active: currentStatus.active };
+                    return { status: 'already_running', batchId: queueStatus.batchId, pending: currentStatus.pending, active: currentStatus.active };
                 }
                 if (currentStatus.circuitOpen) {
                     return { status: 'circuit_open', pending: currentStatus.pending, active: currentStatus.active };
@@ -1884,54 +1913,39 @@ async function startEmailScraping() {
             }
             startKeepAlive('email-scraping');
             _startPhase2Heartbeat();
-            const resumedStatus = jobQueue.getStatus();
+            const resumedStatus = getEmailQueueStatus();
             logger.info(`Email scraping workers resumed. ${resumedStatus.pending} pending, ${resumedStatus.active} active jobs.`);
-            return { status: 'resumed', pending: resumedStatus.pending, active: resumedStatus.active };
+            return { status: 'resumed', batchId: resumedStatus.batchId, pending: resumedStatus.pending, active: resumedStatus.active };
         }
 
-        logger.info('Starting email scraping...');
-        logger.info('>>> STARTING BATCH EMAIL EXTRACTION (New Script Logic) <<<');
-
-        // Get businesses - this is async so it's fine
         const targets = await getBusinessesForEmailScraping();
-        logger.info(`Found ${targets.length} businesses to scrape`);
-
-        if (targets.length === 0) {
-            broadcastMessage({
-                action: 'email_scraping_finished',
-                payload: { count: 0, message: 'No websites found to scrape.' }
-            });
-            // FIX: Enhanced response with reason and hint
+        const validTargets = [], invalidTargets = [];
+        for (const business of targets) {
+            (isValidScrapableUrl(business.website) ? validTargets : invalidTargets).push(business);
+        }
+        const batch = createEmailBatch(validTargets.length);
+        emailBatch = batch;
+        currentBusinessName = '';
+        _schedulePersistEmailProgress();
+        if (!batch.total) {
+            if (invalidTargets.length) {
+                startKeepAlive('email-scraping');
+                await addJobsInBatches(validTargets, invalidTargets, batch);
+            } else {
+                batch.producerClosed = true;
+                finishEmailBatch();
+            }
             return {
-                status: 'no_targets',
-                count: 0,
-                reason: 'no_websites_in_database',
-                hint: 'Use "Extract Websites" to find websites for scraped businesses'
+                status: getEmailQueueStatus().status, batchId: batch.batchId, count: 0,
+                reason: invalidTargets.length ? 'no_scrapable_websites' : 'no_websites_in_database'
             };
         }
 
-        // Filter valid targets FIRST (quick operation)
-        const validTargets = targets.filter(b => isValidScrapableUrl(b.website));
-        const invalidTargets = targets.filter(b => !isValidScrapableUrl(b.website));
-
-        // Initialize progress tracking
-        totalEmailJobs = validTargets.length;
-        completedEmailJobs = 0;
-        currentBusinessName = '';
-        _schedulePersistEmailProgress();  // BG-4: persist start-of-batch state
-
-        // Broadcast initial progress
         broadcastMessage({
             action: 'scraping_progress',
-            payload: {
-                current: 0,
-                total: totalEmailJobs,
-                currentItem: `Queuing ${totalEmailJobs} jobs...`
-            }
+            payload: { batchId: batch.batchId, current: 0, total: batch.total, currentItem: `Queuing ${batch.total} jobs...` }
         });
-
-        // Start keepalive
-        startKeepAlive('email-scraping');
+        if (!jobQueue.isPaused) startKeepAlive('email-scraping');
 
         // BUG-FIX: Setup offscreen document BEFORE adding jobs
         // Previously this was fire-and-forget with .catch(), causing race condition
@@ -1943,22 +1957,13 @@ async function startEmailScraping() {
             logger.warn('[OFFSCREEN] Setup failed, will use direct parsing fallback:', setupErr instanceof Error ? setupErr.message : String(setupErr));
         }
 
-        // ⚡ KEY FIX: Add jobs in batches to prevent UI freeze
-        // Return immediately, queue jobs in background
-        addJobsInBatches(validTargets, invalidTargets);
-
-        // UX-1: start phase-2 heartbeat so UI gets progress signal every 2s
-        // even when no email_found / job_complete events fire (slow CMSs,
-        // circuit-breaker pause, tab-fallback cascade).
-        _startPhase2Heartbeat();
-
-        // Return immediately - don't wait for all jobs to be added
+        if (!jobQueue.isPaused) _startPhase2Heartbeat();
+        addJobsInBatches(validTargets, invalidTargets, batch);
         return {
-            status: 'started',
-            count: validTargets.length,
-            message: `Queuing ${validTargets.length} jobs...`
+            status: jobQueue.isPaused ? 'paused' : 'started',
+            batchId: batch.batchId, count: batch.total,
+            message: `Queuing ${batch.total} jobs...`
         };
-
     } catch (error) {
         logger.error('Failed to start email scraping:', {
             name: error.name,
@@ -1977,85 +1982,42 @@ async function startEmailScraping() {
 
 /**
  * Add jobs in batches with yielding to prevent UI freeze
- * This runs AFTER we've returned to the UI
+ * The first block enters the queue synchronously unless paused.
  */
-async function addJobsInBatches(validTargets, invalidTargets) {
-    const BATCH_SIZE = 10;  // Process 10 at a time
-
-    // M2-RACE1 FIX: Reset cancellation token before starting batch additions
-    jobQueue.resetCancellation();
-
-    let addedCount = 0;
-
-    // Process valid targets in batches
-    for (let i = 0; i < validTargets.length; i += BATCH_SIZE) {
-        // M2-RACE1 FIX: Check cancellation token between batches
-        if (jobQueue.isCancellationRequested()) {
-            logger.info(`[BATCH] Cancellation requested after ${addedCount} jobs, stopping batch additions`);
-            break;
-        }
-
-        const batch = validTargets.slice(i, i + BATCH_SIZE);
-
-        // Add this batch
-        batch.forEach(business => {
-            addEmailJob(business);
-            addedCount++;
-        });
-
-        // Update progress
+async function addJobsInBatches(validTargets, invalidTargets, batch) {
+    const size = 10;
+    // Keep the cursor in this producer across Stop. Resume wakes the same
+    // loop, including when all admitted jobs have already drained.
+    for (let i = 0; i < validTargets.length; i += size) {
+        while (jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
+        if (batch !== emailBatch) return;
+        const block = validTargets.slice(i, i + size);
+        block.forEach(addEmailJob);
+        const queued = i + block.length;
         broadcastMessage({
             action: 'queue_progress',
-            payload: {
-                queued: addedCount,
-                total: validTargets.length,
-                message: `Queued ${addedCount}/${validTargets.length} jobs...`
-            }
+            payload: { queued, total: batch.total, message: `Queued ${queued}/${batch.total} jobs...` }
         });
+        if (queued < batch.total) await yieldToMainThread();
+    }
 
-        // YIELD to main thread - prevents freeze
-        if (i + BATCH_SIZE < validTargets.length) {
-            await yieldToMainThread();
+    for (const business of invalidTargets) {
+        while (jobQueue.isPaused) await new Promise(resolve => { resumeAdmission = resolve; });
+        if (batch !== emailBatch) return;
+        try {
+            const key = await updateExistingBusiness(business.googleMapsUrl, current =>
+                current.website === business.website ? buildInvalidUrlSkipUpdate() : null);
+            if (key) batch.skipped++;
+        } catch (error) {
+            batch.skipErrors++;
+            logger.warn('Failed to record excluded website', error);
         }
     }
 
-    // Mark invalid URLs as processed (also in batches)
-    for (let i = 0; i < invalidTargets.length; i += BATCH_SIZE) {
-        // M2-RACE1 FIX: Also respect cancellation for invalid target processing
-        if (jobQueue.isCancellationRequested()) {
-            logger.info(`[BATCH] Cancellation requested, stopping invalid target processing`);
-            break;
-        }
-
-        const batch = invalidTargets.slice(i, i + BATCH_SIZE);
-
-        for (const business of batch) {
-            logger.info(`Skipping invalid/social URL for ${business.title}: ${business.website}`);
-            // BUG-4: atomic merge — mark the row scraped-skipped without a full
-            // put of the snapshot that would regress concurrent enrichment.
-            // BUG-7 (2026-07-07): the marker now ALSO stamps scrapedAt and uses
-            // the shared builder, so the export can surface an HONEST, distinct
-            // 'skipped_invalid_url' status (never the lying 'no_email') and the
-            // "Scraped At" column stops being permanently empty for these rows.
-            await updateBusinessMerge(business.googleMapsUrl, buildInvalidUrlSkipUpdate(), business);
-        }
-
-        // Yield between batches
-        if (i + BATCH_SIZE < invalidTargets.length) {
-            await yieldToMainThread();
-        }
-    }
-
-    logger.info(`All ${addedCount} jobs queued successfully`);
-
-    // Broadcast completion of queuing
-    broadcastMessage({
-        action: 'queue_ready',
-        payload: {
-            count: addedCount,
-            message: `All ${addedCount} jobs queued. Scraping started.`
-        }
-    });
+    if (batch !== emailBatch) return;
+    batch.producerClosed = true;
+    if (batch.total) broadcastMessage({ action: 'queue_ready', payload: { count: batch.total } });
+    finishEmailBatch();
 }
 
 /**
@@ -2070,7 +2032,6 @@ function yieldToMainThread() {
  * Stop email scraping
  */
 function stopEmailScraping() {
-    // M2-RACE1 FIX: Request cancellation so addJobsInBatches stops between batches
     jobQueue.requestCancellation();
     jobQueue.pause();
     stopKeepAlive('email-scraping');
@@ -2090,15 +2051,9 @@ function addEmailJob(business) {
         url = 'https://' + url;
     }
 
-    // 2026-05-15 FIX: typed-persistable instead of closure. The closure
-    // form `jobQueue.add(async () => ...)` was `persistable=false`,
-    // making saveQueue() always write 0 jobs and breaking auto-resume
-    // after SW eviction. See comment near jobQueue.registerJobType()
-    // call site for full background.
-    const canonicalUrl = getCanonicalDbKey(business.googleMapsUrl);
-    // url in params (read by addTypedJob to set job.domain for rate
-    // limiter). canonicalUrl is the IndexedDB key used by the
-    // 'email_scrape' factory to refetch fresh business state on restore.
+    // This is the physical IndexedDB key. Normalizing a legacy ":" to
+    // "%3A" here would refetch a different row or miss the job entirely.
+    const canonicalUrl = business.googleMapsUrl;
     jobQueue.addTypedJob('email_scrape', { canonicalUrl, url }, {
         priority: business.priority || 0
     });
@@ -2647,8 +2602,7 @@ async function factoryReset(resetSource) {
 
         // Step 7: Reset in-memory state
         logger.info('[RESET] Step 7: Resetting in-memory state...');
-        totalEmailJobs = 0;
-        completedEmailJobs = 0;
+        emailBatch = null;
         currentBusinessName = '';
         _schedulePersistEmailProgress();  // BG-4: persist the cleared state
 
@@ -2900,11 +2854,12 @@ function _emitPhase2Heartbeat() {
         broadcastMessage({
             action: 'phase2_heartbeat',
             payload: {
-                processed: completedEmailJobs,
-                total: totalEmailJobs,
+                batchId: emailBatch?.batchId,
+                processed: emailBatch?.processed ?? 0,
+                total: emailBatch?.total ?? 0,
                 active: status.active,
                 pending: status.pending,
-                failed: status.failed,
+                failed: emailBatch?.failed ?? 0,
                 isPaused: status.isPaused,
                 circuitOpen: status.circuitOpen,
                 autoScalerConcurrency: jobQueue.autoScaler?.getConcurrency?.() ?? null,
@@ -2940,7 +2895,9 @@ function _stopPhase2Heartbeat() {
 function broadcastMessage(message) {
     // ARCH-004 FIX: Rate limit check
     const action = message.action || 'unknown';
-    if (!BROADCAST_LIMITER.shouldSend(action)) {
+    // Terminal messages are already deduplicated per batch. Two empty
+    // batches can legitimately finish inside one progress throttle window.
+    if (action !== 'email_scraping_finished' && !BROADCAST_LIMITER.shouldSend(action)) {
         logger.debug(`[BROADCAST] Rate limited: ${action}`);
         return;
     }
@@ -3088,6 +3045,8 @@ function _isAnyFlowObservablyActive() {
             // parked `pending`; on an evicted SW the ledger recovers it at
             // the boot the user's resume interaction necessarily causes.
             if (q.backoff > 0 && !q.isPaused) return true;
+            if (q.pauseReason === 'circuit') return true;
+            if (!q.isPaused && emailBatch?.producerClosed === false) return true;
         }
     } catch (_) { /* unreadable queue = not observably active (conservative) */ }
     // Area search: TURBO_STATE.isRunning (session-backed, restored on boot).

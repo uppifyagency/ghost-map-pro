@@ -18,6 +18,8 @@ const { JobQueue } = await import('../background/jobQueue.js');
 const read = file => readFileSync(new URL('../background/' + file, import.meta.url), 'utf8');
 const src = read('index.js');
 const producer = src.slice(src.indexOf('let _emailStartInFlight'), src.indexOf('async function scrapeEmailForBusiness('));
+const limiter = src.match(/const BROADCAST_LIMITER = \{[\s\S]*?\n};/)[0];
+const broadcast = src.match(/function broadcastMessage\(message\)[\s\S]*?\n}/)[0];
 const callbacks = src.match(/function setupQueueCallbacks\(\)[\s\S]*?\n}/)[0];
 const filter = read('email-scraper-v2.js').match(/function isValidScrapableUrl\(url\)[\s\S]*?\n}/)[0];
 const row = i => ({ googleMapsUrl: 'import://' + i, website: 'https://site' + i + '.example' });
@@ -42,10 +44,12 @@ function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
         _startPhase2Heartbeat: () => { heartbeat = true; }, _stopPhase2Heartbeat: () => { heartbeat = false; },
         performanceMonitor: { recordJob: noop, recordError: noop },
         getStatistics: () => ({ recordRetrySuccess: noop }), _currentBusinessNamesDisplay: () => '',
-        broadcastMessage: m => events.push(m)
+        chrome: { runtime: { sendMessage: async m => { events.push(m); } } }
     };
     const api = Function(...Object.keys(deps), `
-        let totalEmailJobs = 0, completedEmailJobs = 0, currentBusinessName;
+        let emailBatch = null, resumeAdmission = null, currentBusinessName;
+        ${limiter}
+        ${broadcast}
         ${filter}
         ${callbacks}
         ${producer}
@@ -209,4 +213,39 @@ test('Stop while the retry is being saved never publishes a success in backoff',
     assert.equal(f.ends().length, 0);
     await f.advance(1000);
     assert.deepEqual(f.ends().map(p => [p.processed, p.failed]), [[1, 0]]);
+});
+
+test('Stop overrides the scheduled circuit restart and preserves the retry', async t => {
+    let n = 0;
+    const f = fixture(t, [row(1)], { run() {
+        if (!n++) throw Object.assign(new Error('transient'), { retryAfterMs: 1000 });
+        return { emails: [] };
+    } });
+    await f.start();
+    await f.advance(200);
+    f.q.circuitOpen = true;
+    f.q.circuitOpenTime = Date.now();
+    f.q.start();
+    await f.advance(1000);
+    assert.equal(f.q.getStatus().pauseReason, 'circuit');
+    f.stop();
+    await f.advance(63000);
+    assert.equal(f.q.getStatus().pauseReason, 'user');
+    assert.equal(n, 1);
+    assert.equal(f.ends().length, 0);
+    await f.q.resume();
+    await f.advance();
+    assert.equal(f.q.getStatus().pauseReason, null);
+    assert.equal(n, 2);
+    assert.equal(f.ends().length, 1);
+});
+
+test('two consecutive empty batches each publish their own no_targets event', async t => {
+    const f = fixture(t, []);
+    const first = await f.start();
+    const second = await f.start();
+    assert.notEqual(first.batchId, second.batchId);
+    assert.deepEqual(f.ends().map(p => [p.batchId, p.status]), [
+        [first.batchId, 'no_targets'], [second.batchId, 'no_targets']
+    ]);
 });
