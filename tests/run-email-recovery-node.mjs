@@ -62,7 +62,7 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
             _currentBusinessNamesDisplay: noop, _startPhase2Heartbeat: noop, _stopPhase2Heartbeat: noop,
             startKeepAlive: noop, stopKeepAlive: noop, stopKeepAliveAll: noop, setupOffscreenDocument: noop,
             performanceMonitor: { recordJob: noop, recordError: noop },
-            getStatistics: () => ({ recordRetrySuccess: noop }), clearAllBusinesses: noop,
+            getStatistics: () => ({ recordRetrySuccess: noop }), clearAllBusinesses: noop, clearDetailTargets: async () => {},
             deleteIndexedDB: async () => ({ ok: true }), initDB: noop, resetStatistics: noop,
             resetSessionPool: noop, getSystemMonitor: noop
         };
