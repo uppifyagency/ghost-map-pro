@@ -87,6 +87,22 @@ const storageModalHTML = `
                 </p>
             </div>
 
+            <!-- Archive backup: JSON Lines file, see lib/archiveBackup.js -->
+            <div class="storage-backup">
+                <h4>🛟 Backup</h4>
+                <p style="font-size: 13px; color: #6b7280; margin-bottom: 12px;">
+                    Save every business with all its fields to a file, or restore one.
+                    Restoring never overwrites or deletes: into an empty archive the file is copied as is;
+                    into a full archive new rows are added and existing rows only get their empty fields filled.
+                </p>
+                <div class="cleanup-options">
+                    <button class="btn secondary" id="exportBackupBtn">⬇️ Export backup</button>
+                    <button class="btn secondary" id="restoreBackupBtn">⬆️ Restore backup</button>
+                    <input type="file" id="restoreBackupInput" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
+                </div>
+                <div id="backupResult" role="status" style="font-size: 13px; margin-top: 8px; white-space: pre-line;"></div>
+            </div>
+
             <!-- Cleanup Section -->
             <div class="storage-cleanup">
                 <h4>🧹 Data Cleanup</h4>
@@ -165,7 +181,14 @@ document.addEventListener('DOMContentLoaded', () => {
         ['clearOldEmailedBtn',         clearOldEmailedBusinesses],
         ['clearOldBusinessesBtn',      clearOldBusinesses],
         ['confirmClearAllBtn',         confirmClearAll],
+        ['exportBackupBtn',            exportArchiveBackup],
+        ['restoreBackupBtn',           () => document.getElementById('restoreBackupInput').click()],
     ];
+    document.getElementById('restoreBackupInput')?.addEventListener('change', (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file) restoreArchiveBackup(file);
+    });
     for (const [id, handler] of buttonBindings) {
         const el = document.getElementById(id);
         if (el) {
@@ -426,6 +449,148 @@ async function confirmClearAll() {
         // Runtime/IPC error (SW dead, port disconnected, message timeout).
         alert(`✗ Failed to clear data: ${err?.message || err}`);
         // Modal stays open.
+    }
+}
+
+// ── Archive backup and restore ──
+// The page reads IndexedDB directly, one page of rows per short read
+// transaction, and assembles the file as a Blob: no full-archive getAll and no
+// archive-sized string crosses sendMessage. Writes go through the service
+// worker in batches so the reset guard and discovery merge apply to them.
+const BACKUP_PAGE_ROWS = 500;
+const RESTORE_BATCH_ROWS = 200;
+
+function loadBackupModules() {
+    return Promise.all([
+        import(chrome.runtime.getURL('lib/db.js')),
+        import(chrome.runtime.getURL('lib/archiveBackup.js'))
+    ]);
+}
+
+function setBackupResult(text, tone = 'info') {
+    const el = document.getElementById('backupResult');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = tone === 'error' ? '#b91c1c' : tone === 'warning' ? '#b45309' : '#374151';
+}
+
+function setBackupBusy(busy) {
+    for (const id of ['exportBackupBtn', 'restoreBackupBtn']) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = busy;
+    }
+}
+
+async function exportArchiveBackup() {
+    setBackupBusy(true);
+    setBackupResult('Reading the archive…');
+    try {
+        const [db, backup] = await loadBackupModules();
+        const parts = [];
+        let rowCount = 0;
+        let after;
+        for (;;) {
+            const page = await db.readBusinessPage(after, BACKUP_PAGE_ROWS);
+            if (page.length === 0) break;
+            parts.push(new Blob([backup.serializeRecords(page)]));
+            rowCount += page.length;
+            after = page[page.length - 1][backup.BACKUP_KEY_PATH];
+            setBackupResult(`Reading the archive… ${rowCount} rows`);
+        }
+        const header = backup.buildHeader({
+            extensionVersion: chrome.runtime.getManifest().version,
+            dbSchemaVersion: await db.getArchiveSchemaVersion(),
+            rowCount
+        });
+        const blob = new Blob([backup.serializeHeader(header), ...parts], { type: backup.BACKUP_MIME });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ghost_map_backup_${header.createdAt.slice(0, 10)}.jsonl`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        setBackupResult(`Backup file created: ${rowCount} rows, ${(blob.size / 1048576).toFixed(2)} MB. Check your downloads.`);
+    } catch (error) {
+        setBackupResult(`Backup failed: ${error?.message || error}`, 'error');
+    } finally {
+        setBackupBusy(false);
+    }
+}
+
+function describeOutcome(o) {
+    return `Imported ${o.imported}, merged ${o.merged}, already present ${o.unchanged}, ` +
+        `skipped (invalid) ${o.skipped}, failed ${o.failed}.`;
+}
+
+async function restoreArchiveBackup(file) {
+    setBackupBusy(true);
+    setBackupResult(`Reading ${file.name}…`);
+    let backup;
+    let outcome;
+    let read = 0;
+    try {
+        const loaded = await loadBackupModules();
+        const db = loaded[0];
+        backup = loaded[1];
+        outcome = backup.emptyOutcome();
+        const lines = backup.readLines(file.stream().pipeThrough(new TextDecoderStream()));
+        const first = await lines.next();
+        const parsed = first.done
+            ? { ok: false, error: 'The file is empty.' }
+            : backup.parseHeader(first.value, { dbSchemaVersion: await db.getArchiveSchemaVersion() });
+        if (!parsed.ok) {
+            setBackupResult(`Restore refused: ${parsed.error}`, 'error');
+            return;
+        }
+        const { header } = parsed;
+        const existing = await db.default.countBusinesses();
+        const mode = backup.pickRestoreMode(existing);
+        const question = mode === 'replace'
+            ? `Restore ${header.rowCount} businesses from the backup of ${header.createdAt} (v${header.extensionVersion}) into the empty archive?`
+            : `The archive already holds ${existing} businesses.\n\nMerge ${header.rowCount} businesses from the backup of ` +
+              `${header.createdAt}? New rows are added; existing rows only get their empty fields filled. Nothing is overwritten or deleted.`;
+        if (!confirm(question)) {
+            setBackupResult('Restore cancelled.');
+            return;
+        }
+
+        let batch = [];
+        let requireEmpty = mode === 'replace';
+        const flush = async () => {
+            const response = await window.sendMessageWithTimeout({
+                action: 'restore_backup_batch',
+                payload: { mode, requireEmpty, records: batch }
+            }, 60000);
+            if (!response?.success) throw new Error(response?.error || 'service worker did not confirm the write');
+            backup.addOutcome(outcome, response.outcome);
+            requireEmpty = false;
+            batch = [];
+            setBackupResult(`Restoring… ${read} of ${header.rowCount} rows read. ${describeOutcome(outcome)}`);
+        };
+        for await (const line of lines) {
+            if (line.trim() === '') continue;
+            read++;
+            const record = backup.parseRecordLine(line);
+            if (!record.ok) {
+                outcome.skipped++;
+                continue;
+            }
+            batch.push(record.record);
+            if (batch.length >= RESTORE_BATCH_ROWS) await flush();
+        }
+        if (batch.length > 0) await flush();
+
+        const truncated = read !== header.rowCount
+            ? `\nThe file declares ${header.rowCount} rows but holds ${read}: it may be incomplete.` : '';
+        const clean = !truncated && outcome.skipped === 0 && outcome.failed === 0;
+        setBackupResult(`Restore complete (${mode}). ${describeOutcome(outcome)}${truncated}`, clean ? 'info' : 'warning');
+        await refreshStorageDetails();
+    } catch (error) {
+        const sofar = outcome ? `\nWritten before it stopped: ${describeOutcome(outcome)}` : '';
+        setBackupResult(`Restore stopped after ${read} rows: ${error?.message || error}.${sofar}\n` +
+            'Restoring the same file again is safe: rows already present are not duplicated.', 'error');
+    } finally {
+        setBackupBusy(false);
     }
 }
 

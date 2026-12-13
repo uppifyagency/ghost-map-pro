@@ -14,6 +14,7 @@ import { CONFIG } from '../lib/config.js';
 import {
     initDB,
     discoverBusiness,
+    restoreBusinessBatch,
     getBusiness,
     getBusinesses,
     getBusinessesForEmailScraping,
@@ -1046,6 +1047,19 @@ async function handleMessage(message, sender) {
             case 'import_url_batch':
                 // IO7: Bulk URL import - convert URLs to business objects
                 return await handleUrlImport(payload.urls);
+
+            case 'restore_backup_batch':
+                // Same reset guard as import: no restored row may land mid-reset.
+                if (emailClearing) {
+                    return { status: 'rejected', success: false, error: 'Data reset in progress. Try again when it finishes.' };
+                }
+                try {
+                    const outcome = await restoreBusinessBatch(payload.records,
+                        { mode: payload.mode, requireEmpty: payload.requireEmpty === true });
+                    return { status: 'success', success: true, outcome };
+                } catch (error) {
+                    return { status: 'rejected', success: false, error: error.message };
+                }
 
             // @deprecated 2026-05-07 (audit): no UI caller located in ui/*.js.
             // `update_settings` (case at :613) is the live UI path. This `update_config`
