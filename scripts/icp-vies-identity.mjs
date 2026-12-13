@@ -136,6 +136,17 @@ export function provinceFromViesAddress(address) {
 }
 
 const ER_PROVINCES = new Set(['BO', 'MO', 'PR', 'PC', 'RE', 'FE', 'RA', 'FC', 'RN']);
+const MISSING_STATUS = 'no userError in response';
+
+function isConclusive(status) {
+    return status === 'VALID' || status === 'INVALID';
+}
+
+function identityError(entry) {
+    // Older runs persisted an empty VIES status as { error: '' }.
+    if (entry?.error === '' && !isConclusive(entry.userError)) return MISSING_STATUS;
+    return entry?.error;
+}
 
 /**
  * The verdict a reviewer reads, derived rather than stored, so re-running the
@@ -143,7 +154,8 @@ const ER_PROVINCES = new Set(['BO', 'MO', 'PR', 'PC', 'RE', 'FE', 'RA', 'FC', 'R
  */
 export function identityVerdict(entry) {
     if (!entry) return { verdict: 'unchecked', reason: '' };
-    if (entry.error) return { verdict: 'inconclusive', reason: entry.error };
+    const error = identityError(entry);
+    if (error) return { verdict: 'inconclusive', reason: error };
     if (!entry.isValid) return { verdict: 'reject_identity', reason: 'VAT not registered' };
 
     const form = classifyLegalForm(entry.legalName);
@@ -229,10 +241,8 @@ export async function fetchIdentity(piva, { timeoutMs = 15000, retries = 2, fetc
              * conclusive. Every other answer is a transport failure, retried,
              * and if it persists it stays `inconclusive`.
              */
-            const conclusive = body?.userError === 'VALID' || body?.userError === 'INVALID';
-            if (!conclusive) {
-                const label = body?.userError ?? 'no userError in response';
-                if (attempt === retries) return { piva, error: label };
+            if (!isConclusive(body?.userError)) {
+                if (attempt === retries) return { piva, error: body?.userError || MISSING_STATUS };
                 continue;
             }
             return {
@@ -269,7 +279,7 @@ async function main() {
     const { cache, append } = loadCache(options.cache, entry => {
         const piva = entry?.piva;
         retries.delete(piva);
-        if (entry?.error && distinct.has(piva)) retries.add(piva);
+        if (identityError(entry) && distinct.has(piva)) retries.add(piva);
         return piva;
     });
     const queue = [...distinct].filter(p => !cache.has(p)).concat([...retries]);
