@@ -19,11 +19,8 @@
  *
  * S12 UPDATE (2026-08-18): exportAsCSV no longer builds its own rows — it
  * delegates to background/data-exporter.js generateCSV (single CSV truth, see
- * tests/run-s12-export-api-csv-parity-node.mjs). E1/E3 are therefore enforced
- * STRUCTURALLY: the API emits the exact cells the UI emits. The pins below
- * now assert (a) the delegation exists and (b) the delegated generator still
- * routes Rating/Reviews through escapeCsv and Phone/P.IVA/C.F. through the
- * Excel formatters — so a rollback on EITHER side reopens this runner.
+ * tests/run-s12-export-api-csv-parity-node.mjs). E1 checks the exported cells.
+ * E3 checks the generator's use of the Excel formatters.
  *
  * Run: node tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
  * LAST-SYNCED: 2026-08-18 with lib/ExportAPI.js exportAsCSV/exportAsMarkdown,
@@ -32,6 +29,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { generateCSV } from '../background/data-exporter.js';
+import { parseCsv } from '../scripts/icp-geo-enrich.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 globalThis.chrome = globalThis.chrome || { runtime: { getManifest: () => ({ version: '1.0.0-test', name: 'test' }) } };
@@ -64,15 +63,20 @@ ok('exportAsCSV delegates: ExportAPI imports generateCSV from background/data-ex
 ok('the hand-rolled 13-column API header is gone',
     !/'Title',\s*'Category',\s*'Phone',\s*'Website',\s*'Email',\s*'Status',/.test(src));
 
-// The delegated generator must keep the E1/E3 cell-safety properties.
-const genSrc = readFileSync(resolve(root, 'background/data-exporter.js'), 'utf8');
-console.log('\n━━━ E1: delegated generator escapes Rating/Reviews (source-pin) ━━━\n');
-ok('Rating cell routed through escapeCsv', /escapeCsv\(\s*b\.rating\s*\|\|\s*''\s*\)/.test(genSrc),
-    "expected escapeCsv(b.rating || '') in generateCSV");
-ok('Reviews cell routed through escapeCsv', /escapeCsv\(\s*b\.reviews\s*\|\|\s*''\s*\)/.test(genSrc),
-    "expected escapeCsv(b.reviews || '') in generateCSV");
+console.log('\n━━━ E1: delegated generator escapes Rating/Reviews ━━━\n');
+const { header, rows } = parseCsv(generateCSV([
+    { title: 'Formula', rating: '=1+1', reviews: '@SUM(A1)' },
+    { title: 'Comma', rating: '4,4', reviews: '1,234' },
+    { title: 'Zero', reviews: 0 },
+]));
+ok('commas stay within cells', rows.every(row => row.length === header.length));
+eq('Rating neutralises formulas and preserves commas',
+    rows.map(row => row[header.indexOf('Rating')]), ["'=1+1", '4,4', '']);
+eq('Reviews neutralises formulas and preserves commas and zero',
+    rows.map(row => row[header.indexOf('Reviews')]), ["'@SUM(A1)", '1,234', '0']);
 
 console.log('\n━━━ E3: delegated generator uses the Excel formatters (source-pin) ━━━\n');
+const genSrc = readFileSync(resolve(root, 'background/data-exporter.js'), 'utf8');
 ok('generator imports the phone-normalizer formatters',
     /import\s*\{[^}]*formatPhoneForCsv[^}]*formatPartitaIvaForCsv[^}]*\}\s*from\s*['\"]\.\.\/lib\/phone-normalizer\.js['\"]/.test(genSrc));
 ok('Phone cell uses formatPhoneForCsv(b.phone)', /formatPhoneForCsv\(\s*b\.phone\s*\)/.test(genSrc));

@@ -13,13 +13,8 @@
  *     scalar-vs-scalar keeps "found wins" (BUG-3.5). Exposed as a single SSOT
  *     `mergeSocialMaps(base, incoming)` consumed by BOTH seams.
  *
- * W2 — background/index.js `_doEnrichmentMerge` passes `existing` as the
- *   updateBusinessMerge fallback. If the row was deleted between the read and
- *   the merge tx (e.g. "Clear all" during an in-flight enrichment), db.js:1130
- *   `base = current || fallbackRecord` RESURRECTS the deleted row → 1 ghost.
- *   Enrichment is pure hole-fill and must NEVER create a row.
- *   CONTRACT: the enrichment merge passes `null` (not `existing`) as fallback,
- *   so a deleted row stays deleted (db.js already no-ops on a null base:1131).
+ * W2 — Enrichment may only patch the existing physical key. It cannot
+ *   reinsert a deleted row from a snapshot or normalize it to a survivor.
  *
  * BR-4 — background/index.js post-save drain calls
  *   `enrichmentRetryQueue.takeIfReady(dbKey)` (which DROPS the entry + clears
@@ -110,21 +105,14 @@ console.log('\nW1 — social merge UNION for arrays, found-wins for scalars');
 }
 
 // ═══ W2 — enrichment merge must not resurrect a deleted row ═════════════════
-console.log('\nW2 — _doEnrichmentMerge passes null fallback (no resurrect)');
+console.log('\nW2 — enrichment requires the original row');
 {
     const src = readFileSync(join(ROOT, 'background/index.js'), 'utf8');
-    const fnIdx = src.indexOf('async function _doEnrichmentMerge');
-    ok('w2-guard _doEnrichmentMerge found', fnIdx !== -1);
-    const fnEnd = src.indexOf('\nasync function', fnIdx + 10);
-    const fn = src.slice(fnIdx, fnEnd === -1 ? fnIdx + 2000 : fnEnd);
-    // The updateBusinessMerge call inside the enrichment merge must pass `null`
-    // as the 3rd arg, NOT `existing` (which would re-insert a deleted row).
-    const call = fn.slice(fn.indexOf('updateBusinessMerge('));
-    const callBody = call.slice(0, call.indexOf(');') + 2);
-    ok('w2a enrichment merge passes a null fallback',
-        /,\s*null\s*\)/.test(callBody), callBody.replace(/\s+/g, ' '));
-    ok('w2b enrichment merge does NOT pass `existing` as fallback',
-        !/,\s*existing\s*\)/.test(callBody), callBody.replace(/\s+/g, ' '));
+    const fn = src.match(/async function _doEnrichmentMerge[\s\S]*?\n}/)?.[0];
+    ok('w2a enrichment uses the physical key', /updateExistingBusiness\(dbKey,/.test(fn));
+    const db = readFileSync(join(ROOT, 'lib/db.js'), 'utf8');
+    ok('w2b the existing-row writer passes no fallback',
+        /function updateExistingBusiness\(key, updates\)\s*{\s*return dbInstance\.mergeBusinessByKey\(key, updates\);/.test(db));
 }
 
 // ═══ BR-4 — post-save drain re-enqueues on merge failure ═══════════════════

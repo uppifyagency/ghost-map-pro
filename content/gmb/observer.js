@@ -609,7 +609,7 @@ export class DOMObserver {
      *
      * @private
      */
-    _maybeFireDetailFetch(business) {
+    _maybeFireDetailFetch(business, discovery) {
         try {
             // 4 ways to enable, in priority order:
             //   1. CONFIG.detailFetch.enabled = true (file-based, requires extension reload)
@@ -653,14 +653,7 @@ export class DOMObserver {
                 const m = this._detailFetchAttempted && this._detailFetchAttempted.get(business.googleMapsUrl);
                 if (m && !m.done && !m.inflight) {
                     m.done = true;
-                    try {
-                        chrome.runtime.sendMessage({
-                            action: 'business_enrichment',
-                            payload: { googleMapsUrl: business.googleMapsUrl, fields: { phone: business.phone } },
-                        });
-                    } catch (err) {
-                        logger.debug('[R-DETAIL-FETCH] recovered-phone enrichment send failed:', err?.message);
-                    }
+                    this._sendDetail(business.googleMapsUrl, { phone: business.phone }, m.discovery);
                 }
                 return;
             }
@@ -683,7 +676,7 @@ export class DOMObserver {
             if (priorMarker && (priorMarker.done
                 || priorMarker.inflight
                 || priorMarker.attempts >= DOMObserver.MAX_DETAIL_FETCH_ATTEMPTS)) return;
-            const marker = priorMarker || { attempts: 0, done: false, inflight: false, lastAttemptAt: 0 };
+            const marker = priorMarker || { attempts: 0, done: false, inflight: false, lastAttemptAt: 0, discovery };
             marker.attempts += 1;
             marker.inflight = true;
             // R3-C3a: timestamp feeds the pipeline-gate cooldown
@@ -758,17 +751,7 @@ export class DOMObserver {
                     return;
                 }
                 logger.info(`[R-DETAIL-FETCH] enriched ${business.title?.slice(0,40)}: phone=${fields.phone || 'n/a'} website=${fields.website ? 'yes' : 'no'} (${result.latencyMs}ms)`);
-                try {
-                    chrome.runtime.sendMessage({
-                        action: 'business_enrichment',
-                        payload: {
-                            googleMapsUrl: business.googleMapsUrl,
-                            fields,
-                        },
-                    });
-                } catch (err) {
-                    logger.debug('[R-DETAIL-FETCH] sendMessage failed:', err?.message);
-                }
+                this._sendDetail(business.googleMapsUrl, fields, marker.discovery);
             }).catch(() => {
                 // fetchDetailViaNetwork never rejects by contract; defensive
                 // only. Release the in-flight slot so the card isn't wedged.
@@ -776,6 +759,20 @@ export class DOMObserver {
             });
         } catch (err) {
             logger.debug('[R-DETAIL-FETCH] fire skipped:', err?.message);
+        }
+    }
+
+    // The fetch and discovery run concurrently. Only delivery waits for the
+    // committed key, which stays with this request even if the worker restarts.
+    async _sendDetail(googleMapsUrl, fields, discovery) {
+        try {
+            const id = await discovery;
+            await chrome.runtime.sendMessage({
+                action: 'business_enrichment',
+                payload: { googleMapsUrl, fields, id }
+            });
+        } catch (err) {
+            logger.debug('[R-DETAIL-FETCH] sendMessage failed:', err?.message);
         }
     }
 
@@ -1436,7 +1433,7 @@ export class DOMObserver {
                 const business = await this.extractBusinessData(element, url);
 
                 if (business) {
-                    if (!isRetryPass) this.onNewBusiness(business);
+                    const discovery = isRetryPass ? undefined : this.onNewBusiness(business);
                     // R-DETAIL-FETCH (v9.8): if the card has no phone after
                     // DOM + state-watcher lookups, fire a network detail-fetch
                     // and merge the result via business_enrichment. Fire-and-
@@ -1447,7 +1444,7 @@ export class DOMObserver {
                     // On a retry pass whose re-extraction now HAS a phone,
                     // this ships the recovered phone as a hole-filling
                     // enrichment and closes the marker (R3-C3a).
-                    this._maybeFireDetailFetch(business);
+                    this._maybeFireDetailFetch(business, discovery);
                 }
             } catch (error) {
                 logger.error('Error extracting business:', error);

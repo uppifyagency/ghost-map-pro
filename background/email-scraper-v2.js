@@ -708,7 +708,7 @@ export function isValidScrapableUrl(url) {
         }
 
         const urlObj = new URL(url);
-        const hostname = urlObj.hostname.toLowerCase();
+        const hostname = urlObj.hostname.toLowerCase().replace(/\.$/, '');
 
         // PATCH #7: Skip social media, booking sites, and marketplaces
         const socialMediaDomains = [
@@ -723,7 +723,7 @@ export function isValidScrapableUrl(url) {
             'bit.ly', 'tinyurl.com'
         ];
 
-        if (socialMediaDomains.some(domain => hostname.includes(domain))) {
+        if (socialMediaDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain))) {
             return false;
         }
 
