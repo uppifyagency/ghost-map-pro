@@ -2109,19 +2109,28 @@ window.GhostMapUI = {
             });
         };
 
-        let pendingSave;
-        [enabledEl, endpointEl, tokenEl].forEach(el => el?.addEventListener('change', () => {
-            pendingSave = persist(el);
-            pendingSave.catch(e => { statusEl.textContent = `❌ ${e.message}`; });
-            return pendingSave;
+        const fields = [enabledEl, endpointEl, tokenEl];
+        const saves = new Map();
+        const saveError = 'Salvataggio non riuscito. Correggi il campo e riprova.';
+        fields.forEach(el => el?.addEventListener('change', () => {
+            const save = persist(el).then(() => true, () => {
+                statusEl.textContent = saveError;
+                return false;
+            });
+            saves.set(el, save);
+            return save;
         }));
 
         syncBtn?.addEventListener('click', async () => {
             syncBtn.disabled = true;
+            tokenEl.disabled = endpointEl.disabled = true;
             if (statusEl) statusEl.textContent = 'Sync in corso...';
             try {
                 if (!chrome?.runtime?.sendMessage) throw new Error('chrome.runtime not available');
-                await pendingSave;
+                if ((await Promise.all(saves.values())).includes(false)) {
+                    statusEl.textContent = saveError;
+                    return;
+                }
                 const saved = await chrome.storage.local.get([STORAGE_KEY, AUTH_KEY]);
                 const { enabled, endpoint } = saved[STORAGE_KEY] || {};
                 if (!enabledEl.checked || enabled !== true) {
@@ -2129,9 +2138,14 @@ window.GhostMapUI = {
                     statusEl.textContent = 'Sync disattivata';
                     return;
                 }
-                if (!saved[AUTH_KEY]?.token?.trim()) {
+                const token = saved[AUTH_KEY]?.token;
+                if (!token?.trim()) {
                     tokenEl.value = '';
                     statusEl.textContent = 'Token mancante';
+                    return;
+                }
+                if (token !== tokenEl.value.trim()) {
+                    statusEl.textContent = 'Token cambiato. Ricarica il pannello o reinserisci il token.';
                     return;
                 }
                 if (!endpoint || endpoint !== endpointEl.value.trim()) {
@@ -2150,7 +2164,8 @@ window.GhostMapUI = {
                 }
                 const snapshotId = `gmp-${crypto.randomUUID()}`;
                 const key = `opportuni_sync_${snapshotId}`;
-                await chrome.storage.session.set({ [key]: endpoint });
+                const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+                await chrome.storage.session.set({ [key]: { endpoint, tokenHash: String(new Uint8Array(digest)) } });
                 const resp = await sendMessageWithTimeout({
                     action: 'sync_to_opportuni',
                     payload: {
@@ -2173,6 +2188,7 @@ window.GhostMapUI = {
             } catch (e) {
                 if (statusEl) statusEl.textContent = `❌ ${e.message}`;
             } finally {
+                tokenEl.disabled = endpointEl.disabled = false;
                 syncBtn.disabled = false;
             }
         });
