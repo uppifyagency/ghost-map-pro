@@ -33,7 +33,8 @@
  *   node scripts/icp-region-filter.mjs --in export.csv --out in-region.csv --split-dir ./per-provincia
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { accessSync, constants, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -46,6 +47,9 @@ const USAGE = `Usage: node scripts/icp-region-filter.mjs --in <csv> --out <csv> 
   --excluded <path>    out-of-region + unresolved rows, with a reason
                                                   [default <out>.excluded.csv]
   --split-dir <dir>    also write one CSV per province into this dir
+                       Keep .icp-region-filter.json with the generated files.
+                       Exit 3 means stale files remain. Use only the listed
+                       splits. Exit 2 indicates an error.
   --keep-unresolved <0|1>  1 = keep rows whose province cannot be resolved
                            in the main output rather than excluding them  [default 0]`;
 
@@ -111,7 +115,7 @@ export function resolveProvince(row, header) {
     };
 
     const raw = String(get('Province')).trim();
-    if (raw) {
+    if (!isEmptyCell(raw)) {
         const byName = NAME_INDEX.get(fold(raw));
         if (byName) return { province: byName, via: 'Province' };
         const upper = raw.toUpperCase();
@@ -198,6 +202,72 @@ export function partition(header, rows, { keepUnresolved = false } = {}) {
     return { kept, excluded, byProvince, reasons, via };
 }
 
+function fingerprint(stat, data) {
+    return `${stat.dev}:${stat.ino}:${createHash('sha256').update(data).digest('hex')}`;
+}
+
+function planOutputs(cfg, byProvince) {
+    const source = statSync(cfg.in, { bigint: true });
+    const paths = new Map([[`${source.dev}:${source.ino}`, cfg.in]]);
+    function check(file, writable = true) {
+        const directory = path.dirname(file);
+        const parent = statSync(directory, { bigint: true });
+        const stat = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+        // A missing file has no inode yet. Its parent may have several names.
+        const key = stat ? `${stat.dev}:${stat.ino}`
+            : `${parent.dev}:${parent.ino}:${path.basename(file).normalize().toLowerCase()}`;
+        if (paths.has(key)) throw new Error(`conflicting paths: ${file} and ${paths.get(key)}`);
+        paths.set(key, file);
+        if (!parent.isDirectory() || file.endsWith(path.sep) || (stat && (!stat.isFile() || stat.nlink > 1n))) {
+            throw new Error(`unsafe destination: ${file}`);
+        }
+        if (writable) accessSync(stat ? file : directory, constants.W_OK);
+        return stat;
+    }
+
+    check(cfg.out);
+    check(cfg.excluded);
+    const active = [];
+    const stale = [];
+    if (!cfg.splitDir) return { active, stale };
+
+    const dir = path.join(cfg.splitDir, '.');
+    const dirStat = statSync(dir, { throwIfNoEntry: false });
+    if (!dirStat) {
+        // Reserve the first directory mkdir would create against both aggregates.
+        let first = dir;
+        while (!statSync(path.dirname(first), { throwIfNoEntry: false })) first = path.dirname(first);
+        check(first);
+    } else if (!dirStat.isDirectory()) {
+        throw new Error(`not a split directory: ${dir}`);
+    }
+
+    const registry = path.join(dir, '.icp-region-filter.json');
+    let owned = {};
+    if (dirStat && check(registry, byProvince.size > 0)) {
+        const record = JSON.parse(readFileSync(registry, 'utf8'));
+        owned = record?.icpRegionFilter;
+        if (!owned || typeof owned !== 'object' || Array.isArray(owned) || Object.keys(record).length !== 1 ||
+            !Object.keys(owned).every(code => BY_CODE.has(code))) {
+            throw new Error(`invalid split registry: ${registry}`);
+        }
+    }
+    for (const { code, name } of ER_PROVINCES) {
+        const file = path.join(dir, `${code}-${name.replace(/[^\w-]/g, '_')}.csv`);
+        const bucket = byProvince.get(code);
+        const stat = dirStat && check(file, !!bucket);
+        if (!bucket) {
+            if (stat) stale.push(file);
+            continue;
+        }
+        if (stat && (!owned[code] || owned[code] !== fingerprint(stat, readFileSync(file)))) {
+            throw new Error(`unrecognized or edited split: ${file}. Use a new --split-dir.`);
+        }
+        active.push({ code, file, rows: bucket.rows });
+    }
+    return { active, stale, registry, owned };
+}
+
 async function main() {
     const cfg = parseArgs(process.argv.slice(2));
     const { header, rows } = parseCsv(readFileSync(cfg.in, 'utf8'));
@@ -207,6 +277,8 @@ async function main() {
         keepUnresolved: !!cfg.keepUnresolved
     });
 
+    const { active, stale, registry, owned } = planOutputs(cfg, byProvince);
+    if (registry) mkdirSync(path.dirname(registry), { recursive: true });
     writeFileSync(cfg.out, toCsv(header, kept), 'utf8');
     writeFileSync(cfg.excluded, toCsv([...header, 'Exclusion Reason'], excluded), 'utf8');
 
@@ -230,15 +302,15 @@ async function main() {
         console.log(`   ${String(n).padStart(5)}  ${source}`);
     }
 
-    if (cfg.splitDir) {
-        mkdirSync(cfg.splitDir, { recursive: true });
-        for (const [code, bucket] of byProvince) {
-            const file = path.join(cfg.splitDir, `${code}-${bucket.province.name.replace(/[^\w-]/g, '_')}.csv`);
-            writeFileSync(file, toCsv(header, bucket.rows), 'utf8');
-            console.log(`   wrote ${String(bucket.rows.length).padStart(5)}  ${file}`);
-        }
+    for (const { code, file, rows } of active) {
+        const csv = toCsv(header, rows);
+        writeFileSync(file, csv, 'utf8');
+        owned[code] = fingerprint(statSync(file, { bigint: true }), csv);
+        console.log(`   wrote ${String(rows.length).padStart(5)}  ${file}`);
     }
-    return 0;
+    if (active.length) writeFileSync(registry, JSON.stringify({ icpRegionFilter: owned }) + '\n');
+    for (const file of stale) console.error(`WARNING: stale split, left untouched. Do not use ${file}`);
+    return stale.length ? 3 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
