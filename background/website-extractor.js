@@ -95,10 +95,11 @@ export async function getWebsiteExtractionStatus() {
     return statusOf({ ...STATE_DEFAULTS, ...await websiteExtractionStateAPI.get() });
 }
 
-export async function pauseWebsiteExtraction() {
+export async function pauseWebsiteExtraction(runId) {
     await restore();
     const run = batch;
     if (!run?.isRunning || run.shouldStop) return { status: 'not_running' };
+    if (runId !== undefined && runId !== run.runId) return { status: 'run_mismatch' };
     run.isPaused = true;
     try {
         await checkpoint(run);

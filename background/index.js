@@ -1369,8 +1369,7 @@ async function handleMessage(message, sender) {
                 return await extractMissingWebsites({ runId: payload.runId });
 
             case 'pause_website_extraction':
-                // B5-1 fix: now async (state backed by chrome.storage.session).
-                return await pauseWebsiteExtraction();
+                return await pauseWebsiteExtraction(payload.runId);
 
             case 'resume_website_extraction':
                 return await resumeWebsiteExtraction();
