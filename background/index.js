@@ -1379,7 +1379,6 @@ async function handleMessage(message, sender) {
             case 'stop_website_extraction':
                 return await stopWebsiteExtraction();
 
-            // Formerly @deprecated 2026-05-07. Used on panel reopen and channel timeout.
             case 'get_website_extraction_status':
                 return await getWebsiteExtractionStatus();
 
