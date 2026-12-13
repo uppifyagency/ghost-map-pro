@@ -256,6 +256,22 @@ async function refreshStorageDetails() {
     }
 }
 
+async function deleteOldBusinesses(urls, label) {
+    const result = await window.sendMessageWithTimeout({ action: 'delete_business_batch', urls }, 30000);
+    if (!result) {
+        alert('Failed to clear: service worker unreachable. Please retry in a moment.');
+        return;
+    }
+    if (result.success !== true) {
+        alert('Failed to clear: ' + (result.error || 'deletion not confirmed'));
+        return;
+    }
+
+    const failures = result.errors ? ` ${result.errors} failed.` : '';
+    alert(`Deleted ${result.deleted} ${label}.${failures}`);
+    await refreshStorageDetails();
+}
+
 /**
  * B10-1 P0 FIX (truthful labeling): clear businesses that are >7 days old
  * AND have an email. This is what the legacy `clearExportedBusinesses`
@@ -305,32 +321,7 @@ async function clearOldEmailedBusinesses() {
             return;
         }
 
-        // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        // UI-3 FIX (2026-05-11): batch deletes can take time on large
-        // datasets — bump timeout to 30s. The user has already confirmed
-        // the destructive action so a longer wait is preferable to a
-        // false "didn't work" signal.
-        const result = await window.sendMessageWithTimeout({
-            action: 'delete_business_batch',
-            urls: urls
-        }, 30000);
-
-        // UI-2 FIX (2026-05-10): pre-fix accessed `result.deleted` without
-        // checking that `result` is defined. When the SW is mid-eviction or
-        // no listener responds, chrome.runtime.sendMessage resolves to
-        // undefined; reading `.deleted` on it threw TypeError, swallowed by
-        // the outer catch as "Failed to clear: Cannot read properties of
-        // undefined" — a confusing message while the SW may have already
-        // completed (or partially completed) the deletion. Explicit guard
-        // surfaces a clean SW-unreachable message instead.
-        if (!result) {
-            alert('Failed to clear: service worker unreachable. Please retry in a moment.');
-            return;
-        }
-
-        alert(`Deleted ${result.deleted ?? 0} old businesses with emails.`);
-        await refreshStorageDetails();
-
+        await deleteOldBusinesses(urls, 'old businesses with emails');
     } catch (error) {
         alert('Failed to clear old emailed businesses: ' + error.message);
     }
@@ -371,23 +362,7 @@ async function clearOldBusinesses() {
             return;
         }
 
-        // UI-003 FIX: Use batch delete for O(1) network calls instead of O(n)
-        // UI-3 FIX (2026-05-11): 30s timeout for destructive batch op.
-        const result = await window.sendMessageWithTimeout({
-            action: 'delete_business_batch',
-            urls: urls
-        }, 30000);
-
-        // UI-2 FIX (2026-05-10): same SW-unreachable guard as
-        // clearOldEmailedBusinesses above.
-        if (!result) {
-            alert('Failed to clear: service worker unreachable. Please retry in a moment.');
-            return;
-        }
-
-        alert(`Deleted ${result.deleted ?? 0} old businesses`);
-        await refreshStorageDetails();
-
+        await deleteOldBusinesses(urls, 'old businesses');
     } catch (error) {
         alert('Failed to clear old businesses: ' + error.message);
     }
