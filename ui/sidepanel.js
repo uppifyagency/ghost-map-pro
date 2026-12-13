@@ -174,9 +174,11 @@ const elements = {
     closeSettingsBtn: document.getElementById('closeSettingsBtn'),
     cancelSettingsBtn: document.getElementById('cancelSettingsBtn'),
     saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-    settingRateLimit: document.getElementById('settingRateLimit'),
-    settingMaxConcurrent: document.getElementById('settingMaxConcurrent'),
-    settingTimeout: document.getElementById('settingTimeout'),
+    generalSettings: {
+        rateLimit: document.getElementById('settingRateLimit'),
+        maxConcurrent: document.getElementById('settingMaxConcurrent'),
+        timeout: document.getElementById('settingTimeout')
+    },
     tabBtns: document.querySelectorAll('.tab-btn'),
     tabContents: document.querySelectorAll('.tab-content')
 };
@@ -233,7 +235,7 @@ async function initialize() {
         chrome.runtime.onMessage.addListener(handleBackgroundMessage);
         setupEventListeners();
         void syncWebsiteRun();
-        await Promise.all([loadStats(), loadSettings()]);
+        await loadStats();
 
         // Start periodic stats refresh
         // UI-004 FIX: Store interval ID for cleanup
@@ -1394,61 +1396,52 @@ function stopLiveStatsPolling() {
 // ============================================
 // SETTINGS MODAL
 // ============================================
-function openSettings() {
-    elements.settingsModal.style.display = 'flex';
+async function openSettings() {
+    try {
+        const stored = await chrome.storage.local.get(['ghostMapSettings', 'userSettings']);
+        const settings = stored.ghostMapSettings ?? stored.userSettings;
+        for (const [key, input] of Object.entries(elements.generalSettings)) {
+            const raw = settings?.[key];
+            const value = raw ? parseInt(raw) : NaN;
+            input.value = Number.isFinite(value)
+                ? Math.max(input.min, Math.min(input.max, value))
+                : input.defaultValue;
+        }
+        elements.settingsModal.style.display = 'flex';
+    } catch (error) {
+        console.error('[GhostMap] Failed to load settings:', error);
+        showToast('Failed to load settings', 'error');
+    }
 }
 
 function closeSettings() {
     elements.settingsModal.style.display = 'none';
 }
 
-async function loadSettings() {
-    try {
-        const result = await chrome.storage.local.get(['ghostMapSettings', 'ghostmap_feature_flags']);
-
-        // SYNC FIX: Defaults now match lib/config.js exactly
-        // CONFIG.rateLimits.emailScraping = { maxConcurrent: 5, timeout: 30000, meanDelayMs: 1200 }
-        // rateLimit = 60000 / meanDelayMs ≈ 50 (but UI had 12 as safe default)
-        const CONFIG_DEFAULTS = {
-            rateLimit: 12,       // UI safe default (requests per minute)
-            maxConcurrent: 5,    // Matches CONFIG.rateLimits.emailScraping.maxConcurrent
-            timeout: 30          // Matches CONFIG.rateLimits.emailScraping.timeout / 1000
-        };
-
-        // Load General tab settings - use CONFIG_DEFAULTS as fallbacks
-        if (result.ghostMapSettings) {
-            elements.settingRateLimit.value = result.ghostMapSettings.rateLimit || CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = result.ghostMapSettings.maxConcurrent || CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = result.ghostMapSettings.timeout || CONFIG_DEFAULTS.timeout;
-        } else {
-            // No saved settings - apply CONFIG defaults to UI
-            elements.settingRateLimit.value = CONFIG_DEFAULTS.rateLimit;
-            elements.settingMaxConcurrent.value = CONFIG_DEFAULTS.maxConcurrent;
-            elements.settingTimeout.value = CONFIG_DEFAULTS.timeout;
-        }
-    } catch (error) {
-        console.error('[GhostMap] Failed to load settings:', error);
-    }
-}
-
 async function saveSettings() {
-    try {
-        // General settings
-        const settings = {
-            rateLimit: parseInt(elements.settingRateLimit.value),
-            maxConcurrent: parseInt(elements.settingMaxConcurrent.value),
-            timeout: parseInt(elements.settingTimeout.value)
-        };
-        // Save general settings
-        await chrome.storage.local.set({ ghostMapSettings: settings });
-        // Notify background to apply settings
-        await sendMessageWithTimeout({ action: 'update_settings', settings });
+    const settings = {};
+    for (const [key, input] of Object.entries(elements.generalSettings)) {
+        if (!input.reportValidity()) return;
+        settings[key] = input.valueAsNumber;
+    }
 
+    let applied = false;
+    elements.saveSettingsBtn.disabled = true;
+    try {
+        const response = await sendMessageWithTimeout({ action: 'update_settings', settings });
+        applied = response?.status === 'updated' && response.applied === true;
+        if (!applied) {
+            showToast('Failed to apply settings', 'error');
+            return;
+        }
+        await chrome.storage.local.set({ ghostMapSettings: settings });
         closeSettings();
         showToast('Settings saved', 'success');
     } catch (error) {
         console.error('[GhostMap] Failed to save settings:', error);
-        showToast('Failed to save settings', 'error');
+        showToast(applied ? 'Settings applied but not saved. Try again.' : 'Failed to save settings', 'error');
+    } finally {
+        elements.saveSettingsBtn.disabled = false;
     }
 }
 
