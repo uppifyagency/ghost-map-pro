@@ -242,3 +242,76 @@ for (const days of [7, 30]) {
         assert.match(dialogs[1], /1 failed/i);
     });
 }
+
+test('native reset accepts a late broadcast after the 15 s reply timeout', async t => {
+    const fixture = await openFixture(t);
+    const { worker, page } = fixture;
+    const panel = await nativePanel(fixture);
+    await worker.evaluate(() => {
+        const storage = chrome.storage.local;
+        const clear = storage.clear.bind(storage);
+        self.gate = Promise.withResolvers();
+        storage.clear = async () => {
+            self.waiting = true;
+            await self.gate.promise;
+            return clear();
+        };
+    });
+    await save(page, 'slow');
+    await hero(panel, 1);
+    await watchReset(panel);
+    await panel.evaluate(() => {
+        window.events = [];
+        chrome.runtime.onMessage.addListener(msg => {
+            if (msg.action === 'reset_complete') window.events.push(msg.payload);
+        });
+    });
+    await click(panel, '#globalResetBtn');
+    await panel.waitForFunction(() => document.querySelector('#loadingOverlay').style.display === 'none',
+        { polling: 100, timeout: 22000 });
+    assert.equal(await worker.evaluate(() => self.waiting), true);
+    const pending = await screen(panel);
+    await worker.evaluate(() => self.gate.resolve());
+    await panel.waitForFunction(() => window.events.length && window.requests.length, { polling: 50 });
+    await wait(300);
+    const result = await screen(panel);
+    t.diagnostic(JSON.stringify({ pending, result }));
+    assert.equal((await send(page, 'get_stats')).total, 0);
+    assert.deepEqual(await panel.evaluate(() => window.requests), ['success']);
+    assert.deepEqual(pending.notices, ['other']);
+    assert.deepEqual(result.notices.filter(type => type !== 'other'), ['success']);
+    assert.equal(result.empty, true);
+    assert.deepEqual((await screen(page)).notices, ['success']);
+});
+
+test('each reset completes once, in either channel order, even after another reset', async t => {
+    const { page, worker } = await openFixture(t);
+    page.on('dialog', dialog => dialog.accept());
+    await page.evaluate(() => {
+        const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
+        window.pending = [];
+        chrome.runtime.sendMessage = (msg, ...args) => {
+            if (msg.action !== 'factory_reset') return sendMessage(msg, ...args);
+            return new Promise(resolve => window.pending.push({ source: msg.payload.resetSource, resolve }));
+        };
+    });
+    const broadcast = (resetSource, partial) => worker.evaluate(payload =>
+        chrome.runtime.sendMessage({ action: 'reset_complete', payload }).catch(() => null), { resetSource, partial });
+    await click(page, '#globalResetBtn');
+    await page.evaluate(() => window.pending[0].resolve({ status: 'success' }));
+    await page.waitForSelector('.toast.success');
+    await click(page, '#resetBtn');
+    const [first, second] = await page.evaluate(() => window.pending.map(request => request.source));
+    assert.ok(first && second);
+    assert.notEqual(first, second);
+    await broadcast(second, true);
+    await page.waitForSelector('.toast.error');
+    assert.equal(await page.$eval('#loadingOverlay', el => el.style.display), 'none');
+    await page.evaluate(() => window.pending[1].resolve({ status: 'partial' }));
+    await worker.evaluate(() => chrome.runtime.sendMessage({ action: 'email_found', payload: { email: 'old@single.example' } }).catch(() => null));
+    await broadcast(first, false);
+    await broadcast(second, true);
+    const result = await screen(page);
+    assert.deepEqual(result.notices, ['success', 'error']);
+    assert.equal(result.email, true);
+});
