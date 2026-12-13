@@ -20,6 +20,7 @@ const state = {
     isMonitoring: false,
     isExtractingEmails: false,
     isExtractingWebsites: false,
+    websiteRunId: null,
     isWebsiteExtractionPaused: false,  // FIX: Track pause state for resume toggle
     activityExpanded: false,
     stats: {
@@ -273,6 +274,7 @@ async function initialize() {
 
         // Setup message listener
         chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+        void syncWebsiteRun();
 
         // Start periodic stats refresh
         // UI-004 FIX: Store interval ID for cleanup
@@ -573,124 +575,89 @@ function updateMonitoringUI(isActive) {
 // ============================================
 // WEBSITE EXTRACTION (Phase 1) - Sends to BACKGROUND
 // ============================================
-async function startWebsiteExtraction() {
-    try {
-        elements.extractWebsitesBtn.disabled = true;
-        elements.extractWebsitesBtn.innerHTML = `
-            <div class="loading-spinner"></div>
-            Extracting...`;
+const websiteButtonLabel = elements.extractWebsitesBtn.innerHTML;
+let websiteRevision = 0;
+let lastWebsiteSummary = null;
 
-        elements.websiteProgressSection.style.display = 'block';
-        elements.websiteProgressBar.parentElement.classList.add('active');
+function renderWebsiteRun(run) {
+    websiteRevision++;
+    state.isExtractingWebsites = !!run.isRunning;
+    state.isWebsiteExtractionPaused = !!run.isPaused;
+    state.websiteRunId = run.isRunning ? run.runId : null;
+    elements.extractWebsitesBtn.disabled = !!run.isRunning;
+    elements.extractWebsitesBtn.innerHTML = run.isRunning
+        ? '<div class="loading-spinner"></div> Extracting...' : websiteButtonLabel;
+    elements.websiteProgressSection.style.display = run.isRunning ? 'block' : 'none';
+    elements.websiteProgressBar.parentElement.classList.toggle('active', !!run.isRunning);
+    elements.pauseWebsiteBtn.disabled = !run.isRunning;
+    elements.pauseWebsiteBtn.textContent = run.isPaused ? 'Resume' : 'Pause';
+    const { current = 0, total = 0 } = run;
+    updateWebsiteProgress({
+        current, total, percent: total ? Math.floor(current * 100 / total) : 0,
+        message: run.isPaused ? 'Paused' : run.currentItem
+    });
+}
 
-        // ═══════════════════════════════════════════════════════════════════════════
-        // C3-003 FIX: State After Await - Move state updates to AFTER response
-        // ─────────────────────────────────────────────────────────────────────────────
-        // Problem: Previously state was set BEFORE await, causing:
-        // - UI shows "Extracting" but backend didn't start
-        // - State is desynced if message fails
-        // 
-        // Solution: Only set extraction state after we confirm the backend started
-        // UI elements (button, pause) are set optimistically for responsiveness,
-        // but core state (isExtractingWebsites) is set after confirmation.
-        // ═══════════════════════════════════════════════════════════════════════════
+function finishWebsiteRun(run) {
+    if (!run.outcome || run.runId === lastWebsiteSummary) return;
+    if (state.websiteRunId && state.websiteRunId !== run.runId) return;
+    lastWebsiteSummary = run.runId;
+    renderWebsiteRun(run);
+    const success = run.outcome === 'completed' || run.outcome === 'empty';
+    const type = success ? 'success' : run.outcome === 'error' ? 'error' : 'warning';
+    const label = { completed: 'complete', empty: 'complete', error: 'failed',
+        stopped: 'stopped', partial: 'incomplete' }[run.outcome];
+    let detail = `${run.found} found, ${run.errors + run.blocked} failed, ${run.remaining} remaining`;
+    if (run.outcome === 'empty') detail = 'No missing websites';
+    if (run.outcome === 'completed') detail = `${run.found} found`;
+    if (run.outcome === 'error' && !run.total) detail = 'Could not start the batch';
+    showToast(`Website extraction ${label}: ${detail}`, type);
+    addActivity({ name: 'Website extraction', status: type, detail });
+    loadStats();
+}
 
-        // FIX: Enable pause button optimistically (UX), but defer state change
-        elements.pauseWebsiteBtn.disabled = false;
-        elements.pauseWebsiteBtn.textContent = 'Pause';
-
-        const response = await sendMessageWithTimeout({ action: 'extract_missing_websites' });
-
-        // IDX-01 FOLLOW-THROUGH (2026-06-10): the SW now rejects a duplicate
-        // start with { status:'already_running', processed:0, ... }. Without
-        // this branch the zeroed stats fell into the success path below and
-        // the user saw a false "Done! Found 0 websites". Sync to the live
-        // run instead: its website_extraction_progress/_finished broadcasts
-        // (handled below at L1778/L1791) drive the UI from here on.
-        if (response?.status === 'already_running') {
-            state.isExtractingWebsites = true;
-            showToast('Website extraction already in progress', 'info');
-            return; // button stays disabled/spinner — correct: a run IS active
-        }
-
-        // C3-003 FIX: Now set state AFTER await confirms backend started
-        if (response && response.processed !== undefined) {
-            // Set state during active extraction (immediate sync on success)
-            state.isExtractingWebsites = true;
-            state.isWebsiteExtractionPaused = false;
-
-            // Immediately mark as complete since response contains final results
-            state.isExtractingWebsites = false;
-            updateWebsiteProgress({
-                current: response.processed,
-                total: response.processed,
-                percent: 100,
-                message: `Done! Found ${response.found} websites`
-            });
-
-            showToast(`✓ Website extraction complete: ${response.found} found`, 'success');
-            addActivity({ name: 'Website extraction', status: 'success', detail: `+${response.found}` });
-
-            // Reset button
-            setTimeout(() => {
-                elements.extractWebsitesBtn.disabled = false;
-                elements.extractWebsitesBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                    </svg>
-                    Extract Websites`;
-                elements.websiteProgressSection.style.display = 'none';
-                // FIX: Reset pause button state on completion
-                elements.pauseWebsiteBtn.disabled = true;
-                elements.pauseWebsiteBtn.textContent = 'Pause';
-                state.isWebsiteExtractionPaused = false;
-            }, 2000);
-
-            await loadStats();
-        } else {
-            throw new Error('Invalid response');
-        }
-
-    } catch (error) {
-        console.error('[GhostMap] Website extraction failed:', error);
-        showToast('Website extraction failed', 'error');
-        elements.extractWebsitesBtn.disabled = false;
-        elements.extractWebsitesBtn.innerHTML = `
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="2" y1="12" x2="22" y2="12"/>
-            </svg>
-            Extract Websites`;
+async function syncWebsiteRun(requestId, fallback) {
+    const revision = websiteRevision;
+    const run = await sendMessageWithTimeout(
+        { action: 'get_website_extraction_status' }, RUN_RESYNC_TIMEOUT_MS
+    ).catch(() => null);
+    // A broadcast or a new click supersedes an older status read.
+    if (revision !== websiteRevision) return;
+    if (run?.isRunning) {
+        renderWebsiteRun(run);
+    } else if (requestId && run?.runId === requestId && run.outcome) {
+        finishWebsiteRun(run);
+    } else if (requestId) {
+        renderWebsiteRun({});
+        showToast(fallback, 'warning');
     }
 }
 
+async function startWebsiteExtraction() {
+    const runId = crypto.randomUUID();
+    renderWebsiteRun({ runId, isRunning: true });
+    const response = await sendMessageWithTimeout({
+        action: 'extract_missing_websites', payload: { runId }
+    }).catch(() => null);
+    if (state.websiteRunId !== runId) return;
+    // Neither a channel timeout nor the legacy counters prove success.
+    let fallback = 'Could not confirm website extraction status';
+    if (response?.status === 'already_running') {
+        fallback = 'Another website extraction was already running';
+    } else if (response && response.processed !== undefined) {
+        fallback = 'Website extraction ended without a confirmed result';
+    }
+    await syncWebsiteRun(runId, fallback);
+}
+
 async function pauseWebsiteExtraction() {
-    try {
-        if (!state.isWebsiteExtractionPaused) {
-            // PAUSE
-            const response = await sendMessageWithTimeout({ action: 'pause_website_extraction' });
-            if (response?.status === 'paused') {
-                state.isWebsiteExtractionPaused = true;
-                elements.pauseWebsiteBtn.textContent = 'Resume';
-                showToast('⏸ Website extraction paused', 'info');
-            } else {
-                showToast('Could not pause extraction', 'warning');
-            }
-        } else {
-            // RESUME
-            const response = await sendMessageWithTimeout({ action: 'resume_website_extraction' });
-            if (response?.status === 'resumed') {
-                state.isWebsiteExtractionPaused = false;
-                elements.pauseWebsiteBtn.textContent = 'Pause';
-                showToast('▶ Website extraction resumed', 'success');
-            } else {
-                showToast('Could not resume extraction', 'warning');
-            }
-        }
-    } catch (error) {
-        console.error('[GhostMap] Pause/Resume website extraction failed:', error);
-        showToast('Pause/Resume failed: ' + error.message, 'error');
+    const paused = state.isWebsiteExtractionPaused;
+    const response = await sendMessageWithTimeout(paused
+        ? { action: 'resume_website_extraction' }
+        : { action: 'pause_website_extraction' }).catch(() => null);
+    if (response?.status !== (paused ? 'resumed' : 'paused')) {
+        showToast('Could not change website extraction state', 'warning');
+        await syncWebsiteRun();
     }
 }
 
@@ -1850,48 +1817,15 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         }
 
         case 'website_extraction_progress':
-            // FIX: Handle nested payload structure
-            const wxProgress = message.payload || message;
-            const wxTotal = wxProgress.total || 0;
-            const wxCurrent = wxProgress.current || 0;
-            updateWebsiteProgress({
-                current: wxCurrent,
-                total: wxTotal,
-                percent: wxTotal > 0 ? Math.round((wxCurrent / wxTotal) * 100) : 0,
-                message: wxProgress.currentItem || 'Processing...'
-            });
+        case 'website_extraction_paused':
+        case 'website_extraction_resumed': {
+            const run = message.payload || message;
+            if (run.isRunning && run.runId !== lastWebsiteSummary) renderWebsiteRun(run);
             break;
+        }
 
         case 'website_extraction_finished':
-            state.isExtractingWebsites = false;
-            state.isWebsiteExtractionPaused = false;  // FIX: Reset paused state
-            const wxFinished = message.payload || message;
-            if (elements.extractWebsitesBtn) {
-                elements.extractWebsitesBtn.disabled = false;
-                elements.extractWebsitesBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                    </svg>
-                    Extract Websites`;
-            }
-            if (elements.websiteProgressSection) {
-                elements.websiteProgressSection.style.display = 'none';
-            }
-            // FIX: Reset pause button state
-            elements.pauseWebsiteBtn.disabled = true;
-            elements.pauseWebsiteBtn.textContent = 'Pause';
-            showToast(`✓ Website extraction complete: ${wxFinished.found || 0} found`, 'success');
-            addActivity({ name: 'Website extraction', status: 'success', detail: `+${wxFinished.found || 0}` });
-            loadStats();
-            break;
-
-        case 'website_extraction_paused':
-            showToast('⏸ Website extraction paused', 'info');
-            break;
-
-        case 'website_extraction_resumed':
-            showToast('▶ Website extraction resumed', 'success');
+            finishWebsiteRun(message.payload || message);
             break;
 
         // ─── B12-1 FIX: orphan area_search_warning message handler ──────

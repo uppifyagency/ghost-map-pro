@@ -1365,7 +1365,7 @@ async function handleMessage(message, sender) {
             // ========== WEBSITE EXTRACTION ==========
 
             case 'extract_missing_websites':
-                return await extractMissingWebsites();
+                return await extractMissingWebsites({ runId: payload.runId });
 
             case 'pause_website_extraction':
                 // B5-1 fix: now async (state backed by chrome.storage.session).
@@ -1379,7 +1379,7 @@ async function handleMessage(message, sender) {
             case 'stop_website_extraction':
                 return await stopWebsiteExtraction();
 
-            // @deprecated 2026-05-07 (audit): no UI caller located.
+            // Formerly @deprecated 2026-05-07. Used on panel reopen and channel timeout.
             case 'get_website_extraction_status':
                 return await getWebsiteExtractionStatus();
 

@@ -136,3 +136,22 @@ test('stop drains only the active attempts', async () => {
     const status = await mod.getWebsiteExtractionStatus();
     assert.deepEqual([status.outcome, status.current, status.remaining], ['stopped', 3, 1]);
 });
+
+test('a transient restore read failure does not permanently reject commands', async () => {
+    const session = chrome.storage.session;
+    const get = session.get;
+    session.get = async () => { session.get = get; throw Error('read unavailable'); };
+    const mod = await wake();
+    await mod.extractMissingWebsites({ runId: 'after-read', getBusinessesWithoutWebsite: async () => [] });
+    assert.equal((await mod.getWebsiteExtractionStatus()).outcome, 'empty');
+});
+
+test('failure during candidate lookup replaces an earlier confirmation', async () => {
+    const mod = await wake();
+    await mod.extractMissingWebsites({ runId: 'previous', getBusinessesWithoutWebsite: async () => [] });
+    await assert.rejects(mod.extractMissingWebsites({
+        runId: 'current', getBusinessesWithoutWebsite: async () => { throw Error('lookup unavailable'); }
+    }), /lookup unavailable/);
+    const status = await (await wake()).getWebsiteExtractionStatus();
+    assert.deepEqual([status.runId, status.outcome, status.isRunning], ['current', 'error', false]);
+});
