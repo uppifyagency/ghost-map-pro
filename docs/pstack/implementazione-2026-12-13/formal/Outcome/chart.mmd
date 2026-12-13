@@ -1,0 +1,41 @@
+---
+title: "Esito nel pannello e dopo la chiusura"
+---
+stateDiagram-v2
+  s0: Ricerca attiva
+  s1: Errore
+  s2: Griglia terminata
+  s3: Stop utente
+  s4: Lotti vuoti
+  s5: Resa bassa
+  s6: Riepilogo corretto
+  s7: Motivo ancora leggibile
+  s8: Area satura
+  s9: Celle mancate segnalate
+  s10: Otto lotti vuoti
+  [*] --> s0
+  s0 --> s1: fine ciclo
+  s0 --> s2: fine ciclo
+  s0 --> s3: fine ciclo
+  s0 --> s4: lotto vuoto
+  s0 --> s5: poche novità
+  s1 --> s6: mostra il motivo
+  s2 --> s6: mostra il motivo
+  s3 --> s6: mostra il motivo
+  s4 --> s0: nuove aziende
+  s4 --> s5: poche novità
+  s4 --> s1: fine ciclo
+  s4 --> s2: fine ciclo
+  s4 --> s3: fine ciclo
+  s5 --> s0: nuove aziende
+  s5 --> s1: fine ciclo
+  s5 --> s2: fine ciclo
+  s5 --> s3: fine ciclo
+  s5 --> s4: lotto vuoto
+  s6 --> s7: azzera i dati di lavoro
+  s5 --> s8: poche novità
+  s6 --> s9: azzera i dati di lavoro
+  s4 --> s8: poche novità
+  s8 --> s6: mostra il motivo
+  s4 --> s10: lotto vuoto
+  s10 --> s6: mostra il motivo

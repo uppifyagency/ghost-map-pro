@@ -1,0 +1,5 @@
+[
+  "offset + count' < matches",
+  "offset + count' <= matches",
+  "CompletePage"
+]

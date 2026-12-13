@@ -1,0 +1,123 @@
+5b497483736cf1335300d1f6154a3b747ea008df 1d362ad pstack/p20-ghost
+TAP version 13
+# [Ghost Map] [DEBUG] [DB] Database instance created
+# [Ghost Map] [ExportAPI] Module loaded - Step 3/3 Complete (Webhooks Enabled)
+# ━━━ S12 — API CSV export delegates to the UI CSV generator ━━━
+# [Ghost Map] [DEBUG] [URL NORMALIZE] Using place identifier: a-in-radius
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: IN_RICH
+# [Ghost Map] Generated new persistent DB ID: gjsw8xo2
+# [Ghost Map] Upgrading database from v0 to v5...
+# [Ghost Map] Running migration v1: Initial schema
+# [Ghost Map] [DB] 🛠️ Development mode enabled - DB: AppDataStore_gjsw8xo2
+# [Ghost Map] Created businesses store with 4 indexes
+# [Ghost Map] Created jobs store
+# [Ghost Map] Created settings store
+# [Ghost Map] Migration v1 complete
+# [Ghost Map] Running migration v2: Performance indexes
+# [Ghost Map] ✅ Added category index
+# [Ghost Map] ✅ Added scrapedAt index
+# [Ghost Map] ✅ Added compound emailScrapingIndex [emailScraped, website]
+# [Ghost Map] Migration v2 complete
+# [Ghost Map] Running migration v3: Add hasWebsite computed index + backfill
+# [Ghost Map] ✅ Added hasWebsite index
+# [Ghost Map] Migration v3 complete
+# [Ghost Map] Running migration v5: Re-stamp hasWebsite as a numeric key (booleans cannot be indexed)
+# [Ghost Map] Migration v5 complete
+# [Ghost Map] Database migration complete
+# [Ghost Map] Database initialized: AppDataStore_gjsw8xo2
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] https://www.google.com/maps/place/a-in-radius
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] https://www.google.com/maps/place/a-in-radius persisted
+# [Ghost Map] [DEBUG] [URL NORMALIZE] Using place identifier: b-out-radius
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: OUT_FAR
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] https://www.google.com/maps/place/b-out-radius
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] https://www.google.com/maps/place/b-out-radius persisted
+# [Ghost Map] [DEBUG] [URL NORMALIZE] Using place identifier: c-no-coords
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: NC_KEEP
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] https://www.google.com/maps/place/c-no-coords
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] https://www.google.com/maps/place/c-no-coords persisted
+# [Ghost Map] [EXPORT] 2 rows written, 1 discarded (out of radius) — total scanned 3
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 3/3 in 1ms
+#   ✅ UI path succeeded
+#   ✅ API path succeeded
+#   ✅ [RED] API CSV starts with the UTF-8 BOM (Excel parity with the UI download)
+#   ✅ [RED] API CSV (BOM-stripped) is BYTE-IDENTICAL to the UI CSV on the same dataset
+#   ✅ [RED] API header has the full 57 columns (was 13 hand-rolled)
+#   ✅ [RED] API header equals the UI header exactly
+#   ✅ [RED] API header carries the radius columns
+#   ✅ [RED] provably out-of-radius row is DISCARDED by the API too
+#   ✅ out-of-radius row is discarded by the UI (baseline)
+#   ✅ in-radius row present on both paths
+#   ✅ coord-less row KEPT on both paths (CF4 guard)
+#   ✅ same row multiset on both paths
+#   ✅ [RED] API count is the POST-filter row count (2), not the pre-filter total (3)
+#   ✅ API reports the discarded out-of-radius rows
+#   ✅ blacklisted email filtered out of the API CSV, real one kept
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ hasEmail filter still works on the API path (IN_RICH + NC_KEEP)
+#   ✅ filtered export keeps only rows with email
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 3/3 in 0ms
+#   ✅ JSON export unchanged: full-fidelity BY DESIGN (X3) — out-of-radius row still present
+#   ✅ JSON export count stays the full set (3)
+#   ✅ JSON export data has NO BOM
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 3/3 in 0ms
+#   ✅ Markdown export unchanged: table shape intact, NO BOM
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: A
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://fixture.example/A
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://fixture.example/A persisted
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: B
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://fixture.example/B
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://fixture.example/B persisted
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: C
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://fixture.example/C
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://fixture.example/C persisted
+# [Ghost Map] [DEBUG] [DB SAVE] Saving business: D
+# [Ghost Map] [DEBUG] [DB SAVE SUCCESS] import://fixture.example/D
+# [Ghost Map] [DEBUG] [DB TRANSACTION COMPLETE] import://fixture.example/D persisted
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 4/4 in 0ms
+#   ✅ omitting hasEmail keeps every row
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 1/2 in 0ms
+#   ✅ first page skips the rejected address
+#   ✅ pagination counts only exportable matches
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 1/2 in 0ms
+#   ✅ second page preserves the stored mixed address list
+#   ✅ second page is the last
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ query hasEmail=true returns original records
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ JSON hasEmail=true
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ CSV hasEmail=true
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 1ms
+#   ✅ Markdown hasEmail=true
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ query hasEmail=false returns original records
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ JSON hasEmail=false
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ CSV hasEmail=false
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 2/2 in 0ms
+#   ✅ Markdown hasEmail=false
+# [Ghost Map] [DEBUG] [ExportAPI] Query completed: 1/2 in 0ms
+#   ✅ first Markdown page contains the first exportable email
+#   ✅ [RED] ExportAPI imports generateCSV from background/data-exporter.js (single CSV truth)
+#   ✅ [RED] the hand-rolled 13-column header literal is GONE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Passed: 37
+# Failed: 0
+# Total:  37
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-s12-export-api-csv-parity-node.mjs
+ok 1 - tests/run-s12-export-api-csv-parity-node.mjs
+  ---
+  duration_ms: 120.542083
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 126.177958

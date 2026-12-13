@@ -1,0 +1,33 @@
+6d825604f0c4fad8e50dfb85edb47e94b81878f6 pstack/stack-p22 pstack/stack-p23
+TAP version 13
+# (node:13739) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpd75tv3dz/lib/config.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpd75tv3dz/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: mailto preserves the whole recipient even when the link label repeats it
+ok 1 - mailto preserves the whole recipient even when the link label repeats it
+  ---
+  duration_ms: 2.176583
+  type: 'test'
+  ...
+# Subtest: the file extension of a mailto candidate remains visible to the image filter
+ok 2 - the file extension of a mailto candidate remains visible to the image filter
+  ---
+  duration_ms: 0.13425
+  type: 'test'
+  ...
+# Subtest: blocked mailto recipients stay excluded alongside a valid plain address
+ok 3 - blocked mailto recipients stay excluded alongside a valid plain address
+  ---
+  duration_ms: 0.654917
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 52.823958

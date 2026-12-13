@@ -1,0 +1,65 @@
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-klkdu_8p
+Api 0 OK
+Area 0 OK
+Campaign 0 OK
+Discovery 0 OK
+Extraction 0 OK
+Lifecycle 0 OK
+Outcome 0 OK
+Pipeline 0 OK
+Queue 0 OK
+Reset 0 OK
+Store 0 OK
+Sync 0 OK
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-6ebtd6pv
+Api 1 CompletePage
+Area 1 SingleLoop
+Campaign 1 OnlyCovered, KeepConfirmed, HonestCSV
+Discovery 1 OneObservation
+Extraction 1 PauseSurvivesWake
+Lifecycle 1 Protected
+Outcome 1 HonestOutcome
+Pipeline 1 Radius
+Queue 1 NoPrematureFinish
+Reset 1 TruthfulToast, Observer
+Store 1 SurvivorSafe, ValidResult
+Sync 1 NoPostWithoutConsent, NoStaleSend
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-whngg4bs
+Area 1 ConfirmedCoverage
+Campaign 1 WaitCooldown
+Extraction 1 ReleaseOwner, NoDeadlock
+Outcome 1 Retained
+Queue 1 SingleAccounting, Valid, NoPrematureFinish
+Reset 1 TruthfulToast, ConfirmedOnly, Direct
+Store 1 NoOrphan
+Sync 1 EnabledHonored, ReadySends
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-nbyjqvr7
+Area 1 DisplayedProgress
+Campaign 1 HonestCSV
+Extraction 1 ExplicitRefusal
+Outcome 1 WaitForEight
+Queue 1 IdleAfterFinish
+Reset 1 TruthfulToast, Honest, Observer
+Store 1 SameCid, BothFields
+Sync 1 NoPostWithoutConsent, NoStaleSend
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-gwts96zi
+Area 1 SingleLoop
+Campaign 1 Disjoint, ResumeWork
+Extraction 1 HonestProgress
+Queue 1 ClearWins
+Store 1 ChangedSite, NoStaleWrite
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-xh31c9y_
+Campaign 1 HonestCSV
+Extraction 1 AccuratePatch
+Queue 1 RestoreTotal
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-3gbapuqr
+Extraction 1 OneSummary
+Queue 1 PartialRetry
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-b9mo4bhs
+Extraction 1 HonestSummary
+Queue 1 NoTargets
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-fcvz5ujp
+Queue 1 OneFinish, NoDeadlock
+/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-fxja00er
+Queue 1 NoPrematureFinish
+12 models, 12 primary mutations, 30 additional mutations

@@ -1,0 +1,19 @@
+status 0 stderr 
+files {
+  'out.csv': 'Title,Province\nA,BO\nB,RN',
+  'split/BO-Bologna.csv': 'Title,Province\nA,BO',
+  'split/RN-Rimini.csv': 'Title,Province\nB,RN'
+}
+status 2 stderr FAILED: fixture: out of space
+
+files {
+  'out.csv': 'Title,Province\nA,BO\nB,RN',
+  'split/BO-Bologna.csv': 'Title,Province\nA,BO',
+  'split/RN-Rimini.csv': 'Title,Province\nB,RN'
+}
+status 0 stderr 
+files {
+  'out.csv': 'Title,Province\nA2,BO\nB2,RN',
+  'split/BO-Bologna.csv': 'Title,Province\nA2,BO',
+  'split/RN-Rimini.csv': 'Title,Province\nB2,RN'
+}

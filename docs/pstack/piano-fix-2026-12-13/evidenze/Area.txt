@@ -1,0 +1,67 @@
+[CIRCUIT] 🧹 Cleanup scheduled (every 5min)
+[Ghost Map] [Statistics] 📊 Reset all metrics (Crawlee features enabled)
+[LEVELUP] Statistics initialized
+[HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+[MEMORY] TURBO_STATE reset - memory leak prevented
+[SECURITY] Estimated grid size: ~1 points, ~1 total searches
+[SECURITY] ✅ Configuration validated successfully {
+  city: 'Fixture A',
+  radiusKm: 5,
+  keywords: [ 'fixture' ],
+  spacingKm: 8,
+  parallelTabs: 1
+}
+🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+📍 Fixture A, 5km radius
+🔍 Keywords: fixture
+⚡ Parallel tabs: 1 (enforced limit: 12)
+[GEOCODE] Looking up: Fixture A
+[MEMORY] TURBO_STATE reset - memory leak prevented
+[SECURITY] Estimated grid size: ~1 points, ~1 total searches
+[SECURITY] ✅ Configuration validated successfully {
+  city: 'Fixture B',
+  radiusKm: 5,
+  keywords: [ 'fixture' ],
+  spacingKm: 8,
+  parallelTabs: 1
+}
+🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+📍 Fixture B, 5km radius
+🔍 Keywords: fixture
+⚡ Parallel tabs: 1 (enforced limit: 12)
+[GEOCODE] Looking up: Fixture B
+[GEOCODE] ✓ Found: Fixture A → 45.0000, 12.0000 (city/place; undefined)
+[GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+[GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+📐 1 grid points
+📦 1 batches, ~1 minutes
+
+📦 Batch 1/1
+[GEOCODE] ✓ Found: Fixture B → 46.0000, 12.0000 (city/place; undefined)
+[GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+[GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+📐 1 grid points
+📦 1 batches, ~1 minutes
+
+📦 Batch 1/1
+{"first":"started","second":"started","loops":2}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Il secondo avvio deve essere respinto
++ actual - expected
+
++ 'started'
+- 'already_running'
+
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/formal/Area/replay.mjs:34:8 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'started',
+  expected: 'already_running',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.1

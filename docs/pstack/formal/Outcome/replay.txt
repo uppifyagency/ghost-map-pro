@@ -1,0 +1,33 @@
+1 { consecutiveLowYield: 0, consecutiveEmpty: 1, stop: null }
+2 { consecutiveLowYield: 0, consecutiveEmpty: 2, stop: null }
+3 { consecutiveLowYield: 0, consecutiveEmpty: 3, stop: null }
+4 { consecutiveLowYield: 0, consecutiveEmpty: 4, stop: null }
+5 { consecutiveLowYield: 0, consecutiveEmpty: 5, stop: null }
+6 { consecutiveLowYield: 0, consecutiveEmpty: 6, stop: null }
+7 { consecutiveLowYield: 0, consecutiveEmpty: 7, stop: null }
+8 { consecutiveLowYield: 0, consecutiveEmpty: 8, stop: 'empty' }
+9 no_results ✅ Area Search Complete!
+
+Businesses found: 0 (0 new, 0 already in DB)
+With website: 0
+With phone: 0
+
+Duration: 1 min
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: HonestOutcome
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/formal/Outcome/replay.mjs:21:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v22.23.0

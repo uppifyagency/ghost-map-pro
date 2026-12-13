@@ -1,0 +1,81 @@
+v22.22.1 Chrome/131.0.6778.204
+imported {
+  success: true,
+  saved: 501,
+  duplicates: 0,
+  errors: 0,
+  quotaFailures: 0
+}
+parked {
+  first: {
+    status: 'started',
+    batchId: '961c6ec5-1cfd-4f63-a12a-885cb49183de',
+    count: 501,
+    message: 'Queuing 501 jobs...'
+  },
+  paused: { status: 'paused' },
+  before: {
+    pending: 501,
+    queued: 501,
+    active: 0,
+    backoff: 0,
+    failed: 0,
+    isProcessing: false,
+    dispatchOwned: false,
+    isPaused: true,
+    pauseReason: 'user',
+    circuitOpen: false,
+    burstCount: 0,
+    burstLimit: 15,
+    stats: {
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      retried: 0,
+      dedupSkipped: 0
+    },
+    batchId: '961c6ec5-1cfd-4f63-a12a-885cb49183de',
+    total: 501,
+    processed: 0,
+    found: 0,
+    skipped: 0,
+    skipErrors: 0,
+    producerClosed: true,
+    finished: false,
+    remaining: 501,
+    status: 'paused'
+  },
+  saved: { n: 501, total: 501, remaining: 0 }
+}
+v22.22.1 Chrome/131.0.6778.204
+restored {
+  pending: 500,
+  queued: 500,
+  active: 1,
+  backoff: 0,
+  failed: 0,
+  isProcessing: true,
+  dispatchOwned: true,
+  isPaused: false,
+  pauseReason: null,
+  circuitOpen: false,
+  burstCount: 1,
+  burstLimit: 15,
+  stats: {
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+    retried: 0,
+    dedupSkipped: 0
+  },
+  batchId: 'd9a04d95-0845-409c-be20-eeed9b10d456',
+  total: 501,
+  processed: 0,
+  found: 0,
+  skipped: 0,
+  skipErrors: 0,
+  producerClosed: true,
+  finished: false,
+  remaining: 501,
+  status: 'running'
+} IDB pending 501

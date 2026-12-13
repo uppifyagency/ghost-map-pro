@@ -1,0 +1,46 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -2341257127563908128 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 32593] (Mac OS X 27.0 aarch64, Eclipse Adoptium 25.0.5 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-tlc-c7246iup/Reset/Reset.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-xECrzn/statechart-rVXUf0/tmp-verdict-1/Naturals.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-xECrzn/statechart-rVXUf0/tmp-verdict-1/FiniteSets.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-xECrzn/statechart-rVXUf0/tmp-verdict-1/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Reset
+Starting... (2026-12-12 19:13:48)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-12 19:13:48.
+Error: Invariant TruthfulToast is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ deleted = FALSE
+/\ step = "data"
+/\ cleared = FALSE
+/\ local = TRUE
+
+State 2: <Factory line 10, col 12 to line 10, col 87 of module Reset>
+/\ deleted = FALSE
+/\ step = "request"
+/\ cleared = FALSE
+/\ local = TRUE
+
+State 3: <Route line 11, col 10 to line 11, col 100 of module Reset>
+/\ deleted = FALSE
+/\ step = "rejected"
+/\ cleared = FALSE
+/\ local = TRUE
+
+State 4: <Toast line 12, col 10 to line 12, col 94 of module Reset>
+/\ deleted = FALSE
+/\ step = "falseSuccess"
+/\ cleared = FALSE
+/\ local = TRUE
+
+12 states generated, 9 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-12-12 19:13:48)
+

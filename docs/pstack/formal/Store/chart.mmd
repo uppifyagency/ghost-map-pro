@@ -1,0 +1,40 @@
+---
+title: "Persistenza e dettagli in anticipo"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Base" as r0 {
+      s0: Scheda in ingresso
+      s1: Spazio esaurito
+      s2: Scrittura fallita
+      s3: Salvata
+      s4: Accodamento fallito
+      s5: Recuperabile
+      s6: Scrittura scaduta
+      s7: Recuperata
+      [*] --> s0
+      s0 --> s1: provi il salvataggio
+      s0 --> s2: provi il salvataggio
+      s0 --> s3: provi il salvataggio
+      s2 --> s4: tenti di accodare
+      s2 --> s5: tenti di accodare
+      s5 --> s6: riesamini la scrittura
+      s5 --> s7: riesamini la scrittura
+    }
+    --
+    state "Dettaglio" as r1 {
+      s8: In viaggio
+      s9: In attesa
+      s10: Dettaglio scaduto
+      s11: Base presente
+      s12: Arricchita
+      [*] --> s8
+      s8 --> s9: arriva il dettaglio [unless Recuperata or Salvata]
+      s9 --> s10: scade il dettaglio
+      s8 --> s11: arriva il dettaglio [when Recuperata or Salvata]
+      s9 --> s11: ritrovi la scheda [when Recuperata or Salvata]
+      s11 --> s9: tenti la fusione
+      s11 --> s12: tenti la fusione
+    }
+  }

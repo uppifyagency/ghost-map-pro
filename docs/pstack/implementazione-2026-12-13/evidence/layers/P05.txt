@@ -1,0 +1,161 @@
+d59c3cb5fc103c86e93643e7716564567dd800a0 pstack/p04-ghost pstack/p05-ghost
+TAP version 13
+# Subtest: a spelled-out company form is never read as a sole trader
+ok 1 - a spelled-out company form is never read as a sole trader
+  ---
+  duration_ms: 6.294
+  type: 'test'
+  ...
+# Subtest: the abbreviated forms still classify
+ok 2 - the abbreviated forms still classify
+  ---
+  duration_ms: 4.299666
+  type: 'test'
+  ...
+# Subtest: a legal abbreviation must stand alone in a name
+ok 3 - a legal abbreviation must stand alone in a name
+  ---
+  duration_ms: 3.504708
+  type: 'test'
+  ...
+# Subtest: the simplified form wins over the plain one it contains
+ok 4 - the simplified form wins over the plain one it contains
+  ---
+  duration_ms: 0.210625
+  type: 'test'
+  ...
+# Subtest: a cooperative abbreviation is not a sole trader
+ok 5 - a cooperative abbreviation is not a sole trader
+  ---
+  duration_ms: 0.079167
+  type: 'test'
+  ...
+# Subtest: a foreign corporation is placed, not read as a person
+ok 6 - a foreign corporation is placed, not read as a person
+  ---
+  duration_ms: 0.059
+  type: 'test'
+  ...
+# Subtest: an institution is never a sole trader, whatever shape its name has
+ok 7 - an institution is never a sole trader, whatever shape its name has
+  ---
+  duration_ms: 0.399375
+  type: 'test'
+  ...
+# Subtest: the sole-trader verdict needs a positive tell, not a failed match
+ok 8 - the sole-trader verdict needs a positive tell, not a failed match
+  ---
+  duration_ms: 0.281958
+  type: 'test'
+  ...
+# Subtest: the head-office province comes off the VIES address block
+ok 9 - the head-office province comes off the VIES address block
+  ---
+  duration_ms: 0.832708
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT number is a hard identity reject
+ok 10 - an unregistered VAT number is a hard identity reject
+  ---
+  duration_ms: 0.605125
+  type: 'test'
+  ...
+# Subtest: a legal head office outside Emilia-Romagna is flagged, not certified
+ok 11 - a legal head office outside Emilia-Romagna is flagged, not certified
+  ---
+  duration_ms: 0.230334
+  type: 'test'
+  ...
+# Subtest: a VIES outage is inconclusive, never a reject
+ok 12 - a VIES outage is inconclusive, never a reject
+  ---
+  duration_ms: 0.446583
+  type: 'test'
+  ...
+# Subtest: only VALID and INVALID are treated as conclusive answers
+ok 13 - only VALID and INVALID are treated as conclusive answers
+  ---
+  duration_ms: 0.337084
+  type: 'test'
+  ...
+# Subtest: a transport failure is inconclusive, never a reject
+ok 14 - a transport failure is inconclusive, never a reject
+  ---
+  duration_ms: 0.06525
+  type: 'test'
+  ...
+# Subtest: an empty VIES status records a reason instead of a registration verdict
+ok 15 - an empty VIES status records a reason instead of a registration verdict
+  ---
+  duration_ms: 16.051667
+  type: 'test'
+  ...
+# Subtest: an empty cached error cannot override an explicit VIES verdict
+ok 16 - an empty cached error cannot override an explicit VIES verdict
+  ---
+  duration_ms: 0.082042
+  type: 'test'
+  ...
+# Subtest: normalizePiva keeps only the eleven-digit numbers
+ok 17 - normalizePiva keeps only the eleven-digit numbers
+  ---
+  duration_ms: 0.301292
+  type: 'test'
+  ...
+# Subtest: fetchIdentity retries a throttle and returns a 400 as an answer
+ok 18 - fetchIdentity retries a throttle and returns a 400 as an answer
+  ---
+  duration_ms: 1.164625
+  type: 'test'
+  ...
+# Subtest: VIES placeholder values do not become a legal name
+ok 19 - VIES placeholder values do not become a legal name
+  ---
+  duration_ms: 0.127583
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to report-only and derives the cache path
+ok 20 - parseArgs defaults to report-only and derives the cache path
+  ---
+  duration_ms: 0.816708
+  type: 'test'
+  ...
+# Subtest: an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+ok 21 - an unchecked VAT takes the next turn before a retry and INVALID leaves the mailing list
+  ---
+  duration_ms: 372.254334
+  type: 'test'
+  ...
+# Subtest: an outage gets another turn and a conclusive retry takes effect immediately
+ok 22 - an outage gets another turn and a conclusive retry takes effect immediately
+  ---
+  duration_ms: 277.806875
+  type: 'test'
+  ...
+# Subtest: persistent outages alternate across restarts with a one-VAT budget
+ok 23 - persistent outages alternate across restarts with a one-VAT budget
+  ---
+  duration_ms: 211.101875
+  type: 'test'
+  ...
+# Subtest: same-day retries use the last recorded attempt and skip VATs outside the input
+ok 24 - same-day retries use the last recorded attempt and skip VATs outside the input
+  ---
+  duration_ms: 145.619875
+  type: 'test'
+  ...
+# Subtest: a legacy empty error stays inconclusive until the retry returns INVALID
+ok 25 - a legacy empty error stays inconclusive until the retry returns INVALID
+  ---
+  duration_ms: 417.402834
+  type: 'test'
+  ...
+1..25
+# tests 25
+# suites 0
+# pass 25
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1555.8365

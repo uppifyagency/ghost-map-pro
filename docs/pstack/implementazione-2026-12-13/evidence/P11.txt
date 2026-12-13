@@ -1,0 +1,139 @@
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+[Ghost Map] [DEBUG] Job job_1700000000000_jc7c7ami0 added to queue (priority: 0)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Job job_1700000000000_a0m4058q3 added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_kar28g5kg added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_m2sl8d0ie added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_chxmqwpu2 added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_gu1jt6opk added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_vg978kxpr added to queue (priority: 0)
+[Ghost Map] [DEBUG] Executing job job_1700000000000_jc7c7ami0 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_jc7c7ami0 completed successfully
+(node:10409) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-egdeazbf/app/background/jobQueue.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-egdeazbf/app/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10409) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+TAP version 13
+[Ghost Map] [DEBUG] Executing job job_1700000000000_a0m4058q3 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_a0m4058q3 completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_kar28g5kg (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_kar28g5kg completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_m2sl8d0ie (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_m2sl8d0ie completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_chxmqwpu2 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_chxmqwpu2 completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_gu1jt6opk (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_gu1jt6opk completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_vg978kxpr (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_vg978kxpr completed successfully
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 2/2 | Success: 100% | ↑0 ↓0
+[Ghost Map] [DEBUG] Job job_1700000000000_wqr7rtmkp added to queue (priority: 0)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Job job_1700000000000_jbeso6gmc added to queue (priority: 0)
+[Ghost Map] [DEBUG] Executing job job_1700000000000_wqr7rtmkp (attempt 1/4)
+# Subtest: five successes cannot raise the saved maximum
+ok 1 - five successes cannot raise the saved maximum
+  ---
+  duration_ms: 8.804459
+  type: 'test'
+  ...
+# {"starts":[0,1000,2000,3000,4000,5000,6600],"peak":1,"processed":7,"succeeded":7,"failed":0,"retried":0,"dedupSkipped":0}
+[Ghost Map] [DEBUG] Executing job job_1700000000000_jbeso6gmc (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_jbeso6gmc completed successfully
+[Ghost Map] [DEBUG] Job job_1700000000000_wqr7rtmkp completed successfully
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+[Ghost Map] [DEBUG] Job job_1700000000000_cf27weiwv added to queue (priority: 0)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Job job_1700000000000_abtnnpok3 added to queue (priority: 0)
+[Ghost Map] [DEBUG] Job job_1700000000000_uu0eoyi2z added to queue (priority: 0)
+[Ghost Map] [DEBUG] Executing job job_1700000000000_cf27weiwv (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_cf27weiwv completed successfully
+# Subtest: raising the saved maximum from one to two permits overlap
+ok 2 - raising the saved maximum from one to two permits overlap
+  ---
+  duration_ms: 2.561292
+  type: 'test'
+  ...
+# {"starts":[0,1000],"peak":2,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+[Ghost Map] [DEBUG] Executing job job_1700000000000_abtnnpok3 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_abtnnpok3 completed successfully
+[Ghost Map] [DEBUG] Executing job job_1700000000000_uu0eoyi2z (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_uu0eoyi2z completed successfully
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+[Ghost Map] [DEBUG] Job job_1700000000000_96rfd50oe added to queue (priority: 0)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Executing job job_1700000000000_96rfd50oe (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_96rfd50oe completed successfully
+# Subtest: two per minute spaces three independent starts by 30 seconds
+ok 3 - two per minute spaces three independent starts by 30 seconds
+  ---
+  duration_ms: 14.178875
+  type: 'test'
+  ...
+# {"starts":[0,30000,60000],"peak":1,"processed":3,"succeeded":3,"failed":0,"retried":0,"dedupSkipped":0}
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+[Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+[Ghost Map] [DEBUG] Job job_1700000000000_t9v50amu7 added to queue (priority: 0)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Job job_1700000000000_mahj9wx57 added to queue (priority: 0)
+[Ghost Map] [DEBUG] Executing job job_1700000000000_t9v50amu7 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_t9v50amu7 completed successfully
+# Subtest: a single job releases the queue without a final rate delay
+ok 4 - a single job releases the queue without a final rate delay
+  ---
+  duration_ms: 1.326833
+  type: 'test'
+  ...
+# {"starts":[0],"peak":1,"processed":1,"succeeded":1,"failed":0,"retried":0,"dedupSkipped":0}
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue resumed
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] Executing job job_1700000000000_mahj9wx57 (attempt 1/4)
+[Ghost Map] [DEBUG] Job job_1700000000000_mahj9wx57 completed successfully
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: panel Stop interrupts the wait and leaves the next job for resume
+ok 5 - panel Stop interrupts the wait and leaves the next job for resume
+  ---
+  duration_ms: 7.427
+  type: 'test'
+  ...
+# {"starts":[0,31300],"peak":1,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 37.661709

@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: offscreen preserves mailto boundaries in exported contacts
+ok 1 - offscreen preserves mailto boundaries in exported contacts
+  ---
+  duration_ms: 2659.096458
+  type: 'test'
+  ...
+# Subtest: direct preserves mailto boundaries in exported contacts
+ok 2 - direct preserves mailto boundaries in exported contacts
+  ---
+  duration_ms: 2972.524667
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6372.770542

@@ -1,0 +1,131 @@
+65e5d2109673f4e4ca7944f9013ff032374ff3f7 pstack/p04-ghost pstack/p06-ghost
+TAP version 13
+# Subtest: the observable ceiling and the human-only points add up to the formula
+ok 1 - the observable ceiling and the human-only points add up to the formula
+  ---
+  duration_ms: 1.035958
+  type: 'test'
+  ...
+# Subtest: a team page link is worth 3, not the 10 that counting people is worth
+ok 2 - a team page link is worth 3, not the 10 that counting people is worth
+  ---
+  duration_ms: 0.202625
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT is rejected before any point is awarded
+ok 3 - an unregistered VAT is rejected before any point is awarded
+  ---
+  duration_ms: 0.19975
+  type: 'test'
+  ...
+# Subtest: only a binary observable fact can reject
+ok 4 - only a binary observable fact can reject
+  ---
+  duration_ms: 0.1855
+  type: 'test'
+  ...
+# Subtest: a sole trader is parked as anti-ICP likely, not deleted
+ok 5 - a sole trader is parked as anti-ICP likely, not deleted
+  ---
+  duration_ms: 0.197292
+  type: 'test'
+  ...
+# Subtest: an unregistered VAT still outranks every other verdict
+ok 6 - an unregistered VAT still outranks every other verdict
+  ---
+  duration_ms: 0.057917
+  type: 'test'
+  ...
+# Subtest: a head office outside the region goes to review, not to reject
+ok 7 - a head office outside the region goes to review, not to reject
+  ---
+  duration_ms: 0.108583
+  type: 'test'
+  ...
+# Subtest: a shop cart is a judgment about revenue mix, never a reject
+ok 8 - a shop cart is a judgment about revenue mix, never a reject
+  ---
+  duration_ms: 0.071583
+  type: 'test'
+  ...
+# Subtest: a domain we never fetched is inconclusive, never a zero
+ok 9 - a domain we never fetched is inconclusive, never a zero
+  ---
+  duration_ms: 0.243125
+  type: 'test'
+  ...
+# Subtest: a bot wall is inconclusive and a dead domain is rejected
+ok 10 - a bot wall is inconclusive and a dead domain is rejected
+  ---
+  duration_ms: 0.308042
+  type: 'test'
+  ...
+# Subtest: a company with no website is still a scored phone lead
+ok 11 - a company with no website is still a scored phone lead
+  ---
+  duration_ms: 0.108834
+  type: 'test'
+  ...
+# Subtest: a directory listing is scored as having no site of its own
+ok 12 - a directory listing is scored as having no site of its own
+  ---
+  duration_ms: 0.045166
+  type: 'test'
+  ...
+# Subtest: every awarded point names the signal that produced it
+ok 13 - every awarded point names the signal that produced it
+  ---
+  duration_ms: 0.105667
+  type: 'test'
+  ...
+# Subtest: a criterion pays once however many of its signals fire
+ok 14 - a criterion pays once however many of its signals fire
+  ---
+  duration_ms: 0.047209
+  type: 'test'
+  ...
+# Subtest: only an incorporated form earns the company points
+ok 15 - only an incorporated form earns the company points
+  ---
+  duration_ms: 0.038167
+  type: 'test'
+  ...
+# Subtest: the tier cuts sit on the observable ceiling, not on the formula 100
+ok 16 - the tier cuts sit on the observable ceiling, not on the formula 100
+  ---
+  duration_ms: 0.039583
+  type: 'test'
+  ...
+# Subtest: parseArgs derives both cache paths from the input file
+ok 17 - parseArgs derives both cache paths from the input file
+  ---
+  duration_ms: 0.2335
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a fresh cache
+ok 18 - denied and temporary HTTP responses stay inconclusive with a fresh cache
+  ---
+  duration_ms: 136.258417
+  type: 'test'
+  ...
+# Subtest: denied and temporary HTTP responses stay inconclusive with a legacy cache
+ok 19 - denied and temporary HTTP responses stay inconclusive with a legacy cache
+  ---
+  duration_ms: 155.89975
+  type: 'test'
+  ...
+# Subtest: permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+ok 20 - permanent errors, an unreachable site, a challenge and a measured site retain their rankings
+  ---
+  duration_ms: 182.490292
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 533.022333

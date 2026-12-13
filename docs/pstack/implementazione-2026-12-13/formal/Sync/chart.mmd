@@ -1,0 +1,41 @@
+---
+title: "Sincronizzazione manuale e revoca"
+---
+stateDiagram-v2
+  s0: Sincronizzazione spenta
+  s1: Richiesta senza consenso
+  s2: Abilitata senza token
+  s3: Consenso revocato
+  s4: Richiesta senza token
+  s5: Abilitata con token
+  s6: Nessun invio
+  s7: Richiesta autorizzata
+  s8: Accesso mancante
+  s9: Destinazione cambiata
+  s10: Richiesta inviata
+  s11: Richiesta nuova conferma
+  s12: Consegna confermata
+  s13: Consegna non confermata
+  [*] --> s0
+  s0 --> s1: premi Sync
+  s0 --> s2: abiliti la sincronizzazione
+  s2 --> s3: revochi in un altro pannello
+  s2 --> s4: premi Sync
+  s2 --> s5: salvi il token
+  s0 --> s5: abiliti la sincronizzazione
+  s1 --> s6: il worker rilegge le preferenze
+  s3 --> s1: premi Sync
+  s4 --> s1: revochi in un altro pannello
+  s5 --> s3: revochi in un altro pannello
+  s5 --> s7: premi Sync
+  s4 --> s8: il worker rilegge le preferenze
+  s7 --> s4: rimuovi il token
+  s7 --> s1: revochi in un altro pannello
+  s7 --> s9: cambi destinazione
+  s5 --> s9: premi Sync
+  s7 --> s10: il worker rilegge le preferenze
+  s9 --> s4: rimuovi il token
+  s9 --> s1: revochi in un altro pannello
+  s9 --> s11: il worker rilegge le preferenze
+  s10 --> s12: arriva l'esito
+  s10 --> s13: arriva l'esito

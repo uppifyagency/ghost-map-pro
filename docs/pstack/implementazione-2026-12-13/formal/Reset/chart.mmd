@@ -1,0 +1,48 @@
+---
+title: "Esito del reset nei due pannelli"
+---
+stateDiagram-v2
+  s0: Dati presenti
+  s1: Annullato
+  s2: Seconda conferma
+  s3: Richiesta inviata
+  s4: Nessuna risposta
+  s5: Richiesta respinta
+  s6: Svuotamento fallito
+  s7: Arresto dei job
+  s8: Aziende rimosse
+  s9: Pulizia archivio
+  s10: Errore segnalato
+  s11: Rimozione database
+  s12: Pulizia preferenze
+  s13: Errore locale
+  s14: Riapertura tentata
+  s15: Pulizia incompleta da comunicare
+  s16: Pulizia riuscita da comunicare
+  s17: Pulizia incompleta comunicata a uno
+  s18: Pulizia riuscita comunicata a uno
+  s19: Pulizia incompleta comunicata a entrambi
+  s20: Pulizia riuscita comunicata a entrambi
+  [*] --> s0
+  s0 --> s1: annulli
+  s0 --> s2: scegli di svuotare i dati
+  s0 --> s3: confermi il reset
+  s2 --> s6: confermi con DELETE ALL
+  s2 --> s8: confermi con DELETE ALL
+  s3 --> s4: il servizio esamina la richiesta
+  s3 --> s5: il servizio esamina la richiesta
+  s3 --> s7: il servizio esamina la richiesta
+  s4 --> s10: leggi la risposta
+  s5 --> s10: leggi la risposta
+  s7 --> s9: si ferma la coda
+  s9 --> s11: si tenta lo svuotamento
+  s11 --> s12: si tenta la rimozione
+  s12 --> s13: si cancellano le preferenze
+  s12 --> s14: si cancellano le preferenze
+  s13 --> s10: leggi la risposta
+  s14 --> s15: si valuta il risultato
+  s14 --> s16: si valuta il risultato
+  s15 --> s17: il secondo pannello riceve la notifica or leggi la risposta
+  s16 --> s18: il secondo pannello riceve la notifica or leggi la risposta
+  s17 --> s19: leggi la risposta or il secondo pannello riceve la notifica
+  s18 --> s20: leggi la risposta or il secondo pannello riceve la notifica

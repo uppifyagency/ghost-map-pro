@@ -1,0 +1,56 @@
+---
+title: "Prenotazione e rilascio della ricerca"
+---
+stateDiagram-v2
+  s0: Disponibile
+  s1: Avvio fallito
+  s2: Centro richiesto
+  s3: Ricerca attiva
+  s4: Secondo avvio respinto
+  s5: Pulizia dopo Stop
+  s6: Arresto richiesto
+  s7: Pausa richiesta
+  s8: Avvio bloccato durante la pulizia
+  s9: Stop confermato
+  s10: Ripristino
+  s11: Chiusura in corso
+  s12: Copertura incompleta
+  s13: Nuovo centro richiesto
+  s14: Chiusura protetta
+  s15: Nuovo ciclo attivo
+  s16: Copertura confermata
+  [*] --> s0
+  s0 --> s1: parametri non validi
+  s0 --> s2: avvia
+  s1 --> s0: riprova
+  s2 --> s1: centro assente
+  s2 --> s3: centro trovato
+  s2 --> s4: avvia da un altro contesto
+  s2 --> s5: stop
+  s3 --> s6: stop
+  s3 --> s7: pausa
+  s3 --> s10: riavvio del worker
+  s4 --> s3: centro trovato
+  s4 --> s5: stop
+  s5 --> s8: avvio respinto
+  s5 --> s9: libera la ricerca
+  s6 --> s11: chiudi il lotto
+  s7 --> s3: riprendi
+  s7 --> s6: stop
+  s7 --> s10: riavvio del worker
+  s8 --> s9: libera la ricerca
+  s9 --> s0: ignora il centro annullato
+  s9 --> s13: avvia una nuova ricerca
+  s10 --> s12: ferma il ripristino
+  s10 --> s3: ripristina la posizione
+  s11 --> s12: pubblica e rilascia
+  s11 --> s14: nuovo avvio respinto
+  s13 --> s2: ignora la vecchia risposta
+  s13 --> s15: centro trovato
+  s10 --> s7: ripristina la posizione
+  s14 --> s12: pubblica e rilascia
+  s15 --> s3: ignora il vecchio centro
+  s3 --> s11: soglia raggiunta or fine griglia
+  s7 --> s11: soglia raggiunta or fine griglia
+  s11 --> s16: pubblica e rilascia
+  s14 --> s16: pubblica e rilascia

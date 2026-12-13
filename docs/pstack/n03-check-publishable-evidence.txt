@@ -1,0 +1,175 @@
+# check-publishable-evidence
+roots: docs/pstack docs/bug-hunt .cursor
+os user checked in paths: <current user>
+files scanned: 645 (3309897 bytes)
+files git would publish: 645 (3309897 bytes)
+files git ignores: 0
+
+## Counts per category (files / hits)
+category	published	excluded
+size	0 / 0	0 / 0
+binary	0 / 0	0 / 0
+secret	0 / 0	0 / 0
+personal-data	0 / 0	0 / 0
+user-path	43 / 137	0 / 0
+allowlisted	12 / 19	0 / 0
+
+## Excluded files and reason
+
+## Findings in published files
+allowlisted	partita-iva: all-zero placeholder VAT number	docs/bug-hunt/icp.mjs:29
+allowlisted	partita-iva: all-zero placeholder VAT number	docs/bug-hunt/icp.mjs:35
+allowlisted	partita-iva: all-zero placeholder VAT number	docs/bug-hunt/round2/icp.mjs:54
+user-path	absolute-path-with-username	docs/pstack/evidence/campaign.txt:1
+user-path	absolute-path-with-username	docs/pstack/evidence/campaign.txt:2
+user-path	absolute-path-with-username	docs/pstack/evidence/campaign.txt:15
+user-path	absolute-path-with-username	docs/pstack/evidence/run-detail-fetcher-replay-node.mjs.txt:5
+user-path	absolute-path-with-username	docs/pstack/evidence/run-detail-fetcher-replay-node.mjs.txt:7
+user-path	absolute-path-with-username	docs/pstack/evidence/run-detail-fetcher-replay-node.mjs.txt:14
+user-path	absolute-path-with-username	docs/pstack/evidence/run-w2-order-online-creditcards-node.mjs.txt:9
+user-path	absolute-path-with-username	docs/pstack/evidence/run-w2-order-online-creditcards-node.mjs.txt:11
+user-path	absolute-path-with-username	docs/pstack/evidence/run-w2-order-online-creditcards-node.mjs.txt:12
+user-path	absolute-path-with-username	docs/pstack/evidence/run-w2-order-online-creditcards-node.mjs.txt:19
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-index-fallback-node.mjs.txt:26
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-index-fallback-node.mjs.txt:28
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-index-fallback-node.mjs.txt:35
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-replay-node.mjs.txt:5
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-replay-node.mjs.txt:7
+user-path	absolute-path-with-username	docs/pstack/evidence/run-watcher-replay-node.mjs.txt:14
+user-path	absolute-path-with-username	docs/pstack/formal/Api/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.log:5
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.log:7
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.log:62
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.txt:5
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.txt:7
+user-path	absolute-path-with-username	docs/pstack/formal/Area/replay.txt:62
+user-path	absolute-path-with-username	docs/pstack/formal/Campaign/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Lifecycle/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Outcome/replay.txt:21
+user-path	absolute-path-with-username	docs/pstack/formal/Outcome/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Pipeline/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Reset/replay.txt:44
+user-path	absolute-path-with-username	docs/pstack/formal/Store/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/formal/Sync/replay.txt:48
+user-path	absolute-path-with-username	docs/pstack/formal/Sync/tlc.out:5
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P14-test.txt:24
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P14-test.txt:26
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:18
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:19
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:20
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:21
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:22
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/P15-test.txt:23
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/Area.log:58
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/Outcome.log:21
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/Reset.log:44
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/Sync.log:48
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/email-native.txt:12
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/email-native.txt:13
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/email-native.txt:14
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:6
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:10
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:19
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:23
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:26
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:39
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:42
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:45
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:49
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:54
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:57
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:60
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:63
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:66
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:70
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:74
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:77
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/base/lint.log:80
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/base/mailto.log:2
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/base/mailto.log:2
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs (address glued to text)	docs/pstack/implementazione-2026-12-13/evidence/base/mailto.log:2
+allowlisted	email: fixture of tests/e2e/email-recovery-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/candidato/email-recovery.txt:10
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/consegna.txt:3
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/consegna.txt:4
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/consegna.txt:5
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/driver-active.txt:26
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/early-native.txt:15
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/early-native.txt:16
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/early-native.txt:17
+allowlisted	email: fixture of tests/e2e/email-recovery-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/final/email-recovery.txt:10
+allowlisted	email: fixture of tests/e2e/email-recovery-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/github/email-recovery.txt:10
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:6
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:10
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:19
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:23
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:26
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:39
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:42
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:46
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:51
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:54
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:57
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:60
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:63
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:67
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:71
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:74
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/lint.log:77
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-detail-fetcher-replay-node.log:5
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-detail-fetcher-replay-node.log:7
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-detail-fetcher-replay-node.log:14
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-w2-order-online-creditcards-node.log:9
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-w2-order-online-creditcards-node.log:11
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-w2-order-online-creditcards-node.log:12
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-w2-order-online-creditcards-node.log:19
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-index-fallback-node.log:26
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-index-fallback-node.log:28
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-index-fallback-node.log:35
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-replay-node.log:5
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-replay-node.log:7
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/merge/run-watcher-replay-node.log:14
+allowlisted	email: fixture of tests/e2e/email-recovery-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/release/email-recovery.txt:10
+allowlisted	email: fixture of tests/e2e/email-recovery-e2e.mjs	docs/pstack/implementazione-2026-12-13/evidence/together-email-recovery-e2e.mjs.txt:10
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/unit-15.txt:5
+user-path	absolute-path-with-username	docs/pstack/implementazione-2026-12-13/evidence/unit-15.txt:7
+allowlisted	email: placeholder in a filter example	docs/pstack/implementazione-2026-12-13/filter-api.mjs:4
+allowlisted	email: placeholder in a filter example	docs/pstack/implementazione-2026-12-13/filter-api.mjs:4
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/decisions.tsv:2
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/Area.txt:58
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/Outcome.txt:21
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/Reset.txt:44
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/Sync.txt:48
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/campagna.txt:1
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/campagna.txt:2
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/campagna.txt:15
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/fixture.txt:2
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/fixture.txt:4
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/fixture.txt:6
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/fixture.txt:8
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:6
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:10
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:19
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:23
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:26
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:39
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:42
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:45
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:49
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:54
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:57
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:60
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:63
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:66
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:70
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:74
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:77
+user-path	absolute-path-with-username	docs/pstack/piano-fix-2026-12-13/evidenze/lint.txt:80
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs	docs/pstack/piano-fix-2026-12-13/evidenze/mailto.txt:2
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs	docs/pstack/piano-fix-2026-12-13/evidenze/mailto.txt:2
+allowlisted	email: fixture of tests/e2e/mailto-e2e.mjs (address glued to text)	docs/pstack/piano-fix-2026-12-13/evidenze/mailto.txt:2
+user-path	absolute-path-with-username	docs/pstack/studio-2026-12-13/NOTTE.md:4
+user-path	absolute-path-with-username	docs/pstack/studio-2026-12-13/NOTTE.md:7
+user-path	absolute-path-with-username	docs/pstack/studio-2026-12-13/NOTTE.md:11
+allowlisted	phone-it: placeholder number (123456) quoted in study prose	docs/pstack/studio-2026-12-13/aree/campagne.md:32
+allowlisted	email: one-letter placeholder in study prose	docs/pstack/studio-2026-12-13/aree/estrazione.md:23
+allowlisted	email: one-letter placeholder in study prose	docs/pstack/studio-2026-12-13/aree/estrazione.md:23

@@ -1,0 +1,4 @@
+P11 49675bb test(queue): reproduce scaling past the saved limit and truncated dispatch intervals
+P11 457f16a fix(queue): honor the saved concurrency ceiling and space dispatches without a trailing wait
+tree c5f7fdad52bffa0a4ed2a75b0fbea1a07373352e
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-egdeazbf/app

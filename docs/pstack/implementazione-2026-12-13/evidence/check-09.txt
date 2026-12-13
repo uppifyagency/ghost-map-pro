@@ -1,0 +1,4 @@
+P09 3e549db test(area-search): reproduce overlapping starts and late work after Stop
+P09 9c32abf fix(area-search): reserve starts and drain the loop before restart
+tree 71c52d81b919df9507d395d8b9706c7d2a1538f6
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-l19zbizw/app

@@ -1,0 +1,36 @@
+TAP version 13
+31s enriched not_found restart enriched not_found
+# Subtest: 31s detail: keep the alias decision and never normalize a deleted physical key into its survivor
+ok 1 - 31s detail: keep the alias decision and never normalize a deleted physical key into its survivor
+  ---
+  duration_ms: 35243.245708
+  type: 'test'
+  ...
+observer https://www.google.com/maps/place/Original?cid=0xab%3A0x8 https://www.google.com/maps/place/Original?cid=0xab%3A0x8
+# Subtest: observer retains the discovery key across worker restart and a later same-URL insertion
+ok 2 - observer retains the discovery key across worker restart and a later same-URL insertion
+  ---
+  duration_ms: 1469.136791
+  type: 'test'
+  ...
+# Subtest: unbound detail uses the exact discovery decision for raw and long Maps URLs
+ok 3 - unbound detail uses the exact discovery decision for raw and long Maps URLs
+  ---
+  duration_ms: 1228.956291
+  type: 'test'
+  ...
+# Subtest: clear without getKeys preserves a new decision for the same source URL
+ok 4 - clear without getKeys preserves a new decision for the same source URL
+  ---
+  duration_ms: 1316.868
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 39985.71875

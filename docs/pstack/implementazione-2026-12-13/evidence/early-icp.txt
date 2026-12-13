@@ -1,0 +1,640 @@
+TAP version 13
+# Subtest: extractGeo pulls every column from a real response shape
+ok 1 - extractGeo pulls every column from a real response shape
+  ---
+  duration_ms: 2.597041
+  type: 'test'
+  ...
+# Subtest: countryCode survives the absence of the watcher path [243]
+ok 2 - countryCode survives the absence of the watcher path [243]
+  ---
+  duration_ms: 0.73875
+  type: 'test'
+  ...
+# Subtest: coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+ok 3 - coordinates are serialized exactly as data-exporter.js does (toFixed 7)
+  ---
+  duration_ms: 0.128042
+  type: 'test'
+  ...
+# Subtest: Category Names joins with " | " and neutralizes embedded pipes
+ok 4 - Category Names joins with " | " and neutralizes embedded pipes
+  ---
+  duration_ms: 0.085958
+  type: 'test'
+  ...
+# Subtest: Admin Regions is never written — that subtree is absent from this response
+ok 5 - Admin Regions is never written — that subtree is absent from this response
+  ---
+  duration_ms: 0.155292
+  type: 'test'
+  ...
+# Subtest: a drifted index yields no field rather than a wrong one
+ok 6 - a drifted index yields no field rather than a wrong one
+  ---
+  duration_ms: 0.9135
+  type: 'test'
+  ...
+# Subtest: coordinates are all-or-nothing: a missing longitude drops both
+ok 7 - coordinates are all-or-nothing: a missing longitude drops both
+  ---
+  duration_ms: 0.218333
+  type: 'test'
+  ...
+# Subtest: extractGeo tolerates a body with no [6] at all
+ok 8 - extractGeo tolerates a body with no [6] at all
+  ---
+  duration_ms: 0.082959
+  type: 'test'
+  ...
+# Subtest: parseCid reads the short ?cid= form Area Search actually stores
+ok 9 - parseCid reads the short ?cid= form Area Search actually stores
+  ---
+  duration_ms: 0.452417
+  type: 'test'
+  ...
+# Subtest: parseCid also reads the long !1s form, and a literal colon
+ok 10 - parseCid also reads the long !1s form, and a literal colon
+  ---
+  duration_ms: 0.507083
+  type: 'test'
+  ...
+# Subtest: parseCid returns null rather than a partial id
+ok 11 - parseCid returns null rather than a partial id
+  ---
+  duration_ms: 0.194416
+  type: 'test'
+  ...
+# Subtest: buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+ok 12 - buildPreviewUrl keeps the full pb shape — abbreviated forms return 400
+  ---
+  duration_ms: 0.154041
+  type: 'test'
+  ...
+# Subtest: mergeRow fills empty cells and leaves populated ones alone
+ok 13 - mergeRow fills empty cells and leaves populated ones alone
+  ---
+  duration_ms: 0.148666
+  type: 'test'
+  ...
+# Subtest: a bare Excel guard counts as empty and gets filled
+ok 14 - a bare Excel guard counts as empty and gets filled
+  ---
+  duration_ms: 0.063708
+  type: 'test'
+  ...
+# Subtest: --overwrite replaces a conflicting cell, and still reports the conflict
+ok 15 - --overwrite replaces a conflicting cell, and still reports the conflict
+  ---
+  duration_ms: 0.165
+  type: 'test'
+  ...
+# Subtest: an identical value is neither a fill nor a conflict
+ok 16 - an identical value is neither a fill nor a conflict
+  ---
+  duration_ms: 0.101125
+  type: 'test'
+  ...
+# Subtest: a column absent from the header is skipped, not appended
+ok 17 - a column absent from the header is skipped, not appended
+  ---
+  duration_ms: 0.062875
+  type: 'test'
+  ...
+# Subtest: the Excel guard on Phone / Partita IVA survives a parse → write cycle
+ok 18 - the Excel guard on Phone / Partita IVA survives a parse → write cycle
+  ---
+  duration_ms: 0.185667
+  type: 'test'
+  ...
+# Subtest: quoted fields with newlines and doubled quotes round-trip
+ok 19 - quoted fields with newlines and doubled quotes round-trip
+  ---
+  duration_ms: 0.070542
+  type: 'test'
+  ...
+# Subtest: a UTF-8 BOM is stripped from the header
+ok 20 - a UTF-8 BOM is stripped from the header
+  ---
+  duration_ms: 0.049459
+  type: 'test'
+  ...
+# Subtest: escapeField quotes only when it must
+ok 21 - escapeField quotes only when it must
+  ---
+  duration_ms: 0.042208
+  type: 'test'
+  ...
+# Subtest: a trailing newline does not produce a phantom row
+ok 22 - a trailing newline does not produce a phantom row
+  ---
+  duration_ms: 0.047917
+  type: 'test'
+  ...
+# Subtest: fillRates counts empty, whitespace and bare-guard cells as unfilled
+ok 23 - fillRates counts empty, whitespace and bare-guard cells as unfilled
+  ---
+  duration_ms: 0.110375
+  type: 'test'
+  ...
+# Subtest: fillRates skips columns the CSV does not have
+ok 24 - fillRates skips columns the CSV does not have
+  ---
+  duration_ms: 0.105292
+  type: 'test'
+  ...
+# Subtest: a 400 is permanent and is not retried
+ok 25 - a 400 is permanent and is not retried
+  ---
+  duration_ms: 0.263666
+  type: 'test'
+  ...
+# Subtest: a 429 is transient and is retried up to the budget
+ok 26 - a 429 is transient and is retried up to the budget
+  ---
+  duration_ms: 1504.908667
+  type: 'test'
+  ...
+# Subtest: a 500 that recovers on retry returns the geo
+ok 27 - a 500 that recovers on retry returns the geo
+  ---
+  duration_ms: 511.943208
+  type: 'test'
+  ...
+# Subtest: the XSSI prefix is stripped before parsing
+ok 28 - the XSSI prefix is stripped before parsing
+  ---
+  duration_ms: 0.940584
+  type: 'test'
+  ...
+# Subtest: a 200 carrying no geo is a permanent miss, not an error to retry forever
+ok 29 - a 200 carrying no geo is a permanent miss, not an error to retry forever
+  ---
+  duration_ms: 1.323375
+  type: 'test'
+  ...
+# Subtest: an unparseable body is permanent — retrying repeats the same miss
+ok 30 - an unparseable body is permanent — retrying repeats the same miss
+  ---
+  duration_ms: 1.014417
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out, and derives the cache path
+ok 31 - parseArgs requires --in and --out, and derives the cache path
+  ---
+  duration_ms: 1.644208
+  type: 'test'
+  ...
+# Subtest: parseArgs rejects unknown flags and non-numeric numbers
+ok 32 - parseArgs rejects unknown flags and non-numeric numbers
+  ---
+  duration_ms: 2.342458
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case form of report-only
+ok 33 - parseArgs accepts the kebab-case form of report-only
+  ---
+  duration_ms: 0.624375
+  type: 'test'
+  ...
+# Subtest: the addressee is the legal name, and never Owner Name
+ok 34 - the addressee is the legal name, and never Owner Name
+  ---
+  duration_ms: 1.283958
+  type: 'test'
+  ...
+# Subtest: a pipe qualifier is stripped off the commercial name
+ok 35 - a pipe qualifier is stripped off the commercial name
+  ---
+  duration_ms: 0.218291
+  type: 'test'
+  ...
+# Subtest: a row with no name at all is excluded, not posted blank
+ok 36 - a row with no name at all is excluded, not posted blank
+  ---
+  duration_ms: 0.670667
+  type: 'test'
+  ...
+# Subtest: a missing CAP is named, not hidden inside the formatted line
+ok 37 - a missing CAP is named, not hidden inside the formatted line
+  ---
+  duration_ms: 0.215042
+  type: 'test'
+  ...
+# Subtest: every missing postal field is reported together
+ok 38 - every missing postal field is reported together
+  ---
+  duration_ms: 0.1695
+  type: 'test'
+  ...
+# Subtest: two companies at one street number get one letter
+ok 39 - two companies at one street number get one letter
+  ---
+  duration_ms: 0.20325
+  type: 'test'
+  ...
+# Subtest: the same street name with two postcodes is two letters
+ok 40 - the same street name with two postcodes is two letters
+  ---
+  duration_ms: 0.152333
+  type: 'test'
+  ...
+# Subtest: street type and comune distinguish letterboxes even within one CAP
+ok 41 - street type and comune distinguish letterboxes even within one CAP
+  ---
+  duration_ms: 0.286416
+  type: 'test'
+  ...
+# Subtest: a different street name or house number still gets its own letter
+ok 42 - a different street name or house number still gets its own letter
+  ---
+  duration_ms: 0.384291
+  type: 'test'
+  ...
+# Subtest: spacing and punctuation in the comune do not add a second letter
+ok 43 - spacing and punctuation in the comune do not add a second letter
+  ---
+  duration_ms: 0.486792
+  type: 'test'
+  ...
+# Subtest: dedupe can be turned off without changing anything else
+ok 44 - dedupe can be turned off without changing anything else
+  ---
+  duration_ms: 0.1685
+  type: 'test'
+  ...
+# Subtest: only the requested tiers are posted
+ok 45 - only the requested tiers are posted
+  ---
+  duration_ms: 0.092417
+  type: 'test'
+  ...
+# Subtest: the output is an envelope, not a database dump
+ok 46 - the output is an envelope, not a database dump
+  ---
+  duration_ms: 0.063292
+  type: 'test'
+  ...
+# Subtest: parseArgs defaults to A+B, deduped, report-only
+ok 47 - parseArgs defaults to A+B, deduped, report-only
+  ---
+  duration_ms: 0.437292
+  type: 'test'
+  ...
+# Subtest: the province on the envelope is two letters, whatever the source called it
+ok 48 - the province on the envelope is two letters, whatever the source called it
+  ---
+  duration_ms: 0.061875
+  type: 'test'
+  ...
+# Subtest: the CAP decides the province when the string is unusable
+ok 49 - the CAP decides the province when the string is unusable
+  ---
+  duration_ms: 0.086875
+  type: 'test'
+  ...
+# Subtest: the province code is not printed twice under the comune
+ok 50 - the province code is not printed twice under the comune
+  ---
+  duration_ms: 0.044333
+  type: 'test'
+  ...
+# Subtest: a whole address in the street cell is cut back to the street
+ok 51 - a whole address in the street cell is cut back to the street
+  ---
+  duration_ms: 0.048
+  type: 'test'
+  ...
+# Subtest: a cell that was only a CAP and a town is not a street
+ok 52 - a cell that was only a CAP and a town is not a street
+  ---
+  duration_ms: 0.067334
+  type: 'test'
+  ...
+# Subtest: dedupe sees through the two address formats
+ok 53 - dedupe sees through the two address formats
+  ---
+  duration_ms: 0.066917
+  type: 'test'
+  ...
+# Subtest: the short and long CID forms resolve to the same key
+ok 54 - the short and long CID forms resolve to the same key
+  ---
+  duration_ms: 1.867208
+  type: 'test'
+  ...
+# Subtest: both CLIs accept complete CIDs at Maps URL boundaries
+ok 55 - both CLIs accept complete CIDs at Maps URL boundaries
+  ---
+  duration_ms: 0.636292
+  type: 'test'
+  ...
+# Subtest: neither CLI uses the hex prefix of a malformed CID
+ok 56 - neither CLI uses the hex prefix of a malformed CID
+  ---
+  duration_ms: 0.11625
+  type: 'test'
+  ...
+# Subtest: merge and geo keep email and municipality with their own company
+ok 57 - merge and geo keep email and municipality with their own company
+  ---
+  duration_ms: 89.942875
+  type: 'test'
+  ...
+# Subtest: the merged header is the union, in first-seen order
+ok 58 - the merged header is the union, in first-seen order
+  ---
+  duration_ms: 0.189417
+  type: 'test'
+  ...
+# Subtest: an empty cell is filled and a filled one is never overwritten
+ok 59 - an empty cell is filled and a filled one is never overwritten
+  ---
+  duration_ms: 0.119791
+  type: 'test'
+  ...
+# Subtest: a geo-enriched file and an email-scraped file both keep what they knew
+ok 60 - a geo-enriched file and an email-scraped file both keep what they knew
+  ---
+  duration_ms: 0.349417
+  type: 'test'
+  ...
+# Subtest: the report says how many companies each file actually added
+ok 61 - the report says how many companies each file actually added
+  ---
+  duration_ms: 0.313125
+  type: 'test'
+  ...
+# Subtest: a row with no CID is kept, not dropped and not deduped
+ok 62 - a row with no CID is kept, not dropped and not deduped
+  ---
+  duration_ms: 0.434917
+  type: 'test'
+  ...
+# Subtest: a fully blank row is skipped
+ok 63 - a fully blank row is skipped
+  ---
+  duration_ms: 0.282958
+  type: 'test'
+  ...
+# Subtest: fillRates counts a filled cell per column
+ok 64 - fillRates counts a filled cell per column
+  ---
+  duration_ms: 0.091042
+  type: 'test'
+  ...
+# Subtest: parseArgs refuses a single file and defaults to report-only
+ok 65 - parseArgs refuses a single file and defaults to report-only
+  ---
+  duration_ms: 0.295666
+  type: 'test'
+  ...
+# Subtest: the long JSPB form resolves
+ok 66 - the long JSPB form resolves
+  ---
+  duration_ms: 1.195584
+  type: 'test'
+  ...
+# Subtest: the bare 2-letter code resolves too — both appear in the same column
+ok 67 - the bare 2-letter code resolves too — both appear in the same column
+  ---
+  duration_ms: 0.187625
+  type: 'test'
+  ...
+# Subtest: accents and case do not matter
+ok 68 - accents and case do not matter
+  ---
+  duration_ms: 0.110458
+  type: 'test'
+  ...
+# Subtest: Reggio nell'Emilia resolves to Reggio Emilia
+ok 69 - Reggio nell'Emilia resolves to Reggio Emilia
+  ---
+  duration_ms: 0.076209
+  type: 'test'
+  ...
+# Subtest: all nine provinces resolve from their own long form and code
+ok 70 - all nine provinces resolve from their own long form and code
+  ---
+  duration_ms: 0.21675
+  type: 'test'
+  ...
+# Subtest: a province outside the nine is a real answer, not an unresolved one
+ok 71 - a province outside the nine is a real answer, not an unresolved one
+  ---
+  duration_ms: 0.064083
+  type: 'test'
+  ...
+# Subtest: an empty Province falls back to the trailing code in Comune
+ok 72 - an empty Province falls back to the trailing code in Comune
+  ---
+  duration_ms: 0.19625
+  type: 'test'
+  ...
+# Subtest: then to the trailing code in the formatted address
+ok 73 - then to the trailing code in the formatted address
+  ---
+  duration_ms: 0.092667
+  type: 'test'
+  ...
+# Subtest: then to the CAP band
+ok 74 - then to the CAP band
+  ---
+  duration_ms: 0.4985
+  type: 'test'
+  ...
+# Subtest: the CAP bands of Forlì-Cesena and Rimini do not overlap
+ok 75 - the CAP bands of Forlì-Cesena and Rimini do not overlap
+  ---
+  duration_ms: 0.48275
+  type: 'test'
+  ...
+# Subtest: nothing resolvable at all is "unresolved", not "foreign"
+ok 76 - nothing resolvable at all is "unresolved", not "foreign"
+  ---
+  duration_ms: 0.140667
+  type: 'test'
+  ...
+# Subtest: a foreign trailing code short-circuits rather than falling through to CAP
+ok 77 - a foreign trailing code short-circuits rather than falling through to CAP
+  ---
+  duration_ms: 0.113458
+  type: 'test'
+  ...
+# Subtest: a foreign Country Code excludes the row on the strongest signal available
+ok 78 - a foreign Country Code excludes the row on the strongest signal available
+  ---
+  duration_ms: 0.157167
+  type: 'test'
+  ...
+# Subtest: San Marino is caught even when its CAP would resolve to Rimini
+ok 79 - San Marino is caught even when its CAP would resolve to Rimini
+  ---
+  duration_ms: 0.057541
+  type: 'test'
+  ...
+# Subtest: unresolved rows are excluded with their own reason, not lumped in with foreign
+ok 80 - unresolved rows are excluded with their own reason, not lumped in with foreign
+  ---
+  duration_ms: 0.059791
+  type: 'test'
+  ...
+# Subtest: --keep-unresolved keeps them in the main output but still reports them
+ok 81 - --keep-unresolved keeps them in the main output but still reports them
+  ---
+  duration_ms: 0.052166
+  type: 'test'
+  ...
+# Subtest: the excluded CSV gains exactly one column, the reason
+ok 82 - the excluded CSV gains exactly one column, the reason
+  ---
+  duration_ms: 0.091333
+  type: 'test'
+  ...
+# Subtest: byProvince buckets carry the rows and sum to the kept count
+ok 83 - byProvince buckets carry the rows and sum to the kept count
+  ---
+  duration_ms: 0.099916
+  type: 'test'
+  ...
+# Subtest: an empty Country Code does not exclude — absence is not foreignness
+ok 84 - an empty Country Code does not exclude — absence is not foreignness
+  ---
+  duration_ms: 0.045292
+  type: 'test'
+  ...
+# Subtest: a missing Country Code column does not break the partition
+ok 85 - a missing Country Code column does not break the partition
+  ---
+  duration_ms: 0.048708
+  type: 'test'
+  ...
+# Subtest: the via tally accounts for every non-foreign-country row
+ok 86 - the via tally accounts for every non-foreign-country row
+  ---
+  duration_ms: 0.075625
+  type: 'test'
+  ...
+# Subtest: parseArgs requires --in and --out and derives the excluded path
+ok 87 - parseArgs requires --in and --out and derives the excluded path
+  ---
+  duration_ms: 0.369292
+  type: 'test'
+  ...
+# Subtest: parseArgs accepts the kebab-case split-dir and keep-unresolved
+ok 88 - parseArgs accepts the kebab-case split-dir and keep-unresolved
+  ---
+  duration_ms: 0.069083
+  type: 'test'
+  ...
+# Subtest: Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+ok 89 - Excel-empty Province and blank Province both fall back to Comune, but MI wins over Comune
+  ---
+  duration_ms: 0.619792
+  type: 'test'
+  ...
+# Subtest: reusing a split directory reports stale RN separately and publishes only current BO
+ok 90 - reusing a split directory reports stale RN separately and publishes only current BO
+  ---
+  duration_ms: 90.181583
+  type: 'test'
+  ...
+# Subtest: R3: an inactive split with the same header and a hard link to input both survive
+ok 91 - R3: an inactive split with the same header and a hard link to input both survive
+  ---
+  duration_ms: 91.385292
+  type: 'test'
+  ...
+# Subtest: rejects hard link to input before changing any output
+ok 92 - rejects hard link to input before changing any output
+  ---
+  duration_ms: 45.579709
+  type: 'test'
+  ...
+# Subtest: rejects inactive hard link to input before changing any output
+ok 93 - rejects inactive hard link to input before changing any output
+  ---
+  duration_ms: 46.147709
+  type: 'test'
+  ...
+# Subtest: rejects symbolic link to input before changing any output
+ok 94 - rejects symbolic link to input before changing any output
+  ---
+  duration_ms: 45.066625
+  type: 'test'
+  ...
+# Subtest: rejects hard link to another file before changing any output
+ok 95 - rejects hard link to another file before changing any output
+  ---
+  duration_ms: 43.572917
+  type: 'test'
+  ...
+# Subtest: rejects independent active split with matching header before changing any output
+ok 96 - rejects independent active split with matching header before changing any output
+  ---
+  duration_ms: 43.133875
+  type: 'test'
+  ...
+# Subtest: rejects directory at the final split before changing any output
+ok 97 - rejects directory at the final split before changing any output
+  ---
+  duration_ms: 43.7805
+  type: 'test'
+  ...
+# Subtest: rejects hard link to the split registry before changing any output
+ok 98 - rejects hard link to the split registry before changing any output
+  ---
+  duration_ms: 44.681625
+  type: 'test'
+  ...
+# Subtest: rejects unrelated split registry before changing any output
+ok 99 - rejects unrelated split registry before changing any output
+  ---
+  duration_ms: 42.460916
+  type: 'test'
+  ...
+# Subtest: rejects input as output before changing any output
+ok 100 - rejects input as output before changing any output
+  ---
+  duration_ms: 43.377292
+  type: 'test'
+  ...
+# Subtest: rejects same missing aggregates before changing any output
+ok 101 - rejects same missing aggregates before changing any output
+  ---
+  duration_ms: 43.16175
+  type: 'test'
+  ...
+# Subtest: rejects excluded as inactive split before changing any output
+ok 102 - rejects excluded as inactive split before changing any output
+  ---
+  duration_ms: 48.009584
+  type: 'test'
+  ...
+# Subtest: rejects missing split through a directory alias before changing any output
+ok 103 - rejects missing split through a directory alias before changing any output
+  ---
+  duration_ms: 48.175916
+  type: 'test'
+  ...
+# Subtest: a later run leaves edited splits and all other outputs untouched
+ok 104 - a later run leaves edited splits and all other outputs untouched
+  ---
+  duration_ms: 100.76725
+  type: 'test'
+  ...
+# Subtest: a read-only excluded CSV prevents the aggregate write
+ok 105 - a read-only excluded CSV prevents the aggregate write
+  ---
+  duration_ms: 43.055959
+  type: 'test'
+  ...
+1..105
+# tests 105
+# suites 0
+# pass 105
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2119.558042

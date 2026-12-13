@@ -1,0 +1,424 @@
+TAP version 13
+# [CIRCUIT] 🧹 Cleanup scheduled (every 5min)
+# [Ghost Map] [Statistics] 📊 Reset all metrics (Crawlee features enabled)
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Fixture A',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Fixture A, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Fixture A
+# (node:84620) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-l19zbizw/app/lib/db.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-l19zbizw/app/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [GEOCODE] ✓ Found: Fixture A → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# {"first":"started","second":"already_running","geocodes":1,"loops":1}
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Missing',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Missing, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Missing
+# Subtest: overlapping starts share one geocode and enter the first batch once
+ok 1 - overlapping starts share one geocode and enter the first batch once
+  ---
+  duration_ms: 12.693667
+  type: 'test'
+  ...
+# [GEOCODE] Error looking up Missing: Geocoding API error: 503
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Unavailable',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Unavailable, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Unavailable
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Old city',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Old city, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Old city
+# Subtest: a failed lookup releases the next start
+ok 2 - a failed lookup releases the next start
+  ---
+  duration_ms: 5.065584
+  type: 'test'
+  ...
+# Subtest: an unexpected exception escaping the geocoder releases the next start
+ok 3 - an unexpected exception escaping the geocoder releases the next start
+  ---
+  duration_ms: 5.065083
+  type: 'test'
+  ...
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'New city',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 New city, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: New city
+# [GEOCODE] ✓ Found: Old city → 45.0000, 12.0000 (city/place; undefined)
+# [GEOCODE] ✓ Found: New city → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Repeat',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Repeat, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Repeat
+# Subtest: a stopped lookup cannot launch or release its replacement
+ok 4 - a stopped lookup cannot launch or release its replacement
+  ---
+  duration_ms: 6.573916
+  type: 'test'
+  ...
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [GEOCODE] ✓ Found: Repeat → 45.0000, 12.0000 (city/place; undefined)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: 'Repeat',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 Repeat, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Looking up: Repeat
+# [GEOCODE] ✓ Found: Repeat → 45.0000, 12.0000 (city/place; undefined)
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 Batch 1/1
+# [MULTI-WINDOW] Creating 1 popup windows with human-like delays
+# [MULTI-WINDOW] Window creation complete: 0 created, 1 failed
+# [TAB] Failed to create tab for "fixture": Offline popup failure
+# [CAPTCHA] Failure count: 1
+# [SECURITY] 1/1 cells failed/abandoned this batch
+# [BATCH ERROR] Batch 1 failed: All tab creations failed for this batch
+# [SECURITY] Consecutive batch errors: 1/3
+# Subtest: a cancelled result cannot seed the next lookup for the same city
+ok 5 - a cancelled result cannot seed the next lookup for the same city
+  ---
+  duration_ms: 5.714
+  type: 'test'
+  ...
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.6ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# ✅ TURBO v3 COMPLETE!
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# Subtest: a finishing loop owns the search until cleanup completes
+ok 6 - a finishing loop owns the search until cleanup completes
+  ---
+  duration_ms: 162.031625
+  type: 'test'
+  ...
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# Subtest: Stop owns its final orphan sweep even when no loop is running
+ok 7 - Stop owns its final orphan sweep even when no loop is running
+  ---
+  duration_ms: 8.167375
+  type: 'test'
+  ...
+# [TURBO_STATE] Restored 5 fields from storage: isRunning=true, currentBatch=0/1, searches=1, openTabs=1
+# [TURBO_STATE] Eviction recovery: respawning run loop
+# [TURBO_STATE respawn] 🧹 Closing 1 tracked tabs
+# [TURBO_STATE respawn] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# 📦 Batch 1/1
+# [LEVELUP] Statistics initialized
+# [HUMANIZATION] HumanBehavior and CaptchaDetector initialized (C8: unified circuit breaker)
+# [TURBO_STATE] Restored 5 fields from storage: isRunning=true, currentBatch=0/1, searches=1, openTabs=1
+# [TURBO_STATE] Eviction recovery: respawning run loop
+# [TURBO_STATE respawn] 🧹 Closing 1 tracked tabs
+# Subtest: a cold start cannot replace a restored loop or race its orphan sweep
+ok 8 - a cold start cannot replace a restored loop or race its orphan sweep
+  ---
+  duration_ms: 5.761417
+  type: 'test'
+  ...
+# [TURBO_STATE respawn] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [TURBO finalize] getAllBusinesses() returned 0 records in 0.1ms
+# [TURBO finalize] filter+count (3 passes) over 0 records in 0.0ms
+# ✅ TURBO v3 COMPLETE!
+# ⏱️ Duration: 0m 0s
+# 📊 Stats (DB-truth):
+#    Businesses: 0 (0 new this run, 0 already in DB)
+#    With website: 0
+#    With phone: 0
+# [TURBO finalize] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [BGW-H3] No tracked windows in ledger — sweep no-op (user tabs preserved)
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [MEMORY] TURBO_STATE reset - memory leak prevented
+# [SECURITY] Estimated grid size: ~1 points, ~1 total searches
+# [SECURITY] ✅ Configuration validated successfully {
+#   city: '45,12',
+#   radiusKm: 5,
+#   keywords: [ 'fixture' ],
+#   spacingKm: 8,
+#   parallelTabs: 1
+# }
+# 🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+# 📍 45,12, 5km radius
+# 🔍 Keywords: fixture
+# ⚡ Parallel tabs: 1 (enforced limit: 12)
+# [GEOCODE] Direct coordinates: 45, 12
+# [GRID_OPTIMIZER] Generated 1 hex-packed points (vs ~1 with old algorithm)
+# 📐 1 grid points
+# [GRID_OPTIMIZER] No valid centers for r=5, s=8, tile=4. Emitting origin.
+# 📦 1 batches, ~1 minutes
+# 📦 Batch 1/1
+# [CIRCUIT] 🛑 Cleanup timer stopped
+# Subtest: Stop during respawn drains the orphan sweep without opening a batch
+ok 9 - Stop during respawn drains the orphan sweep without opening a batch
+  ---
+  duration_ms: 158.213
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 534.647208
+
+━━━ M17-1: >64KB broadcast truncation is signaled, not silent ━━━
+  ✅ broadcastMessage source extracted from background/index.js
+  ✅ T1 small payload: sent unmodified (no truncated flag, no totalCount)
+  ✅ T2a oversized payload is truncated until it actually fits (<= 64KB)
+  ✅ T2b payload carries truncated:true (loss is signaled in-band)
+  ✅ T2c payload carries totalCount = real pre-truncation count (2000)
+  ✅ T2d some businesses still delivered (truncate, not drop-all)
+  ✅ T2e truncation logged as warn
+  ✅ T3 oversized non-businesses payload still sent + error logged
+
+━━━ M17-2: spacing in [5, 6.9) clamped VISIBLY, not silently ━━━
+  ✅ SECURITY_LIMITS / GRID_OPTIMIZER / startTurboV3 sources extracted
+  ✅ real constants: MIN_SPACING_KM=5 accepted by validation, grid minimum 6.9
+🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+📍 Modena, 50km radius
+🔍 Keywords: bar
+⚡ Parallel tabs: 6 (enforced limit: 12)
+[GRID_OPTIMIZER] Requested spacing 5km is below the effective minimum 6.9km (each Maps search covers ~4km) — using 6.9km
+📐 1 grid points
+📦 1 batches, ~1 minutes
+  ✅ B1a spacing 5 → generateGrid receives the effective 6.9 (clamped upstream)
+  ✅ B1b area_search_warning {type:spacing_clamped} broadcast to the UI
+  ✅ B1c warning carries requestedKm=5 and effectiveKm=6.9 + human message
+🚀 TURBO v3 - Enhanced Extraction (Security Hardened)
+📍 Modena, 50km radius
+🔍 Keywords: bar
+⚡ Parallel tabs: 6 (enforced limit: 12)
+📐 1 grid points
+📦 1 batches, ~1 minutes
+  ✅ B2 spacing 8 → honored verbatim, no spacing_clamped warning
+  ✅ S1 generateGrid keeps internal Math.max(spacing, MIN_OPTIMAL_SPACING) safety net
+
+━━━ M17-3: progress currentBatch is monotonic across H-002 cleanup ━━━
+  ✅ broadcastProgress/formatDuration sources extracted
+  ✅ B1a display currentBatch = cursor + batchesTrimmed (0+5 → 5, no backwards jump)
+  ✅ B1b display totalBatches = remaining + batchesTrimmed (15+5 → original 20)
+  ✅ S1 cleanup accumulates batchesTrimmed before resetting the cursor
+  ✅ S2 batchesTrimmed: 0 in _TURBO_DEFAULTS and _turboInMemory (eviction-safe)
+  ✅ S3 resetTurboState resets batchesTrimmed
+  ✅ S4 startTurboV3 initializes batchesTrimmed: 0
+
+━━━ M17-4: post-search refresh is real, not a ghost round-trip ━━━
+  ✅ handleComplete source extracted from ui/area-search-modal.js
+[AREA SEARCH] Complete! {
+  stats: { businessesFound: 3 },
+  duration: '1m 0s',
+  reason: 'completed'
+}
+[AREA SEARCH] Stats refresh triggered
+  ✅ B1a handleComplete calls window.GhostMapUI.loadStats (real refresh)
+  ✅ B1b handleComplete no longer sends the get_stats ghost message
+  ✅ B1c modal still closed first (unchanged flow)
+  ✅ S1 wrong "every 5 seconds" comment removed from area-search-modal.js
+  ✅ S2 sidepanel exports loadStats on window.GhostMapUI + 3s fallback poll
+
+=== M17 SUMMARY: 28 passed, 0 failed ===

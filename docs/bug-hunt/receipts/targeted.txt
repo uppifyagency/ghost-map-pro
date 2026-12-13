@@ -1,0 +1,39 @@
+tests/run-confirm-clear-all-await-node.mjs exit=0
+Passed: 28
+tests/run-exportdata-count-bug6-node.mjs exit=0
+Passed: 6  Failed: 0
+tests/run-jobqueue-persist-atomic-node.mjs exit=0
+Results: 6 passed, 0 failed
+tests/run-jobqueue-active-job-persistence-node.mjs exit=0
+Results: 24 passed, 0 failed
+tests/run-storage-modal-truthful-labels-node.mjs exit=0
+Results: 9 passed, 0 failed
+tests/run-s7-retry-backoff-eviction-node.mjs exit=0
+Results: 26 passed, 0 failed
+tests/run-server-side-cleanup-filter-node.mjs exit=0
+Passed: 44
+tests/run-icp-campaign-node.mjs exit=0
+  ok   icp-geo-enrich.test.mjs  (33 assertions)
+  ok   icp-region-filter.test.mjs  (23 assertions)
+  ok   icp-gate-audit.test.mjs  (12 assertions)
+  ok   icp-province-matrix.test.mjs  (13 assertions)
+  ok   icp-area-run.test.mjs  (7 assertions)
+  ok   icp-campaign-run.test.mjs  (8 assertions)
+  ok   icp-site-signals.test.mjs  (23 assertions)
+  ok   icp-vies-identity.test.mjs  (17 assertions)
+  ok   icp-cert-funnel.test.mjs  (17 assertions)
+  ok   icp-merge-exports.test.mjs  (9 assertions)
+  ok   icp-mail-list.test.mjs  (17 assertions)
+=== RESULT ===  passed=11  failed=0
+tests/run-export-toast-message-bug6-node.mjs exit=0
+=== SUMMARY: 7 passed, 0 failed ===
+tests/run-m12-m13-canonical-dedup-recovery-skip-node.mjs exit=0
+Results: 43 passed, 0 failed
+tests/run-export-blacklist-suffix-exp02-node.mjs exit=0
+=== SUMMARY: 7 passed, 0 failed ===
+tests/run-skipped-invalid-url-bug7-node.mjs exit=0
+=== SUMMARY: 22 passed, 0 failed ===
+tests/run-s11-failed-modal-slim-payload-node.mjs exit=0
+Passed: 41  Failed: 0
+tests/run-jobqueue-circuit-restart-node.mjs exit=0
+Results: 6 passed, 0 failed

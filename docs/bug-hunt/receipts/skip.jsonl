@@ -1,0 +1,4 @@
+{"event":"runtime","mode":"skip","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"skip.txt","badge":"1 URLs","sites":["https://box.com.example"],"activity":{"items":["✓ URL Import +1 now"],"empty":false},"toasts":[["toast info","📄 1 URLs ready to import"],["toast success","✅ Added 1 businesses"]]}
+{"event":"after two heartbeats","status":"Extracting","progress":"0 / 0","start":"Extracting...","pending":0,"active":0,"backoff":0,"isPaused":false,"isProcessing":false,"failed":1,"scraped":1,"csv":"skipped_invalid_url","toasts":[]}
+{"event":"stop then start","status":"Idle","progress":"0 / 0","start":"Start Extraction","pending":0,"active":0,"backoff":0,"isPaused":true,"isProcessing":false,"failed":1,"scraped":1,"csv":"skipped_invalid_url","toasts":[["toast success","Email extraction paused"],["toast warning","Email extraction is paused"]]}

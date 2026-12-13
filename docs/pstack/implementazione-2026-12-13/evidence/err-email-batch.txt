@@ -1,0 +1,383 @@
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] Job queue started
+(node:5822) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/background/emailStartDecision.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5822) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+TAP version 13
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] Job queue started
+# Subtest: count addresses separately from completed jobs and retain the physical key
+ok 1 - count addresses separately from completed jobs and retain the physical key
+  ---
+  duration_ms: 8.131708
+  type: 'test'
+  ...
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue started
+[Ghost Map] [AutoScaler] 📈 Scaling UP: 3 → 4 (success rate: 100.0%)
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+# Subtest: Stop between blocks parks admission, Resume executes the eleventh job once
+ok 2 - Stop between blocks parks admission, Resume executes the eleventh job once
+  ---
+  duration_ms: 5.103834
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# Subtest: the last skip commit owns completion even after the queue drains
+ok 3 - the last skip commit owns completion even after the queue drains
+  ---
+  duration_ms: 1.9445
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+[Ghost Map] Job job_1700000000000_e2oe80btp failed: transient
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: only exclusions produce no_targets after recording skips without a fallback
+ok 4 - only exclusions produce no_targets after recording skips without a fallback
+  ---
+  duration_ms: 1.038958
+  type: 'test'
+  ...
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue started
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+# Subtest: a live retry blocks another Start and cannot finish while paused
+ok 5 - a live retry blocks another Start and cannot finish while paused
+  ---
+  duration_ms: 2.102125
+  type: 'test'
+  ...
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+[Ghost Map] Job job_1700000000000_krzj8agxg failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: the last active attempt settles while paused, then Resume closes an empty queue
+ok 6 - the last active attempt settles while paused, then Resume closes an empty queue
+  ---
+  duration_ms: 1.375084
+  type: 'test'
+  ...
+[Ghost Map] Job job_1700000000000_krzj8agxg failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_krzj8agxg failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_krzj8agxg failed: permanent
+[Ghost Map] Job job_1700000000000_krzj8agxg failed permanently after 4 attempts
+[Ghost Map] Job queue started
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+[Ghost Map] Job job_1700000000000_ql6s6hqqv failed: transient
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: permanent failures count once and do not leak into the next batch
+ok 7 - permanent failures count once and do not leak into the next batch
+  ---
+  duration_ms: 2.293625
+  type: 'test'
+  ...
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue started
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+[Ghost Map] Job queue started
+[Ghost Map] Job job_1700000000000_6ur5zpszn failed: transient
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: Stop while the retry is being saved never publishes a success in backoff
+ok 8 - Stop while the retry is being saved never publishes a success in backoff
+  ---
+  duration_ms: 2.820791
+  type: 'test'
+  ...
+[Ghost Map] Job queue started
+[Ghost Map] Job queue started
+[Ghost Map] Circuit breaker open. Pausing queue...
+[Ghost Map] Job queue paused
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue started
+[Ghost Map] Circuit breaker cooling period over. Resuming...
+[Ghost Map] [AutoScaler] 📈 Scaling UP: 4 → 5 (success rate: 91.6%)
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+[Ghost Map] Job queue started
+# Subtest: Stop overrides the scheduled circuit restart and preserves the retry
+ok 9 - Stop overrides the scheduled circuit restart and preserves the retry
+  ---
+  duration_ms: 14.052292
+  type: 'test'
+  ...
+# Subtest: two consecutive empty batches each publish their own no_targets event
+ok 10 - two consecutive empty batches each publish their own no_targets event
+  ---
+  duration_ms: 0.662875
+  type: 'test'
+  ...
+[Ghost Map] Job queue started
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+[Ghost Map] Job queue started
+# Subtest: Start cannot replace the first batch between its last result and its finish event
+ok 11 - Start cannot replace the first batch between its last result and its finish event
+  ---
+  duration_ms: 1.043959
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+[Ghost Map] Job queue started
+# Subtest: Start during a live dispatch delay keeps the original batch and cadence
+ok 12 - Start during a live dispatch delay keeps the original batch and cadence
+  ---
+  duration_ms: 5.5225
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+[Ghost Map] Job queue started
+[Ghost Map] Job job_1700000000000_eljspo3ql failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_200wml4kr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_dsf8n8i12 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_nrn62m1l6 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_8gg4m2y13 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: Start recovers pending work when isProcessing is stale and no worker owns dispatch
+ok 13 - Start recovers pending work when isProcessing is stale and no worker owns dispatch
+  ---
+  duration_ms: 0.5805
+  type: 'test'
+  ...
+[Ghost Map] Job job_1700000000000_8gg4m2y13 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_nrn62m1l6 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_dsf8n8i12 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_200wml4kr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_eljspo3ql failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_eljspo3ql failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_200wml4kr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_dsf8n8i12 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_nrn62m1l6 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_8gg4m2y13 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] [QUEUE] Burst limit reached, cooling down for 15s
+[Ghost Map] Job job_1700000000000_8gg4m2y13 failed: permanent
+[Ghost Map] Job job_1700000000000_8gg4m2y13 failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_nrn62m1l6 failed: permanent
+[Ghost Map] Job job_1700000000000_nrn62m1l6 failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_dsf8n8i12 failed: permanent
+[Ghost Map] Job job_1700000000000_dsf8n8i12 failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_200wml4kr failed: permanent
+[Ghost Map] Job job_1700000000000_200wml4kr failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_eljspo3ql failed: permanent
+[Ghost Map] Job job_1700000000000_eljspo3ql failed permanently after 4 attempts
+[Ghost Map] [AutoScaler] 📉 Scaling DOWN: 5 → 4 (low success rate (53.8%))
+[Ghost Map] [AutoScaler] 📉 Scaling DOWN: 4 → 3 (low success rate (53.8%))
+[Ghost Map] [AutoScaler] 📉 Scaling DOWN: 3 → 2 (low success rate (53.8%))
+[Ghost Map] [AutoScaler] 📉 Scaling DOWN: 2 → 1 (low success rate (53.8%))
+[Ghost Map] Job job_1700000000000_uveznew06 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_uveznew06 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_uveznew06 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_uveznew06 failed: permanent
+[Ghost Map] Job job_1700000000000_uveznew06 failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_jkzt71xb5 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_jkzt71xb5 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_jkzt71xb5 failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_jkzt71xb5 failed: permanent
+[Ghost Map] Job job_1700000000000_jkzt71xb5 failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_m5n0w51vx failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_m5n0w51vx failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] [QUEUE] Burst limit reached, cooling down for 14s
+[Ghost Map] Job job_1700000000000_m5n0w51vx failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_m5n0w51vx failed: permanent
+[Ghost Map] Job job_1700000000000_m5n0w51vx failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_xn2lgc36l failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_xn2lgc36l failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_xn2lgc36l failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_xn2lgc36l failed: permanent
+[Ghost Map] Job job_1700000000000_xn2lgc36l failed permanently after 4 attempts
+[Ghost Map] Job job_1700000000000_2he6qwjcr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+[Ghost Map] Job job_1700000000000_2he6qwjcr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+[Ghost Map] Job job_1700000000000_2he6qwjcr failed: permanent
+[Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+[Ghost Map] Job job_1700000000000_2he6qwjcr failed: permanent
+[Ghost Map] Job job_1700000000000_2he6qwjcr failed permanently after 4 attempts
+[Ghost Map] Circuit breaker opened due to consecutive failures
+[Ghost Map] Job queue started
+[Ghost Map] Circuit breaker cooling period over. Resuming...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue started
+# Subtest: the last permanent failure holds new batches only until the idle circuit expires
+ok 14 - the last permanent failure holds new batches only until the idle circuit expires
+  ---
+  duration_ms: 41.264375
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue started
+# Subtest: empty Stop before and after no_targets leaves the next Start available
+ok 15 - empty Stop before and after no_targets leaves the next Start available
+  ---
+  duration_ms: 0.627875
+  type: 'test'
+  ...
+[Ghost Map] Job queue started
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue paused
+# Subtest: Retry admits only committed physical rows and keeps a partial batch open
+ok 16 - Retry admits only committed physical rows and keeps a partial batch open
+  ---
+  duration_ms: 1.08
+  type: 'test'
+  ...
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue started
+# Subtest: Retry respects Stop and does not clear a single flag
+ok 17 - Retry respects Stop and does not clear a single flag
+  ---
+  duration_ms: 0.49075
+  type: 'test'
+  ...
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue stopped
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=1
+[Ghost Map] Job queue stopped
+[Ghost Map] Job queue stopped
+[Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: only Stop for the current batch can pause it and legacy Retry cannot resume it
+ok 18 - only Stop for the current batch can pause it and legacy Retry cannot resume it
+  ---
+  duration_ms: 0.701
+  type: 'test'
+  ...
+# Subtest: clear cancels Retry during read even when the same key and site return
+not ok 19 - clear cancels Retry during read even when the same key and site return
+  ---
+  duration_ms: 0.431084
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:417:5'
+  failureType: 'testCodeFailure'
+  error: 'clearDetailTargets is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.clearAllData [as clear] (eval at fixture (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:55:17), <anonymous>:555:9)
+    async TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:442:23)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: clear cancels Retry during update even when the same key and site return
+not ok 20 - clear cancels Retry during update even when the same key and site return
+  ---
+  duration_ms: 0.223125
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:417:5'
+  failureType: 'testCodeFailure'
+  error: 'clearDetailTargets is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.clearAllData [as clear] (eval at fixture (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:55:17), <anonymous>:555:9)
+    async TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8hjx2zxq/app/tests/run-email-batch-node.mjs:442:23)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 18
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 96.208708

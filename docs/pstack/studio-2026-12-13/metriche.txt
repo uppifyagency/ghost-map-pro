@@ -1,0 +1,140 @@
+## Righe per area (wc, righe fisiche)
+scoperta	7 file	6001
+area	3 file	4946
+estrazione	11 file	8945
+worker_coda	10 file	8202
+dati_export	8 file	5167
+ui	13 file	9237
+cli_icp	14 file	4355
+altro	17 file	2885
+TOTALE prodotto	49738
+test	245 file	49584
+
+## Funzioni piu lunghe (euristica: da riga di apertura a graffa di chiusura allo stesso rientro)
+678	background/email-scraper-v2.js:1413	scrapeEmailForBusiness
+636	background/area-search.js:2851	injectHumanScroll
+623	background/index.js:949	handleMessage
+529	background/area-search.js:1949	runTurboV3
+363	background/area-search.js:2483	extractEnhanced
+310	ui/sidepanel.js:1487	handleBackgroundMessage
+263	background/TabScraperFallback.js:589	scrapeWithTab
+249	background/email-scraper-v2.js:1136	fetchWebsiteHTML
+232	lib/SelectorEngine.js:611	extractDetailFields
+219	lib/EmailExtractor.js:93	extractClean
+215	background/data-exporter.js:279	generateCSV
+208	background/TabScraperFallback.js:1075	extractEmailsFromDOM
+206	lib/EmailExtractor.js:610	isValidEmail
+199	background/area-search.js:3541	setOnRunFinished
+196	content/gmb/observer.js:1463	extractBusinessData
+192	background/area-search.js:1194	createTabsWithRecovery
+190	scripts/icp-area-run.mjs:417	main
+190	content/gmb/detail-fetcher.js:164	extractFieldsFromBody
+189	background/area-search.js:3551	setOnRunResumed
+187	content/gmb/observer.js:185	_setupStateMapListener
+187	background/jobQueue.js:837	_executeJob
+187	background/area-search.js:3553	finishTurbo
+174	background/area-search.js:3291	startNSAScroll
+173	background/jobQueue.js:53	constructor
+172	lib/ExportAPI.js:1473	triggerWebhooks
+
+## Messaggi e stato
+rami case in background/index.js	 49
+chiamate chrome.storage per area	 {'local': 31, 'session': 45, 'sync': 2}
+chiamate console.*	253
+commenti con etichetta di fix datata	214
+timer	111
+catch vuoti	3
+
+## Export senza importatori nel prodotto (candidati codice morto, da verificare a mano)
+background/TabScraperFallback.js	extractTaxCodesFromText	usi_interni=3	file_test=1
+background/TabScraperFallback.js	forceCleanupAllTabs	usi_interni=6	file_test=3
+background/index.js	getEnrichmentTelemetry	usi_interni=1	file_test=0
+background/email-scraper-v2.js	getCircuitRetryAfterMs	usi_interni=1	file_test=0
+background/email-scraper-v2.js	prioritizePages	usi_interni=2	file_test=1
+background/email-scraper-v2.js	toHttpsUrl	usi_interni=1	file_test=1
+background/email-scraper-v2.js	generatePageUrls	usi_interni=2	file_test=1
+background/email-scraper-v2.js	normalizeEmail	usi_interni=4	file_test=1
+background/email-scraper-v2.js	getRotatingHeaders	usi_interni=1	file_test=1
+background/email-scraper-v2.js	isCloudflareChallenge	usi_interni=4	file_test=2
+background/email-scraper-v2.js	getCrawlerStats	usi_interni=1	file_test=0
+background/email-scraper-v2.js	getSessionStats	usi_interni=1	file_test=0
+background/email-scraper-v2.js	startStatistics	usi_interni=1	file_test=0
+background/email-scraper-v2.js	stopStatistics	usi_interni=1	file_test=0
+background/email-scraper-v2.js	persistState	usi_interni=1	file_test=0
+background/email-scraper-v2.js	restoreState	usi_interni=1	file_test=0
+background/jobExecutionSafety.js	JOB_TIMEOUT_ERROR_CODE	usi_interni=1	file_test=1
+background/jobExecutionSafety.js	createJobTimeoutError	usi_interni=1	file_test=0
+lib/saveDeadLetter.js	DLQ_CAP	usi_interni=3	file_test=1
+lib/saveDeadLetter.js	isStorageActuallyFull	usi_interni=0	file_test=1
+lib/SystemMonitor.js	configureSystemMonitor	usi_interni=1	file_test=1
+lib/SystemMonitor.js	resetSystemMonitorForTest	usi_interni=0	file_test=0
+lib/infrastructure.js	getInfraMiswireTelemetry	usi_interni=5	file_test=2
+lib/urlNormalizer.js	normalizeWebsiteUrl	usi_interni=1	file_test=1
+lib/urlNormalizer.js	isSameGoogleMapsPlace	usi_interni=1	file_test=1
+lib/exportSanitize.js	getEmailBlacklist	usi_interni=2	file_test=0
+lib/devLogger.js	devLog	usi_interni=0	file_test=0
+lib/CircuitBreaker.js	isGlobalCircuitOpen	usi_interni=1	file_test=1
+lib/CircuitBreaker.js	startCleanupTimer	usi_interni=3	file_test=1
+lib/EmailExtractor.js	getEmailExtractor	usi_interni=0	file_test=0
+lib/EmailExtractor.js	resetEmailExtractor	usi_interni=0	file_test=0
+lib/partitaIva.js	extractPartitaIva	usi_interni=1	file_test=4
+lib/config.js	getElement	usi_interni=0	file_test=0
+lib/businessUpdates.js	mergeSocialMaps	usi_interni=3	file_test=1
+lib/businessUpdates.js	CIRCUIT_OPEN_MARKER	usi_interni=5	file_test=1
+lib/Statistics.js	CrawlerStatistics	usi_interni=9	file_test=5
+lib/Statistics.js	resetStatisticsForTest	usi_interni=0	file_test=1
+lib/opportuni-auth.js	getOpportuniToken	usi_interni=1	file_test=0
+lib/opportuni-auth.js	setOpportuniToken	usi_interni=1	file_test=0
+lib/opportuni-auth.js	deidentifyBusiness	usi_interni=1	file_test=1
+lib/opportuni-auth.js	extractPlaceId	usi_interni=1	file_test=1
+lib/opportuni-auth.js	buildSyncPayload	usi_interni=1	file_test=1
+lib/SessionPool.js	resetSessionPoolForTest	usi_interni=0	file_test=1
+lib/sanitize.js	sanitizeString	usi_interni=2	file_test=1
+lib/sanitize.js	normalizePartitaIva	usi_interni=2	file_test=2
+lib/sanitize.js	sanitizePartitaIva	usi_interni=1	file_test=2
+lib/AutoScaler.js	resetAutoScalerForTest	usi_interni=0	file_test=3
+lib/utils.js	randomGaussian	usi_interni=3	file_test=0
+lib/utils.js	randomInt	usi_interni=2	file_test=0
+lib/utils.js	safeJsonParse	usi_interni=2	file_test=0
+lib/utils.js	normalizeUrl	usi_interni=2	file_test=0
+lib/utils.js	deepClone	usi_interni=2	file_test=0
+lib/utils.js	isServiceWorker	usi_interni=2	file_test=0
+lib/utils.js	isContentScript	usi_interni=2	file_test=0
+lib/utils.js	formatPhoneForDisplay	usi_interni=1	file_test=0
+lib/utils.js	generateId	usi_interni=2	file_test=0
+lib/utils.js	formatTimestamp	usi_interni=2	file_test=0
+lib/utils.js	waitForElement	usi_interni=2	file_test=0
+lib/ExportAPI.js	API_VERSION	usi_interni=16	file_test=0
+lib/ExportAPI.js	API_ERRORS	usi_interni=21	file_test=0
+lib/ExportAPI.js	generateApiKey	usi_interni=3	file_test=0
+lib/ExportAPI.js	validateApiKey	usi_interni=2	file_test=0
+lib/ExportAPI.js	normalizeQueryParams	usi_interni=2	file_test=1
+lib/ExportAPI.js	applyFilters	usi_interni=2	file_test=0
+lib/ExportAPI.js	applySorting	usi_interni=2	file_test=0
+lib/ExportAPI.js	applyPagination	usi_interni=2	file_test=1
+lib/ExportAPI.js	queryBusinesses	usi_interni=10	file_test=2
+lib/ExportAPI.js	exportAsCSV	usi_interni=4	file_test=5
+lib/ExportAPI.js	exportAsMarkdown	usi_interni=3	file_test=2
+lib/ExportAPI.js	exportAsJSON	usi_interni=3	file_test=2
+lib/ExportAPI.js	WEBHOOK_EVENTS	usi_interni=3	file_test=0
+lib/ExportAPI.js	getWebhooks	usi_interni=8	file_test=1
+lib/ExportAPI.js	registerWebhook	usi_interni=5	file_test=2
+lib/ExportAPI.js	unregisterWebhook	usi_interni=4	file_test=0
+lib/ExportAPI.js	listWebhooks	usi_interni=3	file_test=0
+lib/ExportAPI.js	healthCheck	usi_interni=2	file_test=0
+lib/ExportAPI.js	getVersionInfo	usi_interni=2	file_test=0
+lib/swState.js	installMockChromeStorage	usi_interni=2	file_test=21
+lib/phone-normalizer.js	formatExcelTextCsv	usi_interni=4	file_test=1
+lib/FingerprintGenerator.js	getFingerprintGenerator	usi_interni=0	file_test=0
+lib/NavigationHooks.js	cloudflareDetectionHook	usi_interni=1	file_test=0
+lib/NavigationHooks.js	captchaDetectionHook	usi_interni=1	file_test=1
+lib/NavigationHooks.js	rateLimitDetectionHook	usi_interni=1	file_test=0
+lib/NavigationHooks.js	softBlockDetectionHook	usi_interni=1	file_test=0
+lib/NavigationHooks.js	cookieConsentHook	usi_interni=1	file_test=0
+lib/NavigationHooks.js	redirectDetectionHook	usi_interni=1	file_test=0
+lib/NavigationHooks.js	errorPagePreHook	usi_interni=0	file_test=0
+lib/NavigationHooks.js	createDefaultHooks	usi_interni=1	file_test=0
+lib/NavigationHooks.js	resetNavigationHooks	usi_interni=0	file_test=0
+lib/businessFoundGuards.js	BUSINESS_FOUND_VOLATILE_FIELDS	usi_interni=1	file_test=0
+lib/businessFoundGuards.js	DEFAULT_BUSINESS_FOUND_DEDUPE_CAP	usi_interni=1	file_test=0
+lib/businessFoundGuards.js	DEFAULT_BUSINESS_FOUND_WINDOW_MS	usi_interni=1	file_test=0

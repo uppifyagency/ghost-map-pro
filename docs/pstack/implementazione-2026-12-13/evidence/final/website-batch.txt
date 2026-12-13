@@ -1,0 +1,249 @@
+TAP version 13
+{
+  held: {
+    progress: '0 / 3',
+    pause: 'Pause',
+    busy: true,
+    toasts: [],
+    activities: 0
+  },
+  reopened: {
+    progress: '0 / 3',
+    pause: 'Resume',
+    busy: true,
+    toasts: [],
+    activities: 0
+  },
+  windows: 3
+}
+# Subtest: native panel: pause, reopen and resume one active batch
+ok 1 - native panel: pause, reopen and resume one active batch
+  ---
+  duration_ms: 1752.0125
+  type: 'test'
+  ...
+{
+  end: {
+    runId: '6b9e77c3-8e37-4b7b-bfac-8a85c23f3d63',
+    isRunning: false,
+    isPaused: false,
+    outcome: 'partial',
+    total: 25,
+    processed: 0,
+    found: 0,
+    errors: 15,
+    blocked: 0,
+    current: 15,
+    remaining: 10
+  },
+  ui: {
+    progress: '15 / 25',
+    pause: 'Pause',
+    busy: false,
+    toasts: [
+      'Website extraction incomplete: 0 found, 15 failed, 10 remaining'
+    ],
+    activities: 1
+  },
+  windows: 15
+}
+# Subtest: native panel: 25 candidates, one partial summary, timeout = false
+ok 2 - native panel: 25 candidates, one partial summary, timeout = false
+  ---
+  duration_ms: 1513.104625
+  type: 'test'
+  ...
+{
+  end: {
+    runId: '88310021-2346-4d37-b79e-a26343d48c6d',
+    isRunning: false,
+    isPaused: false,
+    outcome: 'partial',
+    total: 25,
+    processed: 0,
+    found: 0,
+    errors: 15,
+    blocked: 0,
+    current: 15,
+    remaining: 10
+  },
+  ui: {
+    progress: '15 / 25',
+    pause: 'Pause',
+    busy: false,
+    toasts: [
+      'Website extraction incomplete: 0 found, 15 failed, 10 remaining'
+    ],
+    activities: 1
+  },
+  windows: 15
+}
+# Subtest: native panel: 25 candidates, one partial summary, timeout = true
+ok 3 - native panel: 25 candidates, one partial summary, timeout = true
+  ---
+  duration_ms: 16373.436333
+  type: 'test'
+  ...
+{
+  progress: '0 / 0',
+  pause: 'Pause',
+  busy: false,
+  toasts: [
+    'Website extraction complete: No missing websites',
+    'Website extraction failed: Could not start the batch',
+    'Website extraction complete: No missing websites'
+  ],
+  activities: 3
+}
+# Subtest: native panel: first write rejected, then zero candidates on the next click
+ok 4 - native panel: first write rejected, then zero candidates on the next click
+  ---
+  duration_ms: 1332.816583
+  type: 'test'
+  ...
+eviction {
+  runId: '219ec19e-0019-43c7-9599-15cb3567d370',
+  isRunning: false,
+  isPaused: false,
+  outcome: 'partial',
+  total: 3,
+  processed: 0,
+  found: 0,
+  errors: 3,
+  blocked: 0,
+  current: 3,
+  remaining: 0
+}
+# Subtest: native panel: eviction while paused cannot open a popup until Resume
+ok 5 - native panel: eviction while paused cannot open a popup until Resume
+  ---
+  duration_ms: 1428.459584
+  type: 'test'
+  ...
+after reset {
+  ui: {
+    progress: '0 / 0',
+    pause: 'Pause',
+    busy: false,
+    toasts: [],
+    activities: 0
+  },
+  next: { processed: 0, found: 0, errors: 1, blocked: 0 }
+}
+# Subtest: native panel: reset releases a paused batch without dispatching row four
+ok 6 - native panel: reset releases a paused batch without dispatching row four
+  ---
+  duration_ms: 1605.186958
+  type: 'test'
+  ...
+after rejected Resume {
+  after: {
+    runId: 'f912c23e-27cb-498e-a2a7-c9c5f5501685',
+    isRunning: true,
+    isPaused: true,
+    outcome: null,
+    total: 4,
+    processed: 0,
+    found: 0,
+    errors: 3,
+    blocked: 0,
+    current: 3,
+    remaining: 1
+  },
+  attempts: 3
+}
+# Subtest: native panel: rejected Resume keeps the last row paused until a successful retry
+ok 7 - native panel: rejected Resume keeps the last row paused until a successful retry
+  ---
+  duration_ms: 1410.55825
+  type: 'test'
+  ...
+clear_data {
+  website: undefined,
+  end: {
+    runId: null,
+    isRunning: false,
+    isPaused: false,
+    outcome: null,
+    total: 0,
+    processed: 0,
+    found: 0,
+    errors: 0,
+    blocked: 0,
+    current: 0,
+    remaining: 0
+  },
+  ui: {
+    progress: '0 / 0',
+    pause: 'Pause',
+    busy: false,
+    toasts: [],
+    activities: 0
+  }
+}
+# Subtest: clear_data: a late result cannot fill a replacement row or revive the old run
+ok 8 - clear_data: a late result cannot fill a replacement row or revive the old run
+  ---
+  duration_ms: 2258.558875
+  type: 'test'
+  ...
+factory_reset {
+  website: undefined,
+  end: {
+    runId: null,
+    isRunning: false,
+    isPaused: false,
+    outcome: null,
+    total: 0,
+    processed: 0,
+    found: 0,
+    errors: 0,
+    blocked: 0,
+    current: 0,
+    remaining: 0
+  },
+  ui: {
+    progress: '0 / 0',
+    pause: 'Pause',
+    busy: false,
+    toasts: [],
+    activities: 0
+  }
+}
+# Subtest: factory_reset: a late result cannot fill a replacement row or revive the old run
+ok 9 - factory_reset: a late result cannot fill a replacement row or revive the old run
+  ---
+  duration_ms: 2368.468542
+  type: 'test'
+  ...
+late pause {
+  stale: { status: 'run_mismatch' },
+  after: {
+    runId: 'dd0b435c-b6b9-4a3a-868a-7b8881ad88b7',
+    isRunning: true,
+    isPaused: false,
+    outcome: null,
+    total: 1,
+    processed: 0,
+    found: 0,
+    errors: 0,
+    blocked: 0,
+    current: 0,
+    remaining: 1
+  }
+}
+# Subtest: native panel: a late CLI pause cannot pause the next manual batch
+ok 10 - native panel: a late CLI pause cannot pause the next manual batch
+  ---
+  duration_ms: 1367.152334
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32124.859833

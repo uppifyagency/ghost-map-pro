@@ -1,0 +1,189 @@
+b89b4c93d5014bc81e590d5790884889ca7c966e pstack/stack-p17 pstack/stack-p12
+TAP version 13
+# === §5.1: ui/sidepanel-reset.js removed (with its test-only suite) ===
+#   PASS: ui/sidepanel-reset.js DOES NOT exist
+#   PASS: tests/sidepanel.test.js DOES NOT exist (tested only the dead module)
+#   PASS: tests/index.html no longer imports sidepanel.test.js (browser module graph stays loadable)
+#   PASS: NON-REGRESSION: a confirmed reset clears the website run through its renderer
+# === §5.2: parseXssiJson removed from detail-fetcher.js ===
+#   PASS: detail-fetcher.js has NO parseXssiJson declaration/call
+#   PASS: NON-REGRESSION: extractFieldsFromBody (the real parser) still present
+# === §5.3: checkForCaptcha ALIVE (census entry superseded by S10) ===
+#   PASS: area-search.js still CALLS CaptchaDetector.checkForCaptcha(
+# === §5.4: orphan sidepanel dispatcher cases removed ===
+#   PASS: sidepanel.js has NO case 'newBusiness'
+#   PASS: sidepanel.js has NO case 'emailFound'
+#   PASS: sidepanel.js has NO case 'emailScrapeProgress'
+#   PASS: sidepanel.js has NO case 'email_scrape_progress'
+#   PASS: sidepanel.js has NO case 'websiteProgress'
+#   PASS: sidepanel.js has NO case 'website_progress'
+#   PASS: sidepanel.js has NO case 'websiteExtractionComplete'
+#   PASS: sidepanel.js has NO case 'website_extraction_complete'
+#   PASS: sidepanel.js has NO case 'scrapingFailed'
+#   PASS: sidepanel.js has NO case 'scraping_failed'
+#   PASS: sidepanel.js has NO case 'statsUpdate'
+#   PASS: sidepanel.js has NO case 'stats_update'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'business_found'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'email_found'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'scraping_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'phase2_heartbeat'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'email_scraping_finished'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'website_extraction_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'website_extraction_finished'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'queue_progress'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'queue_ready'
+#   PASS: NON-REGRESSION: sidepanel.js still handles case 'reset_complete'
+#   PASS: NON-REGRESSION: SW still sends action: 'email_found'
+#   PASS: NON-REGRESSION: SW still sends action: 'scraping_progress'
+#   PASS: NON-REGRESSION: website-extractor still sends action: 'website_extraction_progress'
+# === §5.5: no-UI-sender SW handlers KEPT (product decision pending) ===
+#   PASS: background/index.js still handles case 'update_config'
+#   PASS: background/index.js still handles case 'export_urls'
+#   PASS: background/index.js still handles case 'get_failed_jobs'
+#   PASS: background/index.js still handles case 'retry_failed_jobs'
+#   PASS: background/index.js still handles case 'get_failed_businesses_count'
+#   PASS: background/index.js still handles case 'stop_website_extraction'
+#   PASS: background/index.js still handles case 'get_businesses_without_website'
+#   PASS: background/index.js still handles case 'get_performance_stats'
+#   PASS: background/index.js still handles case 'drain_save_dead_letter'
+#   PASS: background/index.js still handles case 'api_get_key'
+#   PASS: background/index.js still handles case 'api_regenerate_key'
+#   PASS: background/index.js still handles case 'get_all_businesses'
+#   PASS: website extraction status is now used to restore the panel
+#   PASS: the 8 audit @deprecated annotations survive (got 8)
+#   PASS: the 4 census annotations present (got 4)
+# === §5.6: offscreenCreating shadow removed from background/index.js ===
+#   PASS: background/index.js has NO offscreenCreating declaration/use
+#   PASS: NON-REGRESSION: the REAL lock still lives in offscreen-manager.js
+# === §5.7: unreachable Cloudflare homepage branch removed from esv2 ===
+#   PASS: esv2 has NO isCloudflareChallenge(homepageHtml) re-check
+#   PASS: NON-REGRESSION: fetchWebsiteHTML still guards with isCloudflareChallenge(html)
+#   PASS: NON-REGRESSION: fetchWebsiteHTML still throws the accounted CLOUDFLARE_PROTECTED
+#   PASS: NON-REGRESSION: isCloudflareChallenge still exported (browser suite imports it)
+# === §5.8: duplicate parseHTMLInOffscreen removed from esv2 ===
+#   PASS: esv2 does NOT export parseHTMLInOffscreen
+#   PASS: background/index.js no longer imports parseHTMLInOffscreenModule
+#   PASS: NON-REGRESSION: the LIVE parser (local to index.js, 15s) still defined
+# === §5.9 / §5.10: deliberate keeps ===
+#   PASS: lib/EmailExtractor.js still exists (DEBT-1 canonical baseline)
+#   PASS: maps-state-watcher.js still defines getFirstValid (W1 dormant fallback intact)
+# === §5.11: phantom stats.withEmail removed from area-search.js ===
+#   PASS: area-search.js has NO withEmail
+#   PASS: NON-REGRESSION: withWebsite accumulator still applied
+#   PASS: NON-REGRESSION: withPhone accumulator still applied
+# === SUMMARY: 61 passed, 0 failed ===
+# Subtest: tests/run-census-dead-code-node.mjs
+ok 1 - tests/run-census-dead-code-node.mjs
+  ---
+  duration_ms: 39.236708
+  type: 'test'
+  ...
+# (node:13548) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/lib/swState.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: BH24: first session write fails once, retry can finish an empty batch
+ok 2 - BH24: first session write fails once, retry can finish an empty batch
+  ---
+  duration_ms: 9.892875
+  type: 'test'
+  ...
+# Subtest: BH22: progress waits for the lookup and the database, double start has one pool
+ok 3 - BH22: progress waits for the lookup and the database, double start has one pool
+  ---
+  duration_ms: 3.949708
+  type: 'test'
+  ...
+# abort {
+#   calls: 15,
+#   status: {
+#     runId: '044c35ee-c250-4fad-8753-208bf1b26ab3',
+#     isRunning: false,
+#     isPaused: false,
+#     outcome: 'partial',
+#     total: 25,
+#     processed: 0,
+#     found: 0,
+#     errors: 15,
+#     blocked: 0,
+#     current: 15,
+#     remaining: 10
+#   }
+# }
+# Subtest: BH23: abort counts failed attempts and leaves unstarted rows visible
+ok 4 - BH23: abort counts failed attempts and leaves unstarted rows visible
+  ---
+  duration_ms: 3.964125
+  type: 'test'
+  ...
+# wake { pause: true, popups: [] }
+# Subtest: wake keeps the batch and skips settled rows, paused = true
+ok 5 - wake keeps the batch and skips settled rows, paused = true
+  ---
+  duration_ms: 5.438541
+  type: 'test'
+  ...
+# [Ghost Map] [WEBSITE EXTRACTOR] State restore failed: Error: read unavailable
+#     at session.get (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/tests/run-website-batch-node.mjs:143:58)
+#     at Object._rawGet [as get] (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/lib/swState.js:107:48)
+#     at restore (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/background/website-extractor.js?10:311:47)
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/background/website-extractor.js?10:322:1
+#     at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+#     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
+#     at async wake (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/tests/run-website-batch-node.mjs:26:17)
+#     at async TestContext.<anonymous> (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmpnyc5nnqz/tests/run-website-batch-node.mjs:144:17)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# wake {
+#   pause: false,
+#   popups: [
+#     'https://fixture.invalid/0',
+#     'https://fixture.invalid/2',
+#     'https://fixture.invalid/3'
+#   ]
+# }
+# Subtest: wake keeps the batch and skips settled rows, paused = false
+ok 6 - wake keeps the batch and skips settled rows, paused = false
+  ---
+  duration_ms: 3.591125
+  type: 'test'
+  ...
+# Subtest: stop drains only the active attempts
+ok 7 - stop drains only the active attempts
+  ---
+  duration_ms: 2.977666
+  type: 'test'
+  ...
+# Subtest: a transient restore read failure does not permanently reject commands
+ok 8 - a transient restore read failure does not permanently reject commands
+  ---
+  duration_ms: 1.81825
+  type: 'test'
+  ...
+# Subtest: failure during candidate lookup replaces an earlier confirmation
+ok 9 - failure during candidate lookup replaces an earlier confirmation
+  ---
+  duration_ms: 2.438792
+  type: 'test'
+  ...
+# Subtest: Resume dispatches nothing until the session write commits
+ok 10 - Resume dispatches nothing until the session write commits
+  ---
+  duration_ms: 2.756209
+  type: 'test'
+  ...
+# Subtest: a late database callback cannot write to a new row or release a newer batch
+ok 11 - a late database callback cannot write to a new row or release a newer batch
+  ---
+  duration_ms: 2.137417
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 128.819208

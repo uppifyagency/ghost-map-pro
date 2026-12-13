@@ -1,0 +1,40 @@
+TAP version 13
+31s enriched not_found restart enriched not_found
+# Subtest: 31s detail: keep the alias decision and never normalize a deleted physical key into its survivor
+ok 1 - 31s detail: keep the alias decision and never normalize a deleted physical key into its survivor
+  ---
+  duration_ms: 34739.352333
+  type: 'test'
+  ...
+observer https://www.google.com/maps/place/Original?cid=0xab%3A0x8 https://www.google.com/maps/place/Original?cid=0xab%3A0x8
+# Subtest: observer retains the discovery key across worker restart and a later same-URL insertion
+ok 2 - observer retains the discovery key across worker restart and a later same-URL insertion
+  ---
+  duration_ms: 1468.78675
+  type: 'test'
+  ...
+# Subtest: unbound detail uses the exact discovery decision for raw and long Maps URLs
+ok 3 - unbound detail uses the exact discovery decision for raw and long Maps URLs
+  ---
+  duration_ms: 1422.338959
+  type: 'test'
+  ...
+# Subtest: clear without getKeys preserves a new decision for the same source URL
+not ok 4 - clear without getKeys preserves a new decision for the same source URL
+  ---
+  duration_ms: 25411.445958
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-g3jfb92o/app/tests/e2e/discovery-detail-e2e.mjs:118:1'
+  failureType: 'testTimeoutFailure'
+  error: 'test timed out after 25000ms'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 3
+# fail 0
+# cancelled 1
+# skipped 0
+# todo 0
+# duration_ms 63788.660541

@@ -1,0 +1,45 @@
+---
+title: "Inserimenti e risposte tardive"
+---
+stateDiagram-v2
+  s0: Due chiavi storiche
+  s1: Prima del salvataggio
+  s2: Archivio vuoto
+  s3: Risposta per A in attesa
+  s4: Due scoperte in attesa
+  s5: Spazio esaurito
+  s6: Scheda salvata
+  s7: Più chiavi possibili
+  s8: Rimane B
+  s9: Risultato salvato
+  s10: Sito aggiornato
+  s11: Prima scoperta salvata
+  s12: Recupero fallito
+  s13: Risultato scartato
+  s14: Nuovo nome associato a B
+  s15: Due sedi
+  s16: Una sede
+  s17: Scheda arricchita
+  [*] --> s0
+  [*] --> s1
+  [*] --> s2
+  s0 --> s3: inizi il lavoro
+  s1 --> s5: salvataggio o recupero
+  s1 --> s6: salvataggio o recupero
+  s2 --> s4: inizi il lavoro
+  s3 --> s7: arriva un altro nome
+  s3 --> s8: elimini A
+  s3 --> s9: arriva la risposta
+  s3 --> s10: cambi sito
+  s4 --> s11: salvi una scoperta
+  s1 --> s12: salvataggio o recupero
+  s7 --> s9: arriva la risposta
+  s8 --> s13: arriva la risposta
+  s8 --> s14: arriva un altro nome
+  s10 --> s7: arriva un altro nome
+  s10 --> s13: arriva la risposta
+  s11 --> s15: salvi una scoperta
+  s11 --> s16: salvi una scoperta
+  s6 --> s17: salvataggio o recupero
+  s14 --> s13: arriva la risposta
+  s7 --> s13: arriva la risposta

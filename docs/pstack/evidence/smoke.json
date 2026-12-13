@@ -1,0 +1,49 @@
+[
+  {
+    "step": "doctor",
+    "result": {
+      "name": "Ghost Map Pro",
+      "version": "9.13.0",
+      "chrome": "Chrome/131.0.6778.204"
+    }
+  },
+  {
+    "step": "estimate",
+    "result": "491"
+  },
+  {
+    "step": "preview",
+    "result": "2 URLs"
+  },
+  {
+    "step": "IDB after reload",
+    "result": [
+      "https://alpha.example",
+      "https://beta.example"
+    ]
+  },
+  {
+    "step": "quality",
+    "result": "30%"
+  },
+  {
+    "step": "CSV",
+    "result": "2 rows, both sites"
+  },
+  {
+    "step": "Markdown",
+    "result": "No emails to export"
+  },
+  {
+    "step": "dialogs",
+    "result": "failed + storage open/close"
+  },
+  {
+    "step": "smokeBase",
+    "result": "PASS"
+  },
+  {
+    "step": "verdict",
+    "result": "PASS"
+  }
+]

@@ -1,0 +1,221 @@
+f65dea844306aa8d1bc8acdb2d514444ffba202e pstack/p02-ghost pstack/stack-p11
+TAP version 13
+# F4 — stop during burst cooldown
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 15s
+# (node:13545) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp_0fceps_/background/jobQueue.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp_0fceps_/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:13545) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+#   ✅ f4 first job started, second waiting for cooldown
+# [Ghost Map] Job queue stopped
+#   ✅ f4a stop preserves the waiting job
+# [Ghost Map] Job queue started
+#   ✅ f4b restart dispatches the remaining job
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# LC-5 — AutoScaler.reset() un-freezes a paused scaler
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+#   ✅ lc5-guard pause() set _paused
+# [Ghost Map] [AutoScaler] Reset to initial state
+#   ✅ lc5a reset() clears _paused
+#   ✅ lc5b evaluate() no longer short-circuits on _paused after reset
+# LC-6 — SessionPool.retiredSessionIds FIFO-bounded
+# [Ghost Map] [SessionPool] 🚀 Initialized: maxPoolSize=5, maxUsage=30, blocked codes=[401,403,407,429,503]
+#   ✅ lc6a retiredSessionIds bounded after 1500 retirements (size=1000)
+#   ✅ lc6b bounded to a sane cap (<= 1200)
+#   ✅ lc6c cap is not degenerate (>= 200 — tombstone window survives in-flight ops)
+#   ✅ lc6d newest retired id still tombstoned (FIFO evicts OLDEST)
+#   ✅ lc6e oldest retired id evicted (FIFO actually pruned)
+#   ✅ lc6f re-retiring a recent id is a no-op (double-retire guard intact)
+# ────────────────────────────────
+# Passed: 12  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-atp-low-lc2-f4-lc5-lc6-node.mjs
+ok 1 - tests/run-atp-low-lc2-f4-lc5-lc6-node.mjs
+  ---
+  duration_ms: 51.685541
+  type: 'test'
+  ...
+#   ✅ sorgente reale di loadSettings estratto
+#   ✅ sorgente reale del case update_settings estratto
+#   ✅ sorgente reale del case update_config estratto
+# ━━━ M9: loadSettings clampa i raw persistiti (confine load) ━━━
+#   ✅ rateLimit=1000 persistito → meanDelayMs clampato a 1000ms (60/min)
+#   ✅ jitterStdDev coerente col mean clampato (25%)
+#   ✅ rateLimit=1 persistito → meanDelayMs clampato a 30000ms (2/min)
+#   ✅ maxConcurrent=99 persistito → clampato a 5
+#   ✅ scaler.setConcurrency chiamato col valore clampato
+#   ✅ storage vuoto → jobQueue intatto
+# ━━━ M9: update_settings non si auto-annulla (niente clobber dai raw) ━━━
+#   ✅ update rateLimit=30 con raw legacy in storage → meanDelayMs resta 2000ms
+#   ✅ risposta convenzionale invariata
+#   ✅ update rateLimit=999 → clampato a 60/min (1000ms)
+#   ✅ update maxConcurrent=99 → clampato a 5
+#   ✅ scaler pilotato col valore clampato (Forensic \#10, BH18)
+# ━━━ M9 STATIC: clamp condiviso + commento veritiero ━━━
+#   ✅ il commento falso sulla persistenza è stato corretto (§5)
+#   ✅ clamp condiviso: loadSettings usa clampSetting(...)
+#   ✅ clamp condiviso: update_settings usa clampSetting(...)
+#   ✅ SETTINGS_LIMITS è module-level (unica fonte di verità per entrambi i confini)
+#   ✅ il handler update_settings NON richiama loadSettings (niente clobber)
+# ━━━ M10: update_config risponde (non più undefined) ━━━
+#   ✅ risposta definita (oggi undefined = indistinguibile da SW evitto)
+#   ✅ shape convenzionale { status: ... }
+#   ✅ settings ancora applicati al jobQueue (comportamento invariato)
+#   ✅ safeMerge sui selectors ancora invocato (comportamento invariato)
+#   ✅ risposta definita anche sul ramo selectors
+#   ✅ il case 'update_config' NON è stato rimosso (censimento morto = step 23, fuori scope)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Passed: 25
+# Failed: 0
+# Total:  25
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-m9-m10-settings-clamp-boundaries-node.mjs
+ok 2 - tests/run-m9-m10-settings-clamp-boundaries-node.mjs
+  ---
+  duration_ms: 40.022125
+  type: 'test'
+  ...
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_8undfgfel added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_c0oynhi46 added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_9syar98yp added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ymqiyy3va added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ecun29qte added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_g2552bs5g added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_np2ban6im added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_8undfgfel (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_8undfgfel completed successfully
+# (node:13557) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp_0fceps_/background/jobQueue.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp_0fceps_/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:13557) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_c0oynhi46 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_c0oynhi46 completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_9syar98yp (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_9syar98yp completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ymqiyy3va (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ymqiyy3va completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_ecun29qte (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_ecun29qte completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_g2552bs5g (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_g2552bs5g completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_np2ban6im (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_np2ban6im completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 2/2 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_i36tbzo4q added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_of91d2bql added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_i36tbzo4q (attempt 1/4)
+# Subtest: five successes cannot raise the saved maximum
+ok 3 - five successes cannot raise the saved maximum
+  ---
+  duration_ms: 10.711125
+  type: 'test'
+  ...
+# {"starts":[0,1000,2000,3000,4000,5000,6600],"peak":1,"processed":7,"succeeded":7,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_of91d2bql (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_of91d2bql completed successfully
+# [Ghost Map] [DEBUG] Job job_1700000000000_i36tbzo4q completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_bht4lol3v added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_tpj75banu added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Job job_1700000000000_15to1kuvq added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_bht4lol3v (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_bht4lol3v completed successfully
+# Subtest: raising the saved maximum from one to two permits overlap
+ok 4 - raising the saved maximum from one to two permits overlap
+  ---
+  duration_ms: 2.706417
+  type: 'test'
+  ...
+# {"starts":[0,1000],"peak":2,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_tpj75banu (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_tpj75banu completed successfully
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_15to1kuvq (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_15to1kuvq completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_n2gybk9h2 added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_n2gybk9h2 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_n2gybk9h2 completed successfully
+# Subtest: two per minute spaces three independent starts by 30 seconds
+ok 5 - two per minute spaces three independent starts by 30 seconds
+  ---
+  duration_ms: 19.888708
+  type: 'test'
+  ...
+# {"starts":[0,30000,60000],"peak":1,"processed":3,"succeeded":3,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 3/5 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [AutoScaler] Reconfigured: Concurrency: 1/1 | Success: 100% | ↑0 ↓0
+# [Ghost Map] [DEBUG] Job job_1700000000000_v8gls4ox7 added to queue (priority: 0)
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Job job_1700000000000_whcp85kmi added to queue (priority: 0)
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_v8gls4ox7 (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_v8gls4ox7 completed successfully
+# Subtest: a single job releases the queue without a final rate delay
+ok 6 - a single job releases the queue without a final rate delay
+  ---
+  duration_ms: 1.210209
+  type: 'test'
+  ...
+# {"starts":[0],"peak":1,"processed":1,"succeeded":1,"failed":0,"retried":0,"dedupSkipped":0}
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue resumed
+# [Ghost Map] Job queue started
+# [Ghost Map] [DEBUG] Executing job job_1700000000000_whcp85kmi (attempt 1/4)
+# [Ghost Map] [DEBUG] Job job_1700000000000_whcp85kmi completed successfully
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: panel Stop interrupts the wait and leaves the next job for resume
+ok 7 - panel Stop interrupts the wait and leaves the next job for resume
+  ---
+  duration_ms: 8.439792
+  type: 'test'
+  ...
+# {"starts":[0,31300],"peak":1,"processed":2,"succeeded":2,"failed":0,"retried":0,"dedupSkipped":0}
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 189.084125

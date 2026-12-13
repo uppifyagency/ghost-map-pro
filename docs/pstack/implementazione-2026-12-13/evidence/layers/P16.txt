@@ -1,0 +1,354 @@
+ad2722dad86927d2853202434c7a91e15032c468 pstack/p10-ghost pstack/stack-p16
+TAP version 13
+# {"scenario":"miss","exit":3,"done":1,"starts":["fotovoltaico","impianti termoidraulici"],"dry":"1 to run of 2","retry":["fotovoltaico"]}
+# {"scenario":"timeout","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"completed","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# {"scenario":"saturated","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# {"scenario":"quotaFailures","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"dlqDropped","exit":3,"done":0,"starts":["fotovoltaico"],"dry":"1 to run of 1","retry":["fotovoltaico"]}
+# {"scenario":"saved","exit":0,"done":1,"starts":["fotovoltaico"],"dry":"0 to run of 1","retry":[]}
+# Subtest: stopped leaves a partial CSV
+ok 1 - stopped leaves a partial CSV
+  ---
+  duration_ms: 64.043125
+  type: 'test'
+  ...
+# Subtest: aborted leaves a partial CSV
+ok 2 - aborted leaves a partial CSV
+  ---
+  duration_ms: 57.981083
+  type: 'test'
+  ...
+# Subtest: no_results leaves a partial CSV
+ok 3 - no_results leaves a partial CSV
+  ---
+  duration_ms: 59.80675
+  type: 'test'
+  ...
+# Subtest: stale leaves a partial CSV
+ok 4 - stale leaves a partial CSV
+  ---
+  duration_ms: 57.289041
+  type: 'test'
+  ...
+# Subtest: missing leaves a partial CSV
+ok 5 - missing leaves a partial CSV
+  ---
+  duration_ms: 56.988916
+  type: 'test'
+  ...
+# Subtest: unknownCoverage leaves a partial CSV
+ok 6 - unknownCoverage leaves a partial CSV
+  ---
+  duration_ms: 57.851791
+  type: 'test'
+  ...
+# Subtest: saturatedWithLoss leaves a partial CSV
+ok 7 - saturatedWithLoss leaves a partial CSV
+  ---
+  duration_ms: 56.52
+  type: 'test'
+  ...
+# Subtest: campaign resume after miss
+ok 8 - campaign resume after miss
+  ---
+  duration_ms: 441.004875
+  type: 'test'
+  ...
+# Subtest: campaign resume after timeout
+ok 9 - campaign resume after timeout
+  ---
+  duration_ms: 467.340709
+  type: 'test'
+  ...
+# Subtest: campaign resume after completed
+ok 10 - campaign resume after completed
+  ---
+  duration_ms: 306.691375
+  type: 'test'
+  ...
+# Subtest: campaign resume after saturated
+ok 11 - campaign resume after saturated
+  ---
+  duration_ms: 501.509959
+  type: 'test'
+  ...
+# Subtest: campaign resume after quotaFailures
+ok 12 - campaign resume after quotaFailures
+  ---
+  duration_ms: 597.736375
+  type: 'test'
+  ...
+# Subtest: campaign resume after dlqDropped
+ok 13 - campaign resume after dlqDropped
+  ---
+  duration_ms: 373.427834
+  type: 'test'
+  ...
+# Subtest: campaign resume after saved
+ok 14 - campaign resume after saved
+  ---
+  duration_ms: 278.597708
+  type: 'test'
+  ...
+# Subtest: the panel reports eight empty batches and incomplete coverage without a success title
+ok 15 - the panel reports eight empty batches and incomplete coverage without a success title
+  ---
+  duration_ms: 1.790334
+  type: 'test'
+  ...
+# Subtest: BH12: a rejected email pass preserves the CSV and completed areas on resume
+ok 16 - BH12: a rejected email pass preserves the CSV and completed areas on resume
+  ---
+  duration_ms: 172.391333
+  type: 'test'
+  ...
+# Subtest: R6: auto-recovery at 62 seconds drains the queue without another start
+ok 17 - R6: auto-recovery at 62 seconds drains the queue without another start
+  ---
+  duration_ms: 54.29125
+  type: 'test'
+  ...
+# Subtest: a user pause during cooldown takes precedence over automatic recovery
+ok 18 - a user pause during cooldown takes precedence over automatic recovery
+  ---
+  duration_ms: 51.744292
+  type: 'test'
+  ...
+# Subtest: an open circuit cannot extend the cap or start another round
+ok 19 - an open circuit cannot extend the cap or start another round
+  ---
+  duration_ms: 64.877333
+  type: 'test'
+  ...
+# Subtest: email phase: completed despite historical failures
+ok 20 - email phase: completed despite historical failures
+  ---
+  duration_ms: 56.37975
+  type: 'test'
+  ...
+# Subtest: email phase: permanent failure already accounted for
+ok 21 - email phase: permanent failure already accounted for
+  ---
+  duration_ms: 55.995875
+  type: 'test'
+  ...
+# Subtest: email phase: no targets
+ok 22 - email phase: no targets
+  ---
+  duration_ms: 56.833875
+  type: 'test'
+  ...
+# Subtest: email phase: wrong batch
+ok 23 - email phase: wrong batch
+  ---
+  duration_ms: 61.1005
+  type: 'test'
+  ...
+# Subtest: email phase: missing outcome
+ok 24 - email phase: missing outcome
+  ---
+  duration_ms: 57.967208
+  type: 'test'
+  ...
+# Subtest: email phase: no targets with pending rows
+ok 25 - email phase: no targets with pending rows
+  ---
+  duration_ms: 57.052375
+  type: 'test'
+  ...
+# Subtest: email phase: failed skip
+ok 26 - email phase: failed skip
+  ---
+  duration_ms: 59.667083
+  type: 'test'
+  ...
+# Subtest: email phase: permanent failure still pending
+ok 27 - email phase: permanent failure still pending
+  ---
+  duration_ms: 62.14025
+  type: 'test'
+  ...
+# Subtest: email phase: unknown stats
+ok 28 - email phase: unknown stats
+  ---
+  duration_ms: 98.257125
+  type: 'test'
+  ...
+# Subtest: email phase: unavailable queue
+ok 29 - email phase: unavailable queue
+  ---
+  duration_ms: 93.563917
+  type: 'test'
+  ...
+# Subtest: email phase: retry outstanding
+ok 30 - email phase: retry outstanding
+  ---
+  duration_ms: 118.324791
+  type: 'test'
+  ...
+# Subtest: email phase: producer still open
+ok 31 - email phase: producer still open
+  ---
+  duration_ms: 86.040417
+  type: 'test'
+  ...
+# Subtest: email phase: unprocessed targets
+ok 32 - email phase: unprocessed targets
+  ---
+  duration_ms: 62.382875
+  type: 'test'
+  ...
+# Subtest: the current batch survives a circuit pause without a second start
+ok 33 - the current batch survives a circuit pause without a second start
+  ---
+  duration_ms: 63.128291
+  type: 'test'
+  ...
+# Subtest: a retry with no pending or active jobs must finish before export
+ok 34 - a retry with no pending or active jobs must finish before export
+  ---
+  duration_ms: 113.393
+  type: 'test'
+  ...
+# Subtest: website phase: R10 refused
+ok 35 - website phase: R10 refused
+  ---
+  duration_ms: 96.681417
+  type: 'test'
+  ...
+# Subtest: website phase: concurrent
+ok 36 - website phase: concurrent
+  ---
+  duration_ms: 90.403709
+  type: 'test'
+  ...
+# Subtest: website phase: channel timeout
+ok 37 - website phase: channel timeout
+  ---
+  duration_ms: 70.464875
+  type: 'test'
+  ...
+# Subtest: website phase: late response
+ok 38 - website phase: late response
+  ---
+  duration_ms: 79.543333
+  type: 'test'
+  ...
+# Subtest: website phase: empty
+ok 39 - website phase: empty
+  ---
+  duration_ms: 68.258083
+  type: 'test'
+  ...
+# Subtest: website phase: old confirmation
+ok 40 - website phase: old confirmation
+  ---
+  duration_ms: 78.849916
+  type: 'test'
+  ...
+# Subtest: website phase: unknown
+ok 41 - website phase: unknown
+  ---
+  duration_ms: 54.97175
+  type: 'test'
+  ...
+# Subtest: website phase: paused
+ok 42 - website phase: paused
+  ---
+  duration_ms: 56.053959
+  type: 'test'
+  ...
+# Subtest: website phase: error
+ok 43 - website phase: error
+  ---
+  duration_ms: 54.855125
+  type: 'test'
+  ...
+# Subtest: website phase: partial
+ok 44 - website phase: partial
+  ---
+  duration_ms: 55.770416
+  type: 'test'
+  ...
+# Subtest: website phase: stopped
+ok 45 - website phase: stopped
+  ---
+  duration_ms: 56.366708
+  type: 'test'
+  ...
+# Subtest: a website refusal stays partial after successful sourcing and an empty email phase
+ok 46 - a website refusal stays partial after successful sourcing and an empty email phase
+  ---
+  duration_ms: 62.850583
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: paused
+ok 47 - a start without an accepted email batch stays partial: paused
+  ---
+  duration_ms: 56.730791
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: error
+ok 48 - a start without an accepted email batch stays partial: error
+  ---
+  duration_ms: 55.737709
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: timeout
+ok 49 - a start without an accepted email batch stays partial: timeout
+  ---
+  duration_ms: 55.35375
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: already_running
+ok 50 - a start without an accepted email batch stays partial: already_running
+  ---
+  duration_ms: 56.150458
+  type: 'test'
+  ...
+# Subtest: a start without an accepted email batch stays partial: started
+ok 51 - a start without an accepted email batch stays partial: started
+  ---
+  duration_ms: 55.524875
+  type: 'test'
+  ...
+# Subtest: the last database read catches work queued just before export
+ok 52 - the last database read catches work queued just before export
+  ---
+  duration_ms: 54.749584
+  type: 'test'
+  ...
+# Subtest: the website cap pauses only the current run
+ok 53 - the website cap pauses only the current run
+  ---
+  duration_ms: 61.371166
+  type: 'test'
+  ...
+# Subtest: a late area stop addresses the run that reached its cap
+ok 54 - a late area stop addresses the run that reached its cap
+  ---
+  duration_ms: 61.390417
+  type: 'test'
+  ...
+# Subtest: a late sourcing-only stop addresses the email batch seen at startup
+ok 55 - a late sourcing-only stop addresses the email batch seen at startup
+  ---
+  duration_ms: 55.782792
+  type: 'test'
+  ...
+# Subtest: a zero website budget cannot start a background run
+ok 56 - a zero website budget cannot start a background run
+  ---
+  duration_ms: 54.500542
+  type: 'test'
+  ...
+1..56
+# tests 56
+# suites 0
+# pass 56
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6277.354875

@@ -1,0 +1,38 @@
+
+[W1] index fallback-chains + drift ledger — RED contract
+
+  PASS: test hook __gmpStateWatcherTestHooks is exposed under the gate
+  PASS: hook exposes getFirstValid
+  PASS: hook exposes extractBusiness
+  PASS: hook exposes FIELD_PATHS table
+  PASS: hook exposes driftStats ledger
+  PASS: ledger has fallbackRecoveries bucket
+  PASS: FIELD_PATHS.ratingDecimal is declared
+  PASS: primary rating returned unchanged
+  PASS: no fallback recorded for ratingDecimal
+  PASS: ledger empty on a clean record
+  PASS: rating recovered from alternate candidate
+  PASS: ledger ratingDecimal:fellback[1] incremented
+  PASS: openStatusShort recovered from alternate
+  PASS: ledger openStatusShort:fellback[1] incremented
+  PASS: implausible primary with no alternate → null (parity)
+  PASS: no fallback recorded when nothing recovers
+  PASS: bad IT postcode nulled by canary
+  PASS: foreign postcode never dropped
+node:fs:440
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOENT: no such file or directory, open '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+    at readFileSync (node:fs:440:20)
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/tests/run-watcher-index-fallback-node.mjs:202:32
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/vladvrinceanu/Desktop/ghost-map-pro/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+}
+
+Node.js v22.22.1

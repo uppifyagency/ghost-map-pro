@@ -1,0 +1,95 @@
+
+━━━ Load: ui/sidepanel.js headless ━━━
+  ✅ m16a ui/sidepanel.js imports headless
+
+━━━ Scenario 1: SW idle ⇒ UI Idle ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16b statusText NOT flipped to Extracting
+  ✅ m16c Start Extraction button stays enabled
+  ✅ m16d no error boundary triggered
+  ✅ m16e zero raw chrome.runtime.sendMessage calls (B10-3)
+
+━━━ Scenario 2: MESSAGE_TIMEOUT ⇒ UI Idle, init resolves ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Failed to load stats: Error: MESSAGE_TIMEOUT: Background not responding
+    at get_stats (file:///Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/tests/run-m16-sidepanel-run-resync-node.mjs:251:30)
+    at sendMessageWithTimeout (file:///Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/tests/run-m16-sidepanel-run-resync-node.mjs:162:38)
+    at loadStats (/Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/ui/sidepanel.js:773:13)
+    at initialize (/Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/ui/sidepanel.js:236:28)
+    at fireInit (file:///Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/tests/run-m16-sidepanel-run-resync-node.mjs:225:45)
+    at file:///Users/vladvrinceanu/.t3/worktrees/ghost-map-pro/pstack-p15-ghost-2588b5325569e8c8/tests/run-m16-sidepanel-run-resync-node.mjs:255:7
+[GhostMap] Sidepanel initialized
+  ✅ m16f initialize() resolved despite timeout (no hang)
+  ✅ m16g UI stays Idle on timeout
+  ✅ m16h Start button still enabled on timeout
+  ✅ m16i error boundary NOT triggered by resync timeout
+  ✅ m16j message listener still registered (init completed past the resync)
+
+━━━ Scenario 3: paused queue (user Stop) ⇒ UI Idle ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16k paused run NOT resynced as active
+  ✅ m16l Resume stays enabled while paused
+  ✅ pause offers Resume
+  ✅ reopening never starts or resumes work
+
+━━━ Scenario 4: ACTIVE run ⇒ UI shows Extracting (M16 core) ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16m statusText resynced to Extracting
+  ✅ m16n Start Extraction button disabled (no duplicate start)
+  ✅ m16o Stop button enabled
+  ✅ m16p progress label shows the run
+  ✅ m16q shimmer active
+  ✅ m16r one bounded queue read
+  ✅ m16s listen before the first read
+  ✅ one stats timer
+
+━━━ Scenario 5: fresher push wins over resync ━━━
+  ✅ m16t background listener captured
+[GhostMap] Received message: email_scraping_finished
+  ✅ m16u push flipped UI back to Idle
+  ✅ m16v Start button re-enabled by push
+  ✅ m16w Idle state NOT overwritten by stale resync afterwards
+
+━━━ Scenario 6: backoff-only ⇒ active (R2) ━━━
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ m16x backoff-only run resynced as Extracting
+  ✅ m16y Start button disabled during backoff window
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+  ✅ open admission starts from one registered poll
+  ✅ open admission keeps Start disabled
+  ✅ poll repairs a missed finish
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Received message: email_scraping_finished
+[GhostMap] Received message: website_extraction_finished
+  ✅ finish visible before release of get_queue_status
+[GhostMap] Sidepanel initialized
+  ✅ stale read cannot reactivate email get_queue_status
+  ✅ stale read cannot reactivate sites get_queue_status
+  ✅ site finish survives get_queue_status
+[GhostMap] Initializing sidepanel v9.0.1...
+[IO7] URL Import handlers initialized
+[GhostMap] Sidepanel initialized
+[GhostMap] Received message: email_scraping_finished
+[GhostMap] Received message: website_extraction_finished
+  ✅ finish visible before release of get_website_extraction_status
+  ✅ stale read cannot reactivate email get_website_extraction_status
+  ✅ stale read cannot reactivate sites get_website_extraction_status
+  ✅ site finish survives get_website_extraction_status
+  ✅ m16z SW routes get_queue_status as a pure query (getEmailQueueStatus())
+  ✅ m16ad zero raw `await chrome.runtime.sendMessage(` introduced (B10-3 intact)
+
+────────────────────────────────
+Passed: 41  Failed: 0
+────────────────────────────────

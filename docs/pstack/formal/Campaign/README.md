@@ -1,0 +1,5 @@
+# Campagna regionale e lista postale
+
+Due unità in ordine fisso nel [driver](../../../../scripts/icp-campaign-run.mjs#L153), una riga campione. Una unità equivale a provincia più gruppo di parole. Il modello osserva il checkpoint dopo il salvataggio, assume scritture riuscite e la stessa matrice alla ripresa. Ogni ritorno non zero lascia l’unità fuori da done. Il passaggio finale può riuscire con lacune. Again ricarica solo le unità mancanti. Rank riassume i possibili risultati di [stageFor e tierFor](../../../../scripts/icp-cert-funnel.mjs#L153). Per [la lista](../../../../scripts/icp-mail-list.mjs#L52) si usano i valori predefiniti. Anche una riga A o B può non avere indirizzo o venire accorpata.
+
+Disjoint evita il rilancio di unità completate. Accounted richiede l’esito di entrambe prima dell’export ordinario. DefaultTier protegge il filtro predefinito. DryIsReadOnly riguarda i due insiemi, non l’intero filesystem. Esclusi skipSourcing, cambio matrice, errori del filesystem, geocodifica, confronti VIES e calcolo numerico dello score. Gli undici gruppi della suite run-icp-campaign-node.mjs approfondiscono questi script in locale.

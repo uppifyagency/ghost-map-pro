@@ -1,0 +1,109 @@
+0330bf02898e427d2fa254a8aec6c105aa415ef7 pstack/p03-ghost pstack/p04-ghost
+TAP version 13
+# Subtest: site-signals keeps the first result after a torn line across restarts
+ok 1 - site-signals keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 150.842333
+  type: 'test'
+  ...
+# Subtest: site-signals reads a valid last record without changing its bytes
+ok 2 - site-signals reads a valid last record without changing its bytes
+  ---
+  duration_ms: 199.0555
+  type: 'test'
+  ...
+# Subtest: site-signals preserves an unterminated record on concurrent appends
+ok 3 - site-signals preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 192.599916
+  type: 'test'
+  ...
+# Subtest: geo-enrich keeps the first result after a torn line across restarts
+ok 4 - geo-enrich keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 113.756
+  type: 'test'
+  ...
+# Subtest: geo-enrich reads a valid last record without changing its bytes
+ok 5 - geo-enrich reads a valid last record without changing its bytes
+  ---
+  duration_ms: 116.299875
+  type: 'test'
+  ...
+# Subtest: geo-enrich preserves an unterminated record on concurrent appends
+ok 6 - geo-enrich preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 132.753333
+  type: 'test'
+  ...
+# Subtest: vies-identity keeps the first result after a torn line across restarts
+ok 7 - vies-identity keeps the first result after a torn line across restarts
+  ---
+  duration_ms: 89.590958
+  type: 'test'
+  ...
+# Subtest: vies-identity reads a valid last record without changing its bytes
+ok 8 - vies-identity reads a valid last record without changing its bytes
+  ---
+  duration_ms: 122.329584
+  type: 'test'
+  ...
+# Subtest: vies-identity preserves an unterminated record on concurrent appends
+ok 9 - vies-identity preserves an unterminated record on concurrent appends
+  ---
+  duration_ms: 143.887166
+  type: 'test'
+  ...
+# Subtest: the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+ok 10 - the first INVALID after a torn line excludes an otherwise eligible recipient immediately
+  ---
+  duration_ms: 253.884792
+  type: 'test'
+  ...
+# ICP campaign tooling
+#   FAIL icp-geo-enrich.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-cache-resume.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-region-filter.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-gate-audit.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-province-matrix.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-area-run.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-campaign-run.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-site-signals.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-vies-identity.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-cert-funnel.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-merge-exports.test.mjs: exit=0 pass=0 fail=-1
+#   FAIL icp-mail-list.test.mjs: exit=0 pass=0 fail=-1
+# === RESULT ===  passed=0  failed=12
+#   - icp-geo-enrich.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-cache-resume.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-region-filter.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-gate-audit.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-province-matrix.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-area-run.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-campaign-run.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-site-signals.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-vies-identity.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-cert-funnel.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-merge-exports.test.mjs: exit=0 pass=0 fail=-1
+#   - icp-mail-list.test.mjs: exit=0 pass=0 fail=-1
+# Subtest: tests/run-icp-campaign-node.mjs
+not ok 2 - tests/run-icp-campaign-node.mjs
+  ---
+  duration_ms: 468.102
+  type: 'test'
+  location: '/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp_2_k00rs/tests/run-icp-campaign-node.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 10
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2032.973458

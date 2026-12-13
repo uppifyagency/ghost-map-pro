@@ -1,0 +1,416 @@
+[
+  {
+    "id": "P01",
+    "number": 81,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/81",
+    "link": "[P01 · Scritture tardive · BH20 BH21 R1](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:803b93e991060ba24262fff5ea33772b15a5a3ad07749978eda7a4002fc64e22)",
+    "head": "pstack/p01-ghost",
+    "base": "main",
+    "sha": "8f01d47a3d6026eb6dd3d3e77e6fee6525b556ef",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P02",
+    "number": 82,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/82",
+    "link": "[P02 · Deduplica all'inserimento · BH32](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:8a4cf819ddb4cff1b9088a9431dbe8e65be03ec66c736925d15bb203bd6479ae)",
+    "head": "pstack/p02-ghost",
+    "base": "pstack/p01-ghost",
+    "sha": "8148fbc9eb0cd5a4587a003ec77716070e7acc3a",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P03",
+    "number": 83,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/83",
+    "link": "[P03 · CID validi nei file · BH35](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:81e610410b8961f3516dd422df4e4eb7d875bdef76419ee86306f97f5ac13989)",
+    "head": "pstack/p03-ghost",
+    "base": "main",
+    "sha": "e9ff8a911a3d728bae21a84139cf1397fb1b4650",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P04",
+    "number": 84,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/84",
+    "link": "[P04 · Ripresa delle cache · BH13](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:74a06d565e27b926eeb3c39ee121bc0a6421e003def32249427ee2b1518f405c)",
+    "head": "pstack/p04-ghost",
+    "base": "pstack/p03-ghost",
+    "sha": "0330bf02898e427d2fa254a8aec6c105aa415ef7",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P05",
+    "number": 85,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/85",
+    "link": "[P05 · Turnazione VIES e forma legale · BH37 BH38 R2](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:6165559e5878737e20c15f37d698066fbab014ae97569dd97422af93d1d76b95)",
+    "head": "pstack/p05-ghost",
+    "base": "pstack/p04-ghost",
+    "sha": "d59c3cb5fc103c86e93643e7716564567dd800a0",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P06",
+    "number": 86,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/86",
+    "link": "[P06 · Ranking e HTTP · BH14](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:25f1a5a1637af8e7f4a25b04fc126e0f7dd8667ec8d1c087d64911c3b30c35c4)",
+    "head": "pstack/p06-ghost",
+    "base": "pstack/p04-ghost",
+    "sha": "65e5d2109673f4e4ca7944f9013ff032374ff3f7",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P07",
+    "number": 87,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/87",
+    "link": "[P07 · Indirizzi postali · BH15](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9296738bb892db09238903bad4c488a4eef4983a7542258b62c479d8fd69bb8e)",
+    "head": "pstack/p07-ghost",
+    "base": "main",
+    "sha": "21822788d85779a4873fdcf667905f255d21c3a8",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P08",
+    "number": 88,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/88",
+    "link": "[P08 · Province e proprietà dei CSV · BH16 BH36 R3](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:e2df23284612bdd939bb60986cc5efbe844b09d3fd1b0d3af892c1ef21de4b19)",
+    "head": "pstack/p08-ghost",
+    "base": "main",
+    "sha": "6f500056ca86514521400430d675b1e9ff6bfcd5",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P09",
+    "number": 89,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/89",
+    "link": "[P09 · Proprietà del ciclo area · SingleLoop](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:acc0c76bd4f28edca195d84f6aea793fa3298415176951e0d5a5d6ed1e1e6c9f)",
+    "head": "pstack/p09-ghost",
+    "base": "main",
+    "sha": "9c32abfddf4feefdeafb0d8e49131d3cf3c7a21f",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P10",
+    "number": 90,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/90",
+    "link": "[P10 · Esito persistente e checkpoint · HonestOutcome BH11 R7](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:57c5ef51d8437e38579b9380af4df87d64861ee14897cf972a9ab52b1f917094)",
+    "head": "pstack/p10-ghost",
+    "base": "pstack/p09-ghost",
+    "sha": "096af1e927d418e5d13db6e5d2f04e8bfc327e5b",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P20",
+    "number": 91,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/91",
+    "link": "[P20 · Contratto hasEmail · BH34](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9e5775398c3316b7eff7c054e2d53621b0b8279fabb72f2902c0c72d646ea96f)",
+    "head": "pstack/p20-ghost",
+    "base": "main",
+    "sha": "5b497483736cf1335300d1f6154a3b747ea008df",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P11",
+    "number": 92,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/92",
+    "link": "[P11 · Limiti effettivi della coda · BH18 BH19](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5d8c50f334ecbf830a7504965e7268e83dfd32e24d3ddf68d6da8aa03c217884)",
+    "head": "pstack/stack-p11",
+    "base": "pstack/p02-ghost",
+    "sha": "f65dea844306aa8d1bc8acdb2d514444ffba202e",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P17",
+    "number": 93,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/93",
+    "link": "[P17 · Reset e pulizia · BH01 BH02 BH06 BH10 TruthfulToast](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:a6a59b31064af40bfa8148fa960451fac7a0346d710cb8061feb67cd6d807d38)",
+    "head": "pstack/stack-p17",
+    "base": "pstack/stack-p11",
+    "sha": "68f0fd697675801863f5c3a75fb1d7d5bf4210dd",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P12",
+    "number": 94,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/94",
+    "link": "[P12 · Ricerca siti · BH22 BH23 BH24 PauseSurvivesWake](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:3a8e76e720fc7cf6fb5dd93e50f3082644d9dcfd7037bcece068b720774bcfe7)",
+    "head": "pstack/stack-p12",
+    "base": "pstack/stack-p17",
+    "sha": "b89b4c93d5014bc81e590d5790884889ca7c966e",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P13",
+    "number": 95,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/95",
+    "link": "[P13 · Fine del lotto email · BH08 BH09 BH17 R8 NoPrematureFinish](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:be76b9385388e1521d9e3cffabc72abe39bb7484d21219a3e99dd8b4677f3450)",
+    "head": "pstack/stack-p13",
+    "base": "pstack/stack-p12",
+    "sha": "5c08cdb32bd53ed7124144a15973abd0fb62d307",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P14",
+    "number": 96,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/96",
+    "link": "[P14 · Persistenza e cancellazione · BH07 R9](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:e7747171294ab47eae43ff872a7105c7741385f31f147baf18f5ba16f5e6088e)",
+    "head": "pstack/stack-p14",
+    "base": "pstack/stack-p13",
+    "sha": "fbf71a32684c9be0eec7b96f3e78d9ade3d0b247",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P15",
+    "number": 97,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/97",
+    "link": "[P15 · Ripresa e riallineamento del pannello · R4 R5](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5cf1b98061ed8c1695101d3dbc522d10da6ba0e8ec0905457ac65c8f3e30b0f6)",
+    "head": "pstack/stack-p15",
+    "base": "pstack/stack-p14",
+    "sha": "47f9a70bea81c8ebefb867f23bfd8ba77c046920",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P16",
+    "number": 98,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/98",
+    "link": "[P16 · Conferma delle fasi ICP · BH12 R6 R10](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:bbb7bc46a7b3580fc726ee213bce318d2cbf6fcc9ea1b9a400fc45429d24b7bb)",
+    "head": "pstack/stack-p16",
+    "base": "pstack/p10-ghost",
+    "sha": "ad2722dad86927d2853202434c7a91e15032c468",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P18",
+    "number": 99,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/99",
+    "link": "[P18 · Import e attività · BH03 BH04 BH05](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:39bbce786b10b91656b37d2e50bcdc73352dc3045523ddc4aa6738996e6338c5)",
+    "head": "pstack/stack-p18",
+    "base": "pstack/stack-p15",
+    "sha": "7a91a05a0759113cf9d9c6ffb5e2cab740259d3a",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P19",
+    "number": 100,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/100",
+    "link": "[P19 · Esportazioni coerenti · BH27 BH28 BH29 BH30 BH31 BH33](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:9e57888aa3b69164f3853ed004cba2a0efea42d38f45eb43f084303882a4be5c)",
+    "head": "pstack/stack-p19",
+    "base": "pstack/stack-p18",
+    "sha": "aeed0497d052fcaedb5448cd402c98061944170d",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P21",
+    "number": 101,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/101",
+    "link": "[P21 · Preferenze generali · BH25 BH26](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:b213f60c0d9804461de0d0e2501cb09fc9d8d6d4e004051565cb9e97af9427de)",
+    "head": "pstack/stack-p21",
+    "base": "pstack/stack-p19",
+    "sha": "6ad7be69f46354b7a0079766015dfa19a3a53ba6",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P22",
+    "number": 102,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/102",
+    "link": "[P22 · Sincronizzazione manuale · EnabledHonored](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:d5421fb21df450cdf023cc6933f41f7681061a37e320fccfa3af387881a013f4)",
+    "head": "pstack/stack-p22",
+    "base": "pstack/stack-p21",
+    "sha": "3ed15ab086b57db133c54b2bbb988da7ac837feb",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  },
+  {
+    "id": "P23",
+    "number": 103,
+    "url": "https://github.com/uppifyagency/ghost-map-pro/pull/103",
+    "link": "[P23 · Controllo aggiuntivo degli indirizzi mailto](t3-thread://v2/e5e51dcb-cb5b-455d-91ad-8d19b74967e7/mcp:launch:5405a03ccfb172a6227668216f11c88e2f634707958ecf462993f89f7fb22284)",
+    "head": "pstack/stack-p23",
+    "base": "pstack/stack-p22",
+    "sha": "6d825604f0c4fad8e50dfb85edb47e94b81878f6",
+    "open": true,
+    "ready": true,
+    "autoMerge": false,
+    "checks": {
+      "passed": 0,
+      "pending": 0,
+      "failed": []
+    },
+    "linked": true
+  }
+]

@@ -1,0 +1,85 @@
+
+> ghost-map-pro@9.13.0 lint
+> eslint .
+
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/TabScraperFallback.js
+   876:31  warning  'config' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  1034:49  warning  'config' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/area-search.js
+    46:17  warning  'getCircuitStats' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+    66:7   warning  'statistics' is assigned a value but never used. Allowed unused vars must match /^_/u      no-unused-vars
+  1949:41  warning  'scrollDuration' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  1949:57  warning  'extractionWait' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  2270:19  warning  'duplicateRate' is assigned a value but never used. Allowed unused vars must match /^_/u   no-unused-vars
+  3149:41  warning  'viewHeight' is defined but never used. Allowed unused args must match /^_/u               no-unused-vars
+  3378:39  warning  'stability' is assigned a value but never used. Allowed unused vars must match /^_/u       no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/data-exporter.js
+  14:10  warning  'normalizePhone' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  15:10  warning  'CONFIG' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/email-scraper-v2.js
+  1852:53  warning  'i' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/index.js
+    37:10  warning  'sitemapDiscovery' is defined but never used. Allowed unused vars must match /^_/u              no-unused-vars
+    56:5   warning  'retry' is defined but never used. Allowed unused vars must match /^_/u                         no-unused-vars
+    57:5   warning  'sleep' is defined but never used. Allowed unused vars must match /^_/u                         no-unused-vars
+    58:5   warning  'escapeCsv' is defined but never used. Allowed unused vars must match /^_/u                     no-unused-vars
+    59:5   warning  'getDomain' is defined but never used. Allowed unused vars must match /^_/u                     no-unused-vars
+    67:5   warning  'fetchWebsiteHTML' is defined but never used. Allowed unused vars must match /^_/u              no-unused-vars
+   110:35  warning  'stopSystemMonitor' is defined but never used. Allowed unused vars must match /^_/u             no-unused-vars
+   347:5   warning  'currentBusinessName' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  2128:70  warning  'url' is defined but never used. Allowed unused args must match /^_/u                           no-unused-vars
+  2449:16  warning  'ensureOffscreenReady' is defined but never used. Allowed unused vars must match /^_/u          no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/jobQueue.js
+  13:25  warning  'randomDelay' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/background/website-extractor.js
+  275:27  warning  'index' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/content/gmb/detail-fetcher.js
+  547:17  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+  745:13  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/content/gmb/maps-state-watcher.js
+   881:29  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+   968:13  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+  1103:21  warning  Unused eslint-disable directive (no problems were reported from 'no-console')
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/content/gmb/observer.js
+  16:28  warning  'isInViewport' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/CircuitBreaker.js
+  356:17  warning  'domain' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/ExportAPI.js
+  1698:49  warning  'sender' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/NavigationHooks.js
+  480:19  warning  'url' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/SelectorEngine.js
+  47:10  warning  'logger' is defined but never used. Allowed unused vars must match /^_/u                   no-unused-vars
+  69:7   warning  'STRATEGY_TYPES' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/SessionPool.js
+  151:21  warning  'id' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+  475:21  warning  'id' is assigned a value but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/SitemapDiscovery.js
+  7:10  warning  'CONFIG' is defined but never used. Allowed unused vars must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/lib/utils.js
+  709:48  warning  'mutations' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-y1tktmsu/app/ui/sidepanel.js
+   428:40  warning  'i' is defined but never used. Allowed unused args must match /^_/u         no-unused-vars
+  2079:32  warning  'filename' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+✖ 41 problems (0 errors, 41 warnings)
+  0 errors and 5 warnings potentially fixable with the `--fix` option.
+

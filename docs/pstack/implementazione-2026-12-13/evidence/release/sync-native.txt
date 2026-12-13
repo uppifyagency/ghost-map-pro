@@ -1,0 +1,14 @@
+{"event":"runtime","scenario":"P22","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"off","status":"Sync disattivata","attempts":0,"enabled":false,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"missing","status":"Token mancante","attempts":0,"enabled":true,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"cancel","status":"Sync annullata","attempts":0,"enabled":true,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"valid","status":"✅ Sync OK","attempts":1,"enabled":true,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"network","status":"❌ simulated outage","attempts":1,"enabled":true,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"native","panels":2}
+{"event":"revoked","status":"Sync disattivata","attempts":0,"enabled":false,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"token removed","status":"Token mancante","attempts":0,"enabled":true,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"changed before click","status":"Verifica la destinazione e riprova","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"destination at IndexedDB read","status":"⏭ Skipped: endpoint_changed","attempts":0,"enabled":true,"hasToken":true,"destination":"https://b.example/api/sync"}
+{"event":"revocation at IndexedDB read","status":"⏭ Skipped: opportuni_disabled","attempts":0,"enabled":false,"hasToken":true,"destination":"https://a.example/api/sync"}
+{"event":"token at IndexedDB read","status":"⏭ Skipped: not_authenticated","attempts":0,"enabled":true,"hasToken":false,"destination":"https://a.example/api/sync"}
+{"event":"totals","attempts":2,"dialogs":6}

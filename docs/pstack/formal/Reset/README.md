@@ -1,0 +1,9 @@
+# Svuotamento e ripristino
+
+Si parte da un solo profilo con preferenze locali. [Storage](../../../../ui/storage-modal.js#L399) conferma due volte e usa [clear_data](../../../../background/index.js#L2631), che svuota store e coda. I due pulsanti [Reset](../../../../ui/sidepanel.js#L1260) usano invece [factoryReset](../../../../background/index.js#L2717). Cancel aggrega i rifiuti prima dell’azione. Gli esiti di clear e [delete](../../../../background/index.js#L2897) sono indipendenti. Blocco, errore e timeout di delete confluiscono in deleted falso. Local rappresenta lo storage locale, non tutta la memoria.
+
+Honest richiede almeno una conferma di pulizia per il successo del servizio. Partial isola il doppio fallimento. Preferences verifica che lo svuotamento semplice e l’annullamento preservino le impostazioni. Non si dimostra che nessun altro contesto possa riscrivere, che sync/session siano puliti o che la riapertura sia riuscita. Si assume completato lo stop iniziale, senza nuovi job.
+
+## Richiesta rifiutata in scheda
+
+TruthfulToast verifica anche ciò che legge l’utente quando il pannello è caricato in una **scheda dell’estensione**. Il [validatore](../../../../background/message-validator.js#L35) rifiuta il comando proveniente da tab. [La UI](../../../../ui/sidepanel.js#L1339) gestisce esplicitamente solo partial ed error e mostra successo per rejected. Nel [replay](replay.txt) con --reset-replay si osserva la conferma e, dopo reload, entrambe le righe sintetiche ancora presenti. I tre passi sono conferma, rifiuto del servizio e messaggio positivo. Questo non prova un errore nel pannello laterale nativo. Il rigetto è previsto in questa modalità. La segnalazione errata è il difetto. L’altro pulsante generale usa lo stesso handler. Il ramo Storage del modello rappresenta il contesto ammesso.

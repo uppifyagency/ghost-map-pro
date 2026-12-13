@@ -1,0 +1,13 @@
+Area 1
+Extraction 0
+Outcome 1
+Queue 0
+smoke 0
+Sync 1
+Reset 1
+tlc 1
+round1 0
+node 1
+lint 0
+negative 0
+round2 0

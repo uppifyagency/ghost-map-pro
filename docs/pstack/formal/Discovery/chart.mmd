@@ -1,0 +1,48 @@
+---
+title: "Scheda Maps - consegna e dettaglio in parallelo"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Scheda" as r0 {
+      s0: In ascolto
+      s1: Invio
+      s2: Gia presente
+      s3: In coda
+      s4: Respinta
+      s5: Salvata
+      s6: Riconsegna
+      [*] --> s0
+      s0 --> s1: scheda valida
+      s1 --> s2: duplicato
+      s1 --> s3: consegna non confermata
+      s1 --> s4: rifiuto definitivo
+      s1 --> s5: salvataggio confermato
+      s3 --> s6: svuota la coda
+      s6 --> s2: duplicato
+      s6 --> s3: riprova piu tardi
+      s6 --> s4: rifiuto definitivo
+      s6 --> s5: salvataggio confermato
+    }
+    --
+    state "Dettaglio" as r1 {
+      s7: In attesa
+      s8: Controllo scheda
+      s9: Richiesta aperta
+      s10: Non richiesto
+      s11: Nessun campo
+      s12: Integrazione inviata
+      s13: Nuova osservazione necessaria
+      s14: Tentativi esauriti
+      [*] --> s7
+      s7 --> s8: scheda valida
+      s8 --> s9: richiedi i campi
+      s8 --> s10: telefono presente, ID assente o opzione spenta
+      s9 --> s11: esito definitivo senza campi
+      s9 --> s12: campi disponibili
+      s9 --> s13: richiesta rifiutata prima della rete or errore temporaneo
+      s13 --> s9: riprova dopo attesa
+      s13 --> s12: telefono trovato nella scheda
+      s9 --> s14: terzo errore
+    }
+  }

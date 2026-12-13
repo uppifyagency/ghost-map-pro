@@ -1,0 +1,21 @@
+P01 fd2631c test(archive): reproduce late website and email writes after concurrent edits
+P01 8f01d47 fix(archive): apply delayed results only to the original row and site
+P03 d319488 test(icp): reproduce cross-company data leaks from truncated CIDs
+P03 e9ff8a9 fix(icp): require a complete Maps CID for merge and geo enrichment
+P04 2d6663a test(icp): reproduce lost JSONL records on cache resume
+P04 0330bf0 fix(icp): separate resumed JSONL writes from unterminated records
+P07 3266d1c test(icp): cover distinct letterboxes sharing one postcode
+P07 2182278 fix(icp): keep street type and comune in the mailing address key
+P09 3e549db test(area-search): reproduce overlapping starts and late work after Stop
+P09 9c32abf fix(area-search): reserve starts and drain the loop before restart
+P18 a5e5b4e test(import): cover quota retries, host filters and discovery activity
+P18 e101cfb fix(import): keep failed batches retryable and report discovery sites
+P19 efbc3c8 test(export): reproduce stale quality, misleading failures and missing zero reviews
+P19 cb6b47f fix(export): refresh quality with preview and preserve failure reasons and zero reviews
+P19 b885dc1 test(export): check CSV escaping and zero reviews in the generated cells
+P21 23e6292 test(ui): reproduce cancelled and invalid general settings saves
+P21 a8484ad fix(ui): reload and validate general preferences before saving
+P22 ace35aa test(opportuni): reproduce lost consent and skipped manual sync
+P22 24923a6 fix(opportuni): honor current consent and confirm each manual destination
+tree df52449fb305af09a487460e11c68ccd2590e668
+/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/ghost-integration-8usheyuc/app

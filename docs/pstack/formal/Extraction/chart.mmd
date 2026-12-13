@@ -1,0 +1,71 @@
+---
+title: "Dal sito mancante al contatto"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks PauseSurvivesWake
+    lg1: Path to the PauseSurvivesWake bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Sito mancante
+  s1: Scheda attività
+  s2: Arresto richiesto
+  s3: In pausa
+  s4: Worker sospeso
+  s5: Nessun sito
+  s6: Sito disponibile
+  s7: Verifica dominio
+  s8: Pausa persa
+  s9: Pagine del sito
+  s10: Scheda aperta senza ripresa
+  s11: Rinvio alla coda
+  s12: Analisi diretta
+  s13: Analisi fuori schermo
+  s14: Verifica nella scheda
+  s15: Aggiornamento dati
+  s16: Nessuna email
+  s17: Errore registrato
+  s18: Email trovata
+  [*] --> s0
+  s0 --> s1: inizia la ricerca
+  s0 --> s2: ferma
+  s0 --> s3: pausa
+  s0 --> s4: worker scaricato
+  s1 --> s5: nessun sito o blocco
+  s1 --> s6: salva il sito
+  s2 --> s5: arresto rispettato
+  s2 --> s4: worker scaricato
+  s3 --> s0: riprendi
+  s3 --> s2: ferma
+  s3 --> s4: worker scaricato
+  s4 --> s0: riavvio del worker
+  s6 --> s7: avvia ricerca email
+  s4 --> s5: arresto rispettato
+  s4 --> s8: riavvio del worker
+  s7 --> s9: dominio disponibile
+  s7 --> s11: dominio in pausa
+  s8 --> s2: ferma
+  s8 --> s10: inizia la ricerca
+  s8 --> s4: worker scaricato
+  s9 --> s12: parser indisponibile o risposta non valida
+  s9 --> s13: invia HTML
+  s9 --> s14: nessuna email statica
+  s10 --> s5: nessun sito o blocco
+  s10 --> s6: salva il sito
+  s12 --> s14: nessuna email statica
+  s12 --> s15: email nel testo
+  s13 --> s12: parser indisponibile o risposta non valida
+  s13 --> s14: nessuna email statica
+  s13 --> s15: email nel testo
+  s14 --> s15: nessun risultato or email trovata
+  s15 --> s16: salva ricerca vuota
+  s15 --> s17: salva il motivo
+  s15 --> s18: salva il contatto
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s8 bugPath
+  class s10 breaks
+  class s10 bugPath

@@ -1,0 +1,1 @@
+{"chrome":"Chrome/131.0.6778.204","late":{"first":"stopped","second":"stopped","geocodes":1,"popups":0},"overlap":{"first":"started","second":"already_running","geocodes":1,"popups":1}}

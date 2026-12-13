@@ -1,0 +1,9 @@
+{"event":"torn-site-signals","exit":0,"first":"measured","validAfterFirst":0,"nextFetch":"1","afterRepairByRepeat":"0"}
+{"event":"torn-geo-enrich","exit":0,"first":"44.0000000","validAfterFirst":0,"nextFetch":"1","afterRepairByRepeat":"0"}
+{"event":"torn-vies-identity","exit":0,"first":"reject_identity","validAfterFirst":0,"nextFetch":"1","afterRepairByRepeat":"0"}
+{"event":"identity-to-letters","exit":0,"producer":"reject_identity","lost":{"stage":"SCORED","identity":"unchecked","tier":"B","letters":1},"intact":{"stage":"REJECTED","identity":"reject_identity","tier":"D","letters":0}}
+{"event":"http-status","exit":0,"ranking":[{"name":"busy","page":"no_answer","stage":"REJECTED","tier":"D","reason":"own domain does not answer"},{"name":"deny","page":"no_answer","stage":"REJECTED","tier":"D","reason":"own domain does not answer"},{"name":"retry","page":"no_answer","stage":"REJECTED","tier":"D","reason":"own domain does not answer"},{"name":"blocked","page":"blocked","stage":"INCONCLUSIVE","tier":"R","reason":"page class blocked, we never saw the site"}]}
+{"event":"mail-key","exit":0,"dedupe":"1","kept":["A"]}
+{"event":"mail-key","exit":0,"dedupe":"0","kept":["A","B","C","D"]}
+{"event":"geo-control","merged":2,"mergedGate":false,"mergedExit":1,"filtered":1,"filteredGate":true,"filteredExit":0,"emailFilled":true}
+{"event":"region-empty","exit":0,"kept":["empty"],"excluded":[["guard","=\"\"","Alpha BO","40024","IT","outside Emilia-Romagna (Province (foreign))"]]}

@@ -1,0 +1,56 @@
+---
+title: "Dalla scoperta al file"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Fase" as r0 {
+      s0: Discover
+      s1: Extract
+      s2: Export
+      [*] --> s0
+      s0 --> s1: cambi fase [when Azienda is not Archivio vuoto]
+      s0 --> s2: cambi fase [when Azienda is not Archivio vuoto]
+      s1 --> s0: cambi fase
+      s1 --> s2: cambi fase
+      s2 --> s0: cambi fase
+      s2 --> s1: cambi fase
+    }
+    --
+    state "Azienda" as r1 {
+      s3: Archivio vuoto
+      s4: Solo scheda
+      s5: Sito disponibile
+      s6: Nessuna email trovata
+      s7: Email trovata
+      [*] --> s3
+      s3 --> s4: arriva una scheda da Maps
+      s3 --> s5: arriva una scheda da Maps or confermi il file di siti
+      s4 --> s5: recuperi il sito mancante
+      s5 --> s6: termina un tentativo [when Fase is Extract]
+      s5 --> s7: termina un tentativo [when Fase is Extract]
+      s6 --> s5: richiedi un altro tentativo
+    }
+    --
+    state "Esito" as r2 {
+      s8: Nessun file
+      s9: Riga CSV
+      s10: Nessuna email da esportare
+      s11: Riga fuori raggio
+      s12: Elenco email
+      [*] --> s8
+      s8 --> s9: esporti in CSV [when Fase is Export and Azienda is not Archivio vuoto]
+      s8 --> s10: richiedi gli indirizzi [when Fase is Export and Azienda is none of Archivio vuoto, Email trovata]
+      s8 --> s11: esporti in CSV [when Fase is Export and Azienda is not Archivio vuoto]
+      s9 --> s10: richiedi gli indirizzi [when Fase is Export and Azienda is not Email trovata]
+      s10 --> s9: esporti in CSV [when Fase is Export]
+      s11 --> s10: richiedi gli indirizzi [when Fase is Export and Azienda is not Email trovata]
+      s10 --> s11: esporti in CSV [when Fase is Export]
+      s8 --> s12: richiedi gli indirizzi [when Fase is Export and Azienda is Email trovata]
+      s9 --> s12: richiedi gli indirizzi [when Fase is Export and Azienda is Email trovata]
+      s12 --> s9: esporti in CSV [when Fase is Export]
+      s11 --> s12: richiedi gli indirizzi [when Fase is Export and Azienda is Email trovata]
+      s12 --> s11: esporti in CSV [when Fase is Export]
+      s10 --> s12: richiedi gli indirizzi [when Fase is Export and Azienda is Email trovata]
+    }
+  }

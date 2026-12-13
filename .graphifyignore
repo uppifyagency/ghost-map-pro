@@ -26,3 +26,10 @@ autoresearch-poc/
 
 # Icone binarie: nessun contenuto semantico da estrarre.
 icons/
+
+# Prove e sessioni: modelli formali, replay dei difetti, ricevute delle corse,
+# studi e piani datati. Descrivono lo stato del codice in un giorno preciso e
+# citano righe che poi cambiano: nel grafo darebbero risposte sicure su codice
+# che non esiste più.
+docs/pstack/
+docs/bug-hunt/

@@ -1,0 +1,65 @@
+7a91a05a0759113cf9d9c6ffb5e2cab740259d3a pstack/stack-p15 pstack/stack-p18
+TAP version 13
+# [IO7] Parsed 3 valid URLs from file
+# [IO7] Parsed 1 valid URLs from file
+# [IO7] Parsed 2 valid URLs from file
+# [GhostMap] Received message: business_found
+# [GhostMap] Received message: business_found
+# [GhostMap] Received message: business_found
+# Subtest: bare hosts containing header names survive CSV import
+ok 1 - bare hosts containing header names survive CSV import
+  ---
+  duration_ms: 1.538417
+  type: 'test'
+  ...
+# Subtest: filter platform hosts and subdomains, deduplicate paths
+ok 2 - filter platform hosts and subdomains, deduplicate paths
+  ---
+  duration_ms: 0.762458
+  type: 'test'
+  ...
+# Subtest: a platform name inside another host is allowed
+ok 3 - a platform name inside another host is allowed
+  ---
+  duration_ms: 0.198459
+  type: 'test'
+  ...
+# Subtest: import result for full
+ok 4 - import result for full
+  ---
+  duration_ms: 1.050292
+  type: 'test'
+  ...
+# Subtest: import result for ok, existing, full
+ok 5 - import result for ok, existing, full
+  ---
+  duration_ms: 0.74675
+  type: 'test'
+  ...
+# Subtest: import result for existing
+ok 6 - import result for existing
+  ---
+  duration_ms: 0.441459
+  type: 'test'
+  ...
+# Subtest: import result for ok
+ok 7 - import result for ok
+  ---
+  duration_ms: 1.254584
+  type: 'test'
+  ...
+# Subtest: discovery activity reads the content script payload and retains older messages
+ok 8 - discovery activity reads the content script payload and retains older messages
+  ---
+  duration_ms: 1.000542
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 64.670125

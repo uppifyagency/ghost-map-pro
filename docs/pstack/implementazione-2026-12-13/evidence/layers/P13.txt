@@ -1,0 +1,410 @@
+5c08cdb32bd53ed7124144a15973abd0fb62d307 pstack/stack-p12 pstack/stack-p13
+TAP version 13
+# [Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# (node:13593) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/background/emailStartDecision.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:13593) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+# [Ghost Map] Job queue started
+# Subtest: count addresses separately from completed jobs and retain the physical key
+ok 1 - count addresses separately from completed jobs and retain the physical key
+  ---
+  duration_ms: 9.378167
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 3 → 4 (success rate: 100.0%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: Stop between blocks parks admission, Resume executes the eleventh job once
+ok 2 - Stop between blocks parks admission, Resume executes the eleventh job once
+  ---
+  duration_ms: 4.908709
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# Subtest: the last skip commit owns completion even after the queue drains
+ok 3 - the last skip commit owns completion even after the queue drains
+  ---
+  duration_ms: 1.572667
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_rrhw85g00 failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: only exclusions produce no_targets after recording skips without a fallback
+ok 4 - only exclusions produce no_targets after recording skips without a fallback
+  ---
+  duration_ms: 2.534542
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# Subtest: a live retry blocks another Start and cannot finish while paused
+ok 5 - a live retry blocks another Start and cannot finish while paused
+  ---
+  duration_ms: 2.4925
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_tmfktwwzw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: the last active attempt settles while paused, then Resume closes an empty queue
+ok 6 - the last active attempt settles while paused, then Resume closes an empty queue
+  ---
+  duration_ms: 1.801417
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_tmfktwwzw failed: permanent
+# [Ghost Map] Job job_1700000000000_tmfktwwzw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_tmfktwwzw failed: permanent
+# [Ghost Map] Job job_1700000000000_tmfktwwzw failed permanently after 4 attempts
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: permanent failures count once and do not leak into the next batch
+# [Ghost Map] Job job_1700000000000_0b2aaa9ky failed: transient
+ok 7 - permanent failures count once and do not leak into the next batch
+  ---
+  duration_ms: 3.979833
+  type: 'test'
+  ...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=4
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_wkcez8e3z failed: transient
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 1000ms
+# Subtest: Stop while the retry is being saved never publishes a success in backoff
+ok 8 - Stop while the retry is being saved never publishes a success in backoff
+  ---
+  duration_ms: 2.980625
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue paused
+# [Ghost Map] Circuit breaker open. Pausing queue...
+# [Ghost Map] [JobQueue] Cancellation requested
+# [Ghost Map] Job queue paused
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] [AutoScaler] 📈 Scaling UP: 4 → 5 (success rate: 91.6%)
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Stop overrides the scheduled circuit restart and preserves the retry
+ok 9 - Stop overrides the scheduled circuit restart and preserves the retry
+  ---
+  duration_ms: 25.0855
+  type: 'test'
+  ...
+# Subtest: two consecutive empty batches each publish their own no_targets event
+ok 10 - two consecutive empty batches each publish their own no_targets event
+  ---
+  duration_ms: 1.57175
+  type: 'test'
+  ...
+# [Ghost Map] Job queue started
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start cannot replace the first batch between its last result and its finish event
+ok 11 - Start cannot replace the first batch between its last result and its finish event
+  ---
+  duration_ms: 2.906
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# Subtest: Start during a live dispatch delay keeps the original batch and cadence
+ok 12 - Start during a live dispatch delay keeps the original batch and cadence
+  ---
+  duration_ms: 9.91475
+  type: 'test'
+  ...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# [Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+# [Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=5
+# [Ghost Map] Job queue started
+# [Ghost Map] Job job_1700000000000_l8dqei8i5 failed: permanent
+# [Ghost Map] Job job_1700000000000_95zm4thxy failed: permanent
+# [Ghost Map] Job job_1700000000000_3rhcsqihf failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# Subtest: Start recovers pending work when isProcessing is stale and no worker owns dispatch
+ok 13 - Start recovers pending work when isProcessing is stale and no worker owns dispatch
+  ---
+  duration_ms: 0.816791
+  type: 'test'
+  ...
+# [Ghost Map] Job job_1700000000000_88zlsk4p7 failed: permanent
+# [Ghost Map] Job job_1700000000000_0o4haihoj failed: permanent
+# [Ghost Map] Job job_1700000000000_0o4haihoj failed: permanent
+# [Ghost Map] Job job_1700000000000_88zlsk4p7 failed: permanent
+# [Ghost Map] Job job_1700000000000_3rhcsqihf failed: permanent
+# [Ghost Map] Job job_1700000000000_95zm4thxy failed: permanent
+# [Ghost Map] Job job_1700000000000_l8dqei8i5 failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_l8dqei8i5 failed: permanent
+# [Ghost Map] Job job_1700000000000_95zm4thxy failed: permanent
+# [Ghost Map] Job job_1700000000000_3rhcsqihf failed: permanent
+# [Ghost Map] Job job_1700000000000_88zlsk4p7 failed: permanent
+# [Ghost Map] Job job_1700000000000_0o4haihoj failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 15s
+# [Ghost Map] Job job_1700000000000_0o4haihoj failed: permanent
+# [Ghost Map] Job job_1700000000000_0o4haihoj failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_88zlsk4p7 failed: permanent
+# [Ghost Map] Job job_1700000000000_88zlsk4p7 failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_3rhcsqihf failed: permanent
+# [Ghost Map] Job job_1700000000000_3rhcsqihf failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_95zm4thxy failed: permanent
+# [Ghost Map] Job job_1700000000000_95zm4thxy failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_l8dqei8i5 failed: permanent
+# [Ghost Map] Job job_1700000000000_l8dqei8i5 failed permanently after 4 attempts
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 5 → 4 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 4 → 3 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 3 → 2 (low success rate (53.8%))
+# [Ghost Map] [AutoScaler] 📉 Scaling DOWN: 2 → 1 (low success rate (53.8%))
+# [Ghost Map] Job job_1700000000000_rcoty2rxv failed: permanent
+# [Ghost Map] Job job_1700000000000_rcoty2rxv failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_rcoty2rxv failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_rcoty2rxv failed: permanent
+# [Ghost Map] Job job_1700000000000_rcoty2rxv failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_3dn1kto0c failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_3dn1kto0c failed: permanent
+# [Ghost Map] Job job_1700000000000_3dn1kto0c failed: permanent
+# [Ghost Map] Job job_1700000000000_3dn1kto0c failed: permanent
+# [Ghost Map] Job job_1700000000000_3dn1kto0c failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_o4qtra77l failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_o4qtra77l failed: permanent
+# [Ghost Map] [QUEUE] Burst limit reached, cooling down for 14s
+# [Ghost Map] Job job_1700000000000_o4qtra77l failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_o4qtra77l failed: permanent
+# [Ghost Map] Job job_1700000000000_o4qtra77l failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_5pkeej9gw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] Job job_1700000000000_5pkeej9gw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job job_1700000000000_5pkeej9gw failed: permanent
+# [Ghost Map] Job job_1700000000000_5pkeej9gw failed: permanent
+# [Ghost Map] Job job_1700000000000_5pkeej9gw failed permanently after 4 attempts
+# [Ghost Map] Job job_1700000000000_gqapzkggw failed: permanent
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 1/3 in 10ms
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 2/3 in 10ms
+# [Ghost Map] Job job_1700000000000_gqapzkggw failed: permanent
+# [Ghost Map] Job job_1700000000000_gqapzkggw failed: permanent
+# [Ghost Map] Job job_1700000000000_gqapzkggw failed: permanent
+# [Ghost Map] Job job_1700000000000_gqapzkggw failed permanently after 4 attempts
+# [Ghost Map] Circuit breaker opened due to consecutive failures
+# [Ghost Map] [Retry] 🔄 Job job_17000000... retry 3/3 in 10ms
+# [Ghost Map] Job queue started
+# [Ghost Map] Circuit breaker cooling period over. Resuming...
+# [Ghost Map] Job queue stopped
+# [Ghost Map] [JobQueue] 💾 Shutdown complete (saved: 0 jobs)
+# Subtest: the last permanent failure holds new batches only until the idle circuit expires
+ok 14 - the last permanent failure holds new batches only until the idle circuit expires
+  ---
+  duration_ms: 67.461833
+  type: 'test'
+  ...
+# ━━━ Load: ui/sidepanel.js headless ━━━
+#   ✅ m16a ui/sidepanel.js imports headless
+# ━━━ Scenario 1: SW idle ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16b statusText NOT flipped to Extracting
+#   ✅ m16c Start Extraction button stays enabled
+#   ✅ m16d no error boundary triggered
+#   ✅ m16e zero raw chrome.runtime.sendMessage calls (B10-3)
+# ━━━ Scenario 2: MESSAGE_TIMEOUT ⇒ UI Idle, init resolves ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Failed to load stats: Error: MESSAGE_TIMEOUT: Background not responding
+#     at get_stats (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/tests/run-m16-sidepanel-run-resync-node.mjs:264:30)
+#     at sendMessageWithTimeout (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/tests/run-m16-sidepanel-run-resync-node.mjs:176:38)
+#     at loadStats (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/ui/sidepanel.js:851:13)
+#     at initialize (/private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/ui/sidepanel.js:265:15)
+#     at fireInit (file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/tests/run-m16-sidepanel-run-resync-node.mjs:238:45)
+#     at file:///private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/tmp7kla73bv/tests/run-m16-sidepanel-run-resync-node.mjs:268:7
+# [GhostMap] Email run-state resync failed (defaulting to Idle): MESSAGE_TIMEOUT: Background not responding
+# [GhostMap] Sidepanel initialized
+#   ✅ m16f initialize() resolved despite timeout (no hang)
+#   ✅ m16g UI stays Idle on timeout
+#   ✅ m16h Start button still enabled on timeout
+#   ✅ m16i error boundary NOT triggered by resync timeout
+#   ✅ m16j message listener still registered (init completed past the resync)
+# ━━━ Scenario 3: paused queue (user Stop) ⇒ UI Idle ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16k paused run NOT resynced as active
+#   ✅ m16l Start button stays enabled while paused
+# ━━━ Scenario 4: ACTIVE run ⇒ UI shows Extracting (M16 core) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16m statusText resynced to Extracting
+#   ✅ m16n Start Extraction button disabled (no duplicate start)
+#   ✅ m16o Stop button enabled
+#   ✅ m16p progress label shows the run
+#   ✅ m16q shimmer active
+#   ✅ m16r resync call uses an explicit bounded timeout (< 15s wrapper default)
+#   ✅ m16s resync settles BEFORE handleBackgroundMessage registration (no stale-overwrite window)
+# ━━━ Scenario 5: fresher push wins over resync ━━━
+#   ✅ m16t background listener captured
+# [GhostMap] Received message: email_scraping_finished
+#   ✅ m16u push flipped UI back to Idle
+#   ✅ m16v Start button re-enabled by push
+#   ✅ m16w Idle state NOT overwritten by stale resync afterwards
+# ━━━ Scenario 6: backoff-only ⇒ active (R2) ━━━
+# [GhostMap] Initializing sidepanel v9.0.1...
+# [IO7] URL Import handlers initialized
+# [GhostMap] Sidepanel initialized
+#   ✅ m16x backoff-only run resynced as Extracting
+#   ✅ m16y Start button disabled during backoff window
+# ━━━ Static pins: ui/sidepanel.js + SW routing ━━━
+#   ✅ m16z SW routes get_queue_status as a pure query (getEmailQueueStatus())
+#   ✅ m16aa sidepanel resync considers backoff (R2-F1)
+#   ✅ m16ab sidepanel resync respects isPaused (user Stop must stay Idle)
+#   ✅ m16ac initialize() awaits the resync BEFORE registering handleBackgroundMessage
+#   ✅ m16ad zero raw `await chrome.runtime.sendMessage(` introduced (B10-3 intact)
+# ────────────────────────────────
+# Passed: 30  Failed: 0
+# ────────────────────────────────
+# Subtest: tests/run-m16-sidepanel-run-resync-node.mjs
+ok 2 - tests/run-m16-sidepanel-run-resync-node.mjs
+  ---
+  duration_ms: 71.1655
+  type: 'test'
+  ...
+#   ✅ sorgente reale di startEmailScraping estratto da background/index.js
+# ━━━ S6: doppio start_email_scraping nella finestra TOCTOU ━━━
+# Test 1: secondo/terzo start durante la query DB del primo → single-flight
+#   ✅ primo start parte davvero
+#   ✅ primo start conta i 2 target validi
+#   ✅ secondo start (stesso tick) respinto already_running (S6 CORE)
+#   ✅ terzo start (tick dopo, DB ancora in volo) respinto already_running
+#   ✅ risposta already_running porta pending/active numerici (shape convenzionale)
+#   ✅ addJobsInBatches chiamato UNA SOLA volta (niente job duplicati)
+#   ✅ l'unica accodata copre entrambi i business
+# Test 2: dopo lo start il testimone passa alla guardia queue-status
+#   ✅ coda occupata → already_running (guardia esistente, non regredita)
+#   ✅ riporta i pending reali
+#   ✅ coda svuotata → nuovo start consentito (flag rilasciato dopo il successo)
+#   ✅ nessun addJobsInBatches dal tentativo respinto
+# Test 2b: coda pending senza worker → resumed senza query DB
+#   ✅ pending-only queue returns resumed
+#   ✅ forceRestartWorkers called once
+#   ✅ resume does not query businesses
+#   ✅ resume does not enqueue duplicate jobs
+#   ✅ resume re-arms email keepalive
+#   ✅ resume re-arms phase-2 heartbeat
+# Test 3: DB throw a metà start → throw onesto e flag rilasciato
+#   ✅ lo start fallito rilancia l'errore reale (mai mascherato da already_running)
+#   ✅ start successivo al fallimento parte (flag rilasciato dal finally)
+# Test 4: 0 candidati → no_targets, finestra riaperta per lo start dopo
+#   ✅ 0 candidati → status no_targets
+#   ✅ broadcast email_scraping_finished emesso
+#   ✅ nessun job accodato
+#   ✅ start successivo consentito (flag rilasciato sul percorso no_targets)
+# Test 5: struttura della guardia nel sorgente reale
+#   ✅ dichiarazione module-level `let _emailStartInFlight` presente in index.js
+#   ✅ la guardia è testata PRIMA del primo await reale (check sincrono)
+#   ✅ il flag è armato PRIMA del primo await reale (set sincrono, stesso tick del check)
+#   ✅ rilascio garantito in finally su ogni percorso d'uscita
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Results: 28 passed, 0 failed
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Subtest: tests/run-s6-email-start-single-flight-node.mjs
+ok 3 - tests/run-s6-email-start-single-flight-node.mjs
+  ---
+  duration_ms: 84.892708
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 363.426292

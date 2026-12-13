@@ -1,0 +1,40 @@
+v22.22.1
+{"event":"natural","completed":1,"active":0,"pending":0,"backoff":0,"isProcessing":false,"progress":[1],"finishEvents":0,"releases":[],"heartbeatLive":true,"afterIdle":["phase2_heartbeat"]}
+{"event":"maxConcurrent","configured":1,"initial":1,"afterSuccesses":5,"desired":2,"ceiling":5,"parallel":2}
+{"event":"rate","defaultMean":1200,"requestedPerMinute":2,"configuredMeanMs":30000,"dispatchMs":[0,5001,10003]}
+queue exit=0
+{"event":"runtime","scenario":"website race","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"before-results","progress":"3 / 3","percent":"100%","running":true,"withSite":0,"unresolved":3}
+{"event":"while-waiting","alert":"Deleted 1 old businesses","titles":["Control","Update"],"update":"duplicate","website":"https://new.example"}
+{"event":"after-reload","stats":{"processed":3,"found":3,"errors":0,"blocked":0},"rows":[{"name":"Control","website":"https://control.example"},{"name":"Delete","website":"https://returned.example"},{"name":"Update","website":"https://old.example","phone":"fixture-2"}]}
+{"event":"runtime","scenario":"website abort","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"aborted","input":25,"stats":{"processed":0,"found":0,"errors":15,"blocked":0},"calls":15,"abortNotice":true,"finished":{"processed":0,"found":0,"errors":15,"blocked":0},"toasts":[["toast success","✓ Website extraction complete: 0 found"]],"activities":["⚠ Unknown action: website_extraction_progress warn now","✓ Website extraction +0 now","⚠ Unknown action: website_extraction_progress warn now","⚠ Unknown action: website_extraction_progress warn now","⚠ Unknown action: website_extraction_progress warn now"]}
+websites exit=0
+{"event":"runtime","scenario":"website startup","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"restart","control":{"processed":0,"found":0,"errors":0,"blocked":0},"firstStatus":"error","hasError":true,"faults":1,"next":{"status":"already_running","processed":0,"found":0,"errors":0,"blocked":0},"status":{"isRunning":false,"isPaused":false}}
+{"event":"ui","disabled":true,"text":"Extracting...","toast":"Website extraction already in progress"}
+startup exit=0
+{"event":"runtime","scenario":"preferences","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"initial","display":[12,1,30],"valid":[true,true,true],"saved":{"maxConcurrent":1,"rateLimit":12,"timeout":30}}
+{"event":"reopened","display":[12,4,30],"valid":[true,true,true],"saved":{"maxConcurrent":1,"rateLimit":12,"timeout":30}}
+{"event":"save-timeout-only","display":[12,4,45],"valid":[true,true,true],"saved":{"maxConcurrent":4,"rateLimit":12,"timeout":45},"live":4,"ceiling":5}
+{"event":"invalid-after-reload","display":[12,8,45],"valid":[true,false,true],"saved":{"maxConcurrent":8,"rateLimit":12,"timeout":45},"live":5}
+{"event":"runtime","scenario":"quality","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"no-attempt","pending":1,"scraped":0,"text":"✅\n                No failed businesses - all scraping successful!"}
+{"event":"quality","before":{"score":"30%","label":"Needs Improvement","email":"0","phone":"0","total":"1","website":"1"},"live":{"score":"30%","label":"Needs Improvement","email":"1","phone":"1","total":"2","website":"2"},"reopened":{"score":"65%","label":"Good Quality","email":"1","phone":"1","total":"2","website":"2"}}
+{"event":"runtime","scenario":"failed export","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"failed-links","links":[{"title":"Skipped","site":"https://box.com.example","maps":"https://www.google.com/maps/place/Skipped?cid=0x5%3A0x6","target":"www.google.com"},{"title":"one.example","site":"https://one.example","maps":"https://import://one.example/2c0a6246","target":"import"}]}
+{"event":"skipped-reason","main":"skipped_invalid_url","failed":"Scraped but no email found"}
+{"event":"read-failure","loaded":"2","status":"error","error":"fixture read unavailable","dialog":"No failed businesses to export"}
+panel exit=0
+{"event":"runtime","scenario":"API and identity","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"same-place","acks":["saved","duplicate","saved","saved"],"keys":["https://www.google.com/maps/place/Studio%20Alpha?cid=0xab%3A0xcd","https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xcd","https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xef"],"stored":3,"csv":3,"icp":2}
+{"event":"zero","db":[0,0,0],"json":[0,0,0],"csv":["","",""]}
+{"event":"email-filter","yes":[["Clean","team@one.example","success"],["Filtered","","no_email"]],"no":[["Empty","","no_email"]],"csvYes":[["Clean","team@one.example","success"],["Filtered","","no_email"]],"uniqueEmails":1}
+{"event":"controls","pages":[[["Clean"],true],[["Filtered"],false],[[],false]],"apiCsv":6,"uiCsv":6,"sameCells":true,"columns":57,"nonZero":"17"}
+data exit=0
+{"event":"broken-cid","exit":0,"key":"0x1:0x2","badKey":"0x1:0x2","geoKey":"0x1:0x2","merged":1,"contestedTitle":true,"name":"Alpha","mail":"box@beta.example","geoAssigned":"Local BO"}
+{"event":"old-province","exit":0,"inMain":["A"],"removed":["B"],"files":["BO-Bologna.csv","RN-Rimini.csv"],"split":["A","B"]}
+{"event":"cached-outage","exit":0,"first":{"calls":3,"queued":1,"verdict":"inconclusive","form":"","stage":"SCORED","score":"20","tier":"B","letters":1},"again":{"calls":0,"queued":0,"verdict":"inconclusive","form":"","stage":"SCORED","score":"20","tier":"B","letters":1},"control":{"calls":1,"queued":1,"verdict":"reject_identity","form":"","stage":"REJECTED","score":"20","tier":"D","letters":0}}
+{"event":"form-suffix","exit":0,"suffix":{"verdict":"identity_confirmed","form":"SPA","stage":"SCORED","score":"20","tier":"B","letters":1},"other":{"verdict":"identity_confirmed","form":"ASSOC","stage":"SCORED","score":"15","tier":"C","letters":0}}
+icp exit=0

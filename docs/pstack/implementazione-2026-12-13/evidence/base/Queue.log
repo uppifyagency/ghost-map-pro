@@ -1,0 +1,23 @@
+[Ghost Map] [DEBUG] [JobQueue] testMode enabled outside of test environment - delays will be disabled
+[Ghost Map] [AutoScaler] 🎚️ Initialized: min=1, max=5, initial=3
+[Ghost Map] [JobQueue] 🚀 Initialized with Crawlee features: sameDomainDelay=2000ms, backoffMax=30000ms
+[Ghost Map] [JobQueue] 🎚️ AutoScaler enabled: min=1, max=5, initial=3
+[Ghost Map] [DEBUG] [JobQueue] Registered job type: email_scrape
+[Ghost Map] [DEBUG] [JobQueue] Typed job job_1797161301234_9qcdhmfuq added (type: email_scrape)
+[Ghost Map] Job queue started
+[Ghost Map] [DEBUG] [QUEUE] Waiting 0ms before next job (Gaussian jitter)
+[Ghost Map] [DEBUG] Executing job job_1797161301234_9qcdhmfuq (attempt 1/2)
+1. Dispatch
+[Ghost Map] Job job_1797161301234_9qcdhmfuq failed: transient
+[Ghost Map] [Retry] 🔄 Job job_17971613... retry 1/1 in 500ms
+2. Fail / storage pending
+[Ghost Map] [JobQueue] Cancellation requested
+[Ghost Map] Job queue paused
+3. Pause
+4. LoopExit
+[Ghost Map] [QUEUE] Last job completed, triggering queue empty callback
+[GhostMap] Received message: email_scraping_finished
+5. Arm {"pending":0,"active":0,"backoff":1,"isPaused":true,"toasts":[{"message":"✓ Email extraction complete: 0 emails found","type":"success"}]}
+After timer, pending = 1
+[Ghost Map] Job queue stopped
+[Ghost Map] Job queue cleared (queue + pending timers)

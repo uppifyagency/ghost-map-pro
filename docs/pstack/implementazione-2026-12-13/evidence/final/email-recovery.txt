@@ -1,0 +1,14 @@
+v22.22.1 Chrome/131.0.6778.204
+parked { bytes: 572, calls: 0 }
+v22.22.1 Chrome/131.0.6778.204
+before result 0 1 1 99d54ea4-a257-456e-93af-5062bea7a0fd
+restart {
+  calls: 1,
+  ends: 1,
+  processed: 1,
+  total: 1,
+  email: 'info@acmerecovery.it'
+}
+parked { bytes: 572, calls: 1 }
+v22.22.1 Chrome/131.0.6778.204
+clear, reimport, restart { calls: 0, ends: [] }

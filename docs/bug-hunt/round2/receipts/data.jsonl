@@ -1,0 +1,5 @@
+{"event":"runtime","scenario":"API and identity","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"same-place","acks":["saved","duplicate","saved","saved"],"keys":["https://www.google.com/maps/place/Studio%20Alpha?cid=0xab%3A0xcd","https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xcd","https://www.google.com/maps/place/Studio+Alpha?cid=0xab%3A0xef"],"stored":3,"csv":3,"icp":2}
+{"event":"zero","db":[0,0,0],"json":[0,0,0],"csv":["","",""]}
+{"event":"email-filter","yes":[["Clean","team@one.example","success"],["Filtered","","no_email"]],"no":[["Empty","","no_email"]],"csvYes":[["Clean","team@one.example","success"],["Filtered","","no_email"]],"uniqueEmails":1}
+{"event":"controls","pages":[[["Clean"],true],[["Filtered"],false],[[],false]],"apiCsv":6,"uiCsv":6,"sameCells":true,"columns":57,"nonZero":"17"}

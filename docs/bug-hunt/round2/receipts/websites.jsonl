@@ -1,0 +1,6 @@
+{"event":"runtime","scenario":"website race","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"before-results","progress":"3 / 3","percent":"100%","running":true,"withSite":0,"unresolved":3}
+{"event":"while-waiting","alert":"Deleted 1 old businesses","titles":["Control","Update"],"update":"duplicate","website":"https://new.example"}
+{"event":"after-reload","stats":{"processed":3,"found":3,"errors":0,"blocked":0},"rows":[{"name":"Control","website":"https://control.example"},{"name":"Delete","website":"https://returned.example"},{"name":"Update","website":"https://old.example","phone":"fixture-2"}]}
+{"event":"runtime","scenario":"website abort","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"aborted","input":25,"stats":{"processed":0,"found":0,"errors":15,"blocked":0},"calls":15,"abortNotice":true,"finished":{"processed":0,"found":0,"errors":15,"blocked":0},"toasts":[["toast success","✓ Website extraction complete: 0 found"]],"activities":["⚠ Unknown action: website_extraction_progress warn now","✓ Website extraction +0 now","⚠ Unknown action: website_extraction_progress warn now","⚠ Unknown action: website_extraction_progress warn now","⚠ Unknown action: website_extraction_progress warn now"]}

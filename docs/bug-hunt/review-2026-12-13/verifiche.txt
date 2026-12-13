@@ -1,0 +1,89 @@
+--- base.log ---
+SUITE: 170/174 passed, 4 failed
+Failing runners:
+  - tests/run-w2-order-online-creditcards-node.mjs (exit 1)
+  - tests/run-watcher-index-fallback-node.mjs (exit 1)
+  - tests/runtime/run-detail-fetcher-replay-node.mjs (exit 1)
+  - tests/runtime/run-watcher-replay-node.mjs (exit 1)
+
+--- post.log ---
+SUITE: 172/176 passed, 4 failed
+Failing runners:
+  - tests/run-w2-order-online-creditcards-node.mjs (exit 1)
+  - tests/run-watcher-index-fallback-node.mjs (exit 1)
+  - tests/runtime/run-detail-fetcher-replay-node.mjs (exit 1)
+  - tests/runtime/run-watcher-replay-node.mjs (exit 1)
+
+--- oldtests.log ---
+SUITE: 162/174 passed, 12 failed
+Failing runners:
+  - tests/run-census-dead-code-node.mjs (exit 1)
+  - tests/run-debt-csv1-detail-fields-node.mjs (exit 1)
+  - tests/run-email-scraper-no-robots-gate-node.mjs (exit 1)
+  - tests/run-export-api-cell-safety-e1-e3-e5-node.mjs (exit 1)
+  - tests/run-m17-honesty-quartet-node.mjs (exit 1)
+  - tests/run-r2-keepalive-backoff-resume-node.mjs (exit 1)
+  - tests/run-s6-email-start-single-flight-node.mjs (exit 1)
+  - tests/run-w2-order-online-creditcards-node.mjs (exit 1)
+  - tests/run-watcher-index-fallback-node.mjs (exit 1)
+  - tests/run-wave4-cleanup-node.mjs (exit 1)
+  - tests/runtime/run-detail-fetcher-replay-node.mjs (exit 1)
+  - tests/runtime/run-watcher-replay-node.mjs (exit 1)
+
+--- old-exceptions ---
+tests/run-census-dead-code-node.mjs
+  FAIL: NON-REGRESSION: resetAll still resets website extraction state inline (M7-MISS7 behavior kept)
+  FAIL: the 9 audit @deprecated annotations survive (got 8)
+tests/run-debt-csv1-detail-fields-node.mjs
+  ❌ zero-reviews row: historical 0 → empty cell, detail 777 NOT surfaced: expected "", got "0"
+tests/run-email-scraper-no-robots-gate-node.mjs
+  ❌ page email result is returned
+  ❌ page email result is persisted
+tests/run-export-api-cell-safety-e1-e3-e5-node.mjs
+  ❌ Reviews cell routed through escapeCsv — expected escapeCsv(b.reviews || '') in generateCSV
+tests/run-m17-honesty-quartet-node.mjs
+ReferenceError: pendingStart is not defined
+tests/run-r2-keepalive-backoff-resume-node.mjs
+ReferenceError: _startPhase2Heartbeat is not defined
+tests/run-s6-email-start-single-flight-node.mjs
+ReferenceError: failedEmailJobs is not defined
+tests/run-w2-order-online-creditcards-node.mjs
+Error: ENOENT: no such file or directory, open '<review-tmp>/oldtests/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+tests/run-watcher-index-fallback-node.mjs
+Error: ENOENT: no such file or directory, open '<review-tmp>/oldtests/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+tests/run-wave4-cleanup-node.mjs
+  ❌ dataMatch branch extracted
+tests/runtime/run-detail-fetcher-replay-node.mjs
+Error: ENOENT: no such file or directory, open '<review-tmp>/oldtests/tests/runtime/fixtures/preview-place-san-giorgio-2026-05-29.json'
+tests/runtime/run-watcher-replay-node.mjs
+Error: ENOENT: no such file or directory, open '<review-tmp>/oldtests/tests/runtime/fixtures/maps-jspb-pizzerie-milano-2026-05-29.json'
+
+--- baselint.log ---
+
+✖ 42 problems (0 errors, 42 warnings)
+  0 errors and 5 warnings potentially fixable with the `--fix` option.
+
+--- postlint.log ---
+
+✖ 41 problems (0 errors, 41 warnings)
+  0 errors and 5 warnings potentially fixable with the `--fix` option.
+
+--- chrome-status ---
+flow 0
+quota 0
+partial 0
+cleanup 0
+skip 0
+finished 0
+settings 0
+quality 0
+failed 0
+data 0
+websites 0
+startup 0
+e2e 0
+
+--- e2e.log ---
+CID migration, concurrent discovery and separate locations passed
+Email pause, explicit resume, mailto boundaries and final counts passed
+

@@ -1,0 +1,58 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 6864342429614553339 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 13304] (Mac OS X 27.0 aarch64, Eclipse Adoptium 25.0.5 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/tmp/ghost-queue.bLlBljcF/Extraction/Extraction.tla
+Parsing file /private/var/folders/xx/2vqnykrx5_zbgnl1t94mtt9c0000gn/T/statechart-zlVszR/statechart-5sp3om/tmp-verdict-1/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Extraction
+Starting... (2026-12-12 19:04:47)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-12 19:04:47.
+Error: Invariant PauseSurvivesWake is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ paused = FALSE
+/\ fault = FALSE
+/\ status = "pending"
+/\ phase = "sites"
+/\ email = FALSE
+/\ intent = "go"
+
+State 2: <Pause line 7, col 10 to line 9, col 50 of module Extraction>
+/\ paused = TRUE
+/\ fault = FALSE
+/\ status = "pending"
+/\ phase = "sites"
+/\ email = FALSE
+/\ intent = "pause"
+
+State 3: <Evict line 16, col 10 to line 17, col 58 of module Extraction>
+/\ paused = TRUE
+/\ fault = FALSE
+/\ status = "pending"
+/\ phase = "sleep"
+/\ email = FALSE
+/\ intent = "pause"
+
+State 4: <Wake line 18, col 9 to line 20, col 50 of module Extraction>
+/\ paused = FALSE
+/\ fault = FALSE
+/\ status = "pending"
+/\ phase = "sites"
+/\ email = FALSE
+/\ intent = "pause"
+
+State 5: <Popup line 23, col 10 to line 24, col 78 of module Extraction>
+/\ paused = FALSE
+/\ fault = FALSE
+/\ status = "pending"
+/\ phase = "popup"
+/\ email = FALSE
+/\ intent = "pause"
+
+21 states generated, 14 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 4).
+Finished in 00s at (2026-12-12 19:04:47)
+

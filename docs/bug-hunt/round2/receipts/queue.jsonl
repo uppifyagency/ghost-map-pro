@@ -1,0 +1,3 @@
+{"event":"natural","completed":1,"active":0,"pending":0,"backoff":0,"isProcessing":false,"progress":[1],"finishEvents":0,"releases":[],"heartbeatLive":true,"afterIdle":["phase2_heartbeat"]}
+{"event":"maxConcurrent","configured":1,"initial":1,"afterSuccesses":5,"desired":2,"ceiling":5,"parallel":2}
+{"event":"rate","defaultMean":1200,"requestedPerMinute":2,"configuredMeanMs":30000,"dispatchMs":[0,5002,10001]}

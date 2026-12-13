@@ -1,0 +1,42 @@
+[
+  [
+    "UNCHANGED <<a,b,mode,credit,producer,notices>>",
+    "credit' = credit + 1 /\\ UNCHANGED <<a,b,mode,producer,notices>>",
+    "SingleAccounting"
+  ],
+  [
+    "subscribed |-> TRUE",
+    "subscribed |-> FALSE",
+    "IdleAfterFinish"
+  ],
+  [
+    "IF data.cleared THEN @ ELSE data.inFlight",
+    "data.inFlight",
+    "ClearWins"
+  ],
+  [
+    "!.total = data.local]",
+    "!.total = data.total]",
+    "RestoreTotal"
+  ],
+  [
+    "!.queued = data.ready",
+    "!.queued = IF data.failed > 0 THEN 0 ELSE data.ready",
+    "PartialRetry"
+  ],
+  [
+    "visible |-> \"no_targets\"",
+    "visible |-> \"waiting\"",
+    "NoTargets"
+  ],
+  [
+    "notices = 0 /\\ notices'",
+    "notices < 2 /\\ notices'",
+    "OneFinish"
+  ],
+  [
+    "mode = \"running\" /\\ a \\in Final",
+    "((mode = \"running\" /\\ a \\in Final) \\/ (mode = \"paused\" /\\ a = \"timer\"))",
+    "NoPrematureFinish"
+  ]
+]

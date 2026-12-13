@@ -1,0 +1,38 @@
+---
+title: "Opportuni e configurazione effettiva"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks EnabledHonored
+    lg1: Path to the EnabledHonored bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Disattivata
+  s1: Snapshot richiesto
+  s2: Abilitata senza token
+  s3: Disattivata con token
+  s4: Righe disponibili
+  s5: Abilitata con token
+  s6: Sincronizzazione disattivata
+  s7: Ignorata anche se abilitata
+  [*] --> s0
+  s0 --> s1: richiedi lo snapshot
+  s0 --> s2: abiliti la sincronizzazione
+  s0 --> s3: salvi un token di prova
+  s1 --> s4: il servizio recupera le righe
+  s2 --> s1: richiedi lo snapshot
+  s2 --> s5: salvi un token di prova
+  s3 --> s1: richiedi lo snapshot
+  s3 --> s5: abiliti la sincronizzazione
+  s4 --> s6: legge la configurazione effettiva
+  s5 --> s1: richiedi lo snapshot
+  s4 --> s7: legge la configurazione effettiva
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s7 breaks
+  class s7 bugPath

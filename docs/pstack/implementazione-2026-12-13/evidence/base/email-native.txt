@@ -1,0 +1,23 @@
+{"event":"runtime","scenario":"email Stop and Resume","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+{"event":"pause","pending":0,"paused":true,"label":"Start Extraction"}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+0 !== 1
+
+    at file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/implementazione-2026-12-13/email-native.mjs:39:10
+    at async fixture (file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/bug-hunt/round2/chrome.mjs:58:9)
+    at async file:///Users/vladvrinceanu/Desktop/ghost-map-pro/docs/pstack/implementazione-2026-12-13/email-native.mjs:6:1 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 0,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.1

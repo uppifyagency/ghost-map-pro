@@ -1,0 +1,6 @@
+{"event":"runtime","scenario":"null previous vs clear","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"native","tab":null,"panels":1}
+{"event":"captured","n":354,"calls":[],"ends":[]}
+{"event":"clear","status":"success","message":"Factory reset complete. Extension is now fresh."}
+{"event":"retry","success":false,"error":"Retry cancelled"}
+{"event":"result","trace":{"n":2002,"calls":[],"ends":[]},"rows":[{"timestamp":1797164982935,"emailScraped":true,"title":"new","website":"https://zz.example","scrapeError":"failure","googleMapsUrl":"import://zz.example/1","hasWebsite":1}],"status":{"pending":0,"queued":0,"active":0,"backoff":0,"failed":0,"isProcessing":false,"dispatchOwned":false,"isPaused":false,"pauseReason":null,"circuitOpen":false,"burstCount":0,"burstLimit":15,"stats":{"processed":0,"succeeded":0,"failed":0,"retried":0,"dedupSkipped":0}}}

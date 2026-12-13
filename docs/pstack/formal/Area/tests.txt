@@ -1,0 +1,18 @@
+tests/run-area-search-idle-guards-as02-as03-node.mjs exit=0
+
+=== SUMMARY: 10 passed, 0 failed ===
+tests/run-area-search-turbo-state-persistence-node.mjs exit=0
+Results: 30 passed, 0 failed
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tests/run-area-search-orphan-cleanup-as01-node.mjs exit=0
+
+=== SUMMARY: 11 passed, 0 failed ===
+tests/run-area-search-yield-verdict-node.mjs exit=0
+
+=== RESULT ===  passed=15  failed=0
+tests/run-area-search-geocode-node.mjs exit=0
+
+=== RESULT ===  passed=10  failed=0
+tests/run-area-search-tiling-strict-bounds-node.mjs exit=0
+
+20/20 checks passed

@@ -1,0 +1,48 @@
+---
+title: "Svuotamento e ripristino"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks TruthfulToast
+    lg1: Path to the TruthfulToast bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Dati presenti
+  s1: Annullato
+  s2: Seconda conferma
+  s3: Richiesta inviata
+  s4: Aziende rimosse
+  s5: Svuotamento fallito
+  s6: Richiesta respinta
+  s7: Arresto dei job
+  s8: Pulizia archivio
+  s9: Successo annunciato con dati presenti
+  s10: Rimozione database
+  s11: Pulizia preferenze
+  s12: Errore locale
+  s13: Riapertura tentata
+  s14: Pulizia non confermata
+  s15: Reset riuscito
+  [*] --> s0
+  s0 --> s1: annulli
+  s0 --> s2: scegli di svuotare i dati
+  s0 --> s3: confermi il reset
+  s2 --> s4: confermi con DELETE ALL
+  s2 --> s5: confermi con DELETE ALL
+  s3 --> s6: il servizio verifica il contesto
+  s3 --> s7: il servizio verifica il contesto
+  s6 --> s9: il pannello mostra la conferma
+  s7 --> s8: si ferma la coda
+  s8 --> s10: si tenta lo svuotamento
+  s10 --> s11: si tenta la rimozione
+  s11 --> s12: si cancellano le preferenze
+  s11 --> s13: si cancellano le preferenze
+  s13 --> s14: si valuta il risultato
+  s13 --> s15: si valuta il risultato
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s3 bugPath
+  class s6 bugPath
+  class s9 breaks
+  class s9 bugPath

@@ -1,0 +1,2 @@
+{"event":"runtime","scenario":"mailto","node":"v22.22.1","chrome":"Chrome/131.0.6778.204","extension":"9.13.0"}
+{"event":"addresses","results":[{"email":"contatti@box.com.example","gap":"","actual":["contatti@box.com"]},{"email":"contatti@box.com.example","gap":" ","actual":["contatti@box.com"]},{"email":"contatti@alpha-studio.example","gap":"","actual":["contatti@alpha-studio.examplelorem","contatti@alpha-studio.example"]},{"email":"contatti@alpha-studio.example","gap":" ","actual":["contatti@alpha-studio.example"]}]}

@@ -1,0 +1,52 @@
+---
+title: "Worker MV3 e allarme condiviso"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Servizio" as r0 {
+      s0: Avvio o sospensione
+      s1: Pronto
+      [*] --> s0
+      s0 --> s1: inizializzazione riuscita
+      s1 --> s0: Chrome sospende il worker
+    }
+    --
+    state "Area" as r1 {
+      s2: Area ferma
+      s3: Ricerca attiva
+      [*] --> s2
+      s2 --> s3: avvii la ricerca [when Servizio is Pronto]
+      s3 --> s2: termina la ricerca [when Servizio is Pronto]
+    }
+    --
+    state "Email" as r2 {
+      s4: Coda vuota
+      s5: In corso
+      s6: Attesa retry
+      s7: Circuito aperto
+      s8: In pausa
+      [*] --> s4
+      s4 --> s5: avvii o riprendi [when Servizio is Pronto]
+      s5 --> s4: fermi o completi la coda [when Servizio is Pronto]
+      s5 --> s6: il servizio attende [when Servizio is Pronto]
+      s5 --> s7: il servizio attende [when Servizio is Pronto]
+      s5 --> s8: fermi o completi la coda [when Servizio is Pronto]
+      s6 --> s4: fermi o completi la coda [when Servizio is Pronto]
+      s6 --> s5: il servizio riprova [when Servizio is Pronto]
+      s6 --> s8: fermi o completi la coda [when Servizio is Pronto]
+      s7 --> s4: fermi o completi la coda [when Servizio is Pronto]
+      s7 --> s5: il servizio riprova [when Servizio is Pronto]
+      s7 --> s8: fermi o completi la coda [when Servizio is Pronto]
+      s8 --> s5: avvii o riprendi [when Servizio is Pronto]
+    }
+    --
+    state "Timer" as r3 {
+      s9: Spento
+      s10: Armato
+      [*] --> s9
+      s9 --> s10: avvii la ricerca or avvii o riprendi [when Servizio is Pronto]
+      s10 --> s9: termina la ricerca [when Servizio is Pronto and Area is Ricerca attiva and Email is one of Coda vuota, In pausa]
+      s10 --> s9: fermi o completi la coda [when Servizio is Pronto and Area is Area ferma and Email is none of Coda vuota, In pausa]
+    }
+  }
