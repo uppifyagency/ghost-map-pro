@@ -38,6 +38,12 @@ const _jqCircuitState = createSessionState('jobqueue_circuit.v1', {
     circuitOpenTime: null,
 });
 
+// The last job may trip the circuit without leaving a loop to arm a timer.
+// Status reads must not restart a paused queue. Dispatch resets the counters.
+function circuitCooldownElapsed(queue) {
+    return Date.now() - queue.circuitOpenTime >= CONFIG.errors.circuitBreakerTimeout;
+}
+
 export class JobQueue {
     // M4-MISS1: Maximum size for failedJobs array to prevent unbounded growth
     static MAX_FAILED_JOBS = 500;
@@ -316,7 +322,7 @@ export class JobQueue {
      * @returns {boolean} whether the worker loop was restarted
      */
     forceRestartWorkers() {
-        if (this.isPaused || this.circuitOpen || this._stoppedByCircuit) {
+        if (this.isPaused || this._stoppedByCircuit || (this.circuitOpen && !circuitCooldownElapsed(this))) {
             logger.warn('[QUEUE] Worker restart refused: queue is paused or circuit-open');
             return false;
         }
@@ -692,7 +698,7 @@ export class JobQueue {
             dispatchOwned: this.isProcessing && this.mutex.isLocked(),
             isPaused: this.isPaused,
             pauseReason: this.isPaused ? (this._stoppedByCircuit ? 'circuit' : 'user') : null,
-            circuitOpen: this.circuitOpen,
+            circuitOpen: this.circuitOpen && !circuitCooldownElapsed(this),
             burstCount: this.requestsInBurst,
             burstLimit: this.burstLimit,
             stats: { ...this.stats }
@@ -725,7 +731,7 @@ export class JobQueue {
                 while ((this.queue.length > 0 || this.activeJobs.size > 0) && !this.isPaused) {
                     // Check circuit breaker
                     if (this.circuitOpen) {
-                        if (Date.now() - this.circuitOpenTime > CONFIG.errors.circuitBreakerTimeout) {
+                        if (circuitCooldownElapsed(this)) {
                             logger.info('Circuit breaker cooling period over. Resuming...');
                             this.circuitOpen = false;
                             this.consecutiveFailures = 0;
