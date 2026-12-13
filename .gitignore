@@ -24,7 +24,6 @@ Thumbs.db
 
 # Node
 node_modules/
-package-lock.json
 npm-debug.log*
 
 # bug-hunter scan artifacts (reports, findings, threat models)

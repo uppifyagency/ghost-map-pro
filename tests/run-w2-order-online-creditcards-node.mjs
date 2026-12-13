@@ -44,7 +44,7 @@
  *   generateCSV new columns.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
@@ -52,6 +52,13 @@ import vm from 'node:vm';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WATCHER_SRC = join(__dirname, '..', 'content', 'gmb', 'maps-state-watcher.js');
 const FIXTURE = join(__dirname, 'runtime', 'fixtures', 'maps-jspb-pizzerie-milano-2026-05-29.json');
+
+// The fixture is a private Maps capture, gitignored (real businesses). Without
+// it this runner has nothing to replay: report SKIP (exit 77), not ENOENT.
+if (!existsSync(FIXTURE)) {
+    console.log(`SKIP: private fixture absent (${FIXTURE})`);
+    process.exit(77);
+}
 
 let passed = 0, failed = 0;
 function check(label, cond, hint = '') {

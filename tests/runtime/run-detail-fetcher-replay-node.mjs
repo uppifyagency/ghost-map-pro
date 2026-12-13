@@ -37,6 +37,13 @@ import vm from 'node:vm';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FETCHER_SRC = join(__dirname, '..', '..', 'content', 'gmb', 'detail-fetcher.js');
 const FIXTURE = join(__dirname, 'fixtures', 'preview-place-san-giorgio-2026-05-29.json');
+
+// The fixture is a private Maps capture, gitignored (real businesses). Without
+// it this runner has nothing to replay: report SKIP (exit 77), not ENOENT.
+if (!existsSync(FIXTURE)) {
+  console.log(`SKIP: private fixture absent (${FIXTURE})`);
+  process.exit(77);
+}
 const BASELINE = join(__dirname, 'detail-fetcher-baseline.json');
 
 let passed = 0, failed = 0;
