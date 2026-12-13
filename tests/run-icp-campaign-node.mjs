@@ -19,6 +19,7 @@ const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const SUITES = [
     'icp-geo-enrich.test.mjs',      // offline geo enrichment from the CID
+    'icp-cache-resume.test.mjs',    // JSONL recovery across producer restarts
     'icp-region-filter.test.mjs',   // provincial segmentation + border exclusion
     'icp-gate-audit.test.mjs',      // per-column fill rate + gate predicate
     'icp-province-matrix.test.mjs', // the nine Emilia-Romagna province configs

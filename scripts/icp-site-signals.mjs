@@ -47,9 +47,10 @@
  *   node scripts/icp-site-signals.mjs --in export.csv --sample 40 --seed 7
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+import { loadCache } from './icp-jsonl-cache.mjs';
 import { parseCsv, toCsv } from './icp-geo-enrich.mjs';
 
 const USAGE = `Usage: node scripts/icp-site-signals.mjs --in <csv> [options]
@@ -118,6 +119,17 @@ const MIN_MEASURABLE_BYTES = 2000;
  * pattern altogether — a non-2xx already reports itself.
  */
 const MARKER_WINDOW_BYTES = 12000;
+
+function failedPageClass(status) {
+    if (status === 403 || status === 429) return 'blocked';
+    if (status >= 500 && status < 600) return 'unavailable';
+    return 'no_answer';
+}
+
+// Older caches stored every unsuccessful HTTP response as no_answer.
+export function cachedPageClass(entry) {
+    return entry?.pageClass === 'no_answer' ? failedPageClass(entry.status) : entry?.pageClass;
+}
 
 /** `thin` is its own verdict: 900 bytes of HTML cannot disprove a pixel. */
 export function classifyPage(html, { bytes = null } = {}) {
@@ -389,19 +401,6 @@ export function stratifiedSample(entries, size, seed) {
     return picked;
 }
 
-function loadCache(cachePath) {
-    const byHost = new Map();
-    if (!existsSync(cachePath)) return byHost;
-    for (const line of readFileSync(cachePath, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-            const entry = JSON.parse(line);
-            if (entry?.host) byHost.set(entry.host, entry);
-        } catch { /* a half-written last line is expected after a kill */ }
-    }
-    return byHost;
-}
-
 export const SIGNAL_COLUMNS = ['Site Class', 'Page Class', 'Site Status', ...SIGNAL_RULES.map(r => `Sig ${r.key}`)];
 
 async function main() {
@@ -429,7 +428,8 @@ async function main() {
     }
     console.log(`distinct own domains ${classByHost.size}`);
 
-    const cache = loadCache(options.cache);
+    const { cache, append } = loadCache(options.cache, entry => entry?.host);
+    for (const entry of cache.values()) entry.pageClass = cachedPageClass(entry);
     /**
      * A domain that timed out once was cached as a failure and never asked
      * again, so a one-minute network blip became a permanent verdict on a real
@@ -448,7 +448,7 @@ async function main() {
             const entry = targets.shift();
             if (!entry) return;
             const result = await fetchSite(entry.url, { timeoutMs: options.timeoutMs, retries: options.retries });
-            const pageClass = result.ok ? classifyPage(result.html, { bytes: result.bytes }) : 'no_answer';
+            const pageClass = result.ok ? classifyPage(result.html, { bytes: result.bytes }) : failedPageClass(result.status);
             const record = {
                 host: entry.host,
                 url: entry.url,
@@ -461,7 +461,7 @@ async function main() {
                 signals: pageClass === 'measured' ? extractSignals(result.html) : null,
                 fetchedAt: new Date().toISOString().slice(0, 10)
             };
-            appendFileSync(options.cache, `${JSON.stringify(record)}\n`);
+            append(record);
             cache.set(entry.host, record);
             done += 1;
             if (done % 25 === 0) console.log(`  fetched ${done}`);
