@@ -30,6 +30,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { parseCsv } from '../scripts/icp-geo-enrich.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // ─── Self-contained fake IndexedDB (subset used by lib/db.js) ────────────────
@@ -98,7 +99,7 @@ globalThis.chrome = {
 // All three modules MUST resolve the same db.js instance → same fake store.
 const db = await import('../lib/db.js');
 const { exportData } = await import('../background/data-exporter.js');
-const { exportAsCSV, exportAsJSON, exportAsMarkdown } = await import('../lib/ExportAPI.js');
+const { queryBusinesses, exportAsCSV, exportAsJSON, exportAsMarkdown } = await import('../lib/ExportAPI.js');
 
 let passed = 0, failed = 0;
 const ok = (label, cond, hint = '') => {
@@ -200,6 +201,46 @@ ok('JSON export data has NO BOM', !json.data.startsWith(BOM));
 const md = await exportAsMarkdown({});
 ok('Markdown export unchanged: table shape intact, NO BOM',
     md.success === true && md.data.includes('| Title | Category |') && !md.data.startsWith(BOM));
+
+// BH34: a rejected address sorts first and must not consume a page slot.
+const fixtures = [
+    { title: 'A', email: 'a@two.example' },
+    { title: 'B', email: 'team@one.example' },
+    { title: 'C' },
+    { title: 'D', email: 'office@yourcompany.com; hello@four.example' },
+];
+for (const row of fixtures) {
+    await db.saveBusiness({ ...row, googleMapsUrl: `import://fixture.example/${row.title}`, category: 'BH34' });
+}
+const params = { category: 'BH34', sortBy: 'title', sortOrder: 'asc' };
+const stored = (await db.getBusinesses()).filter(b => b.category === 'BH34').sort((a, b) => a.title.localeCompare(b.title));
+eq('omitting hasEmail keeps every row', (await queryBusinesses(params)).data, stored);
+const first = await queryBusinesses({ ...params, hasEmail: true, limit: 1 });
+eq('first page skips the rejected address', first.data.map(b => b.title), ['B']);
+eq('pagination counts only exportable matches', first.pagination,
+    { total: 2, limit: 1, offset: 0, count: 1, hasMore: true, nextOffset: 1 });
+const second = await queryBusinesses({ ...params, hasEmail: true, limit: 1, offset: first.pagination.nextOffset });
+eq('second page preserves the stored mixed address list', second.data.map(b => b.email), [fixtures[3].email]);
+eq('second page is the last', second.pagination.nextOffset, null);
+
+for (const hasEmail of [true, false]) {
+    const filter = { ...params, hasEmail };
+    const expected = hasEmail ? [['B', 'team@one.example'], ['D', 'hello@four.example']] : [['A', ''], ['C', '']];
+    const query = await queryBusinesses(filter);
+    eq(`query hasEmail=${hasEmail} returns original records`, query.data,
+        stored.filter(b => expected.some(([title]) => title === b.title)));
+    const jsonRows = JSON.parse((await exportAsJSON(filter)).data).businesses;
+    eq(`JSON hasEmail=${hasEmail}`, jsonRows.map(b => [b.title, b.email]), expected);
+    const { header, rows } = parseCsv((await exportAsCSV(filter)).data);
+    eq(`CSV hasEmail=${hasEmail}`, rows.map(r => [r[0], r[header.indexOf('Email')]]), expected);
+    const table = await exportAsMarkdown(filter);
+    const cells = table.data.split('\n').filter(line => line.startsWith('| ')).slice(1)
+        .map(line => line.split('|').map(cell => cell.trim()));
+    eq(`Markdown hasEmail=${hasEmail}`, cells.map(r => [r[1], r[3]]),
+        expected.map(([title, email]) => [title, email || '-']));
+}
+const emails = await exportAsMarkdown({ ...params, hasEmail: true, emailsOnly: true, limit: 1 });
+eq('first Markdown page contains the first exportable email', emails.data.split('\n').at(-1), 'team@one.example');
 
 // ─── Source-pin: delegation, not a copy ──────────────────────────────────────
 const src = readFileSync(resolve(root, 'lib/ExportAPI.js'), 'utf8');

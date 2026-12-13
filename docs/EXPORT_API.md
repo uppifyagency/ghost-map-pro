@@ -89,7 +89,7 @@ Retrieve filtered, sorted, and paginated business data.
 |------|------|---------|-------------|
 | `limit` | `number` | `100` | Max results (1-1000) |
 | `offset` | `number` | `0` | Skip N results |
-| `hasEmail` | `boolean` | - | Filter by email presence |
+| `hasEmail` | `boolean` | - | Filter by email presence after export cleanup |
 | `hasPhone` | `boolean` | - | Filter by phone presence |
 | `hasWebsite` | `boolean` | - | Filter by website presence |
 | `category` | `string` | - | Filter by category (case-insensitive) |
@@ -98,6 +98,12 @@ Retrieve filtered, sorted, and paginated business data.
 | `until` | `string` | - | ISO date - results before this date |
 | `sortBy` | `string` | `"timestamp"` | Sort field: `timestamp`, `title`, `category`, `scrapedAt` |
 | `sortOrder` | `string` | `"desc"` | Sort direction: `asc` or `desc` |
+
+Queries and exports apply `hasEmail` before pagination. Use `true` to select businesses with at least one address that survives export cleanup.
+Use `false` to select businesses with no address or with all addresses removed by cleanup. Omit the filter to include both groups.
+
+`queryBusinesses` returns the original records. A row selected by `hasEmail: false` can still contain a stored address such as `a@two.example`.
+JSON, CSV, and Markdown exports omit that address.
 
 **Response:**
 
