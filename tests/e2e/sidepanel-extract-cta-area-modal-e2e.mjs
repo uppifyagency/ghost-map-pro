@@ -1,4 +1,5 @@
 // E2E_CHROME=/path/to/chrome node tests/e2e/sidepanel-extract-cta-area-modal-e2e.mjs
+// Covers the side panel Extract CTA, the area-search modal opening state, and the welcome page header.
 // Offline: proxy to a dead port, DNS mapped to NOTFOUND, geocoding and the
 // area-search popup stubbed inside the service worker.
 import assert from 'node:assert/strict';
@@ -7,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { generateCSV } from '../../background/data-exporter.js';
 
 const extension = fileURLToPath(new URL('../../', import.meta.url));
 assert(process.env.E2E_CHROME, 'Set E2E_CHROME to Chrome for Testing');
@@ -81,6 +83,14 @@ try {
     observed.swRunning = (await send('get_area_search_status')).isRunning;
     await send('stop_area_search', { runId: started.runId });
     await worker.evaluate(() => self.hold.resolve());
+
+    // 3. Welcome page: version from the manifest, column count from the real CSV header.
+    await page.goto(new URL('../ui/welcome.html', target.url()).href);
+    await page.waitForSelector('#welcomeVersion');
+    observed.welcome = await page.evaluate(() => ({ manifest: chrome.runtime.getManifest().version,
+        version: document.querySelector('.version').textContent,
+        columns: [...document.querySelectorAll('.feature-title')].map(e => e.textContent).find(t => t.includes('CSV')) }));
+    observed.csvColumns = generateCSV([]).split(',').length;
     console.log(JSON.stringify({ chrome: await browser.version(), ...observed }));
 
     assert.deepEqual(observed.empty, { count: '0', shown: false });
@@ -90,7 +100,9 @@ try {
     assert.equal(observed.started, 'started');
     assert.equal(observed.swRunning, true);
     assert.deepEqual(observed.running, { config: false, progress: true, start: false });
-    console.log('PASS sidepanel extract CTA + area modal state');
+    assert.equal(observed.welcome.version, `Version ${observed.welcome.manifest} — Deep State Extraction`);
+    assert.equal(observed.welcome.columns, `${observed.csvColumns}-Column CSV Export`);
+    console.log('PASS sidepanel extract CTA + area modal state + welcome version');
 } catch (error) {
     console.log(JSON.stringify(observed));
     throw error;

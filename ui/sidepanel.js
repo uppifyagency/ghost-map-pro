@@ -29,7 +29,7 @@ const state = {
         withEmail: 0,
         withWebsite: 0,
         withPhone: 0,
-        queue: 0,
+        pending: 0,
         failed: 0,
         successRate: 0,
         avgTime: null
@@ -329,7 +329,7 @@ function setupEventListeners() {
     elements.stopBtn.addEventListener('click', createDebouncedClickHandler(stopScraping, elements.stopBtn));
     elements.extractWebsitesBtn.addEventListener('click', startWebsiteExtraction);
     elements.pauseWebsiteBtn.addEventListener('click', pauseWebsiteExtraction);
-    elements.areaSearchBtn.addEventListener('click', openAreaSearch);
+    elements.areaSearchBtn.addEventListener('click', () => window.openAreaSearchModal());
     if (elements.goToExtractBtn) {
         elements.goToExtractBtn.addEventListener('click', () => switchPhase(2));
     }
@@ -754,16 +754,6 @@ function updateEmailProgress(progress) {
 }
 
 // ============================================
-// AREA SEARCH
-// ============================================
-function openAreaSearch() {
-    const modal = document.getElementById('areaSearchModal');
-    if (modal) {
-        modal.style.display = 'flex';
-    }
-}
-
-// ============================================
 // STATS & DATA
 // ============================================
 let resetVersion = 0;
@@ -807,7 +797,7 @@ function updateStatsDebounced(stats, queueStatus = null) {
         withEmail: stats.withEmail || 0,
         withWebsite: stats.withWebsite || 0,
         withPhone: stats.withPhone || 0,
-        queue: queueStatus?.pending || stats.emailQueue || stats.queue || 0,
+        pending: stats.pending || 0,
         failed: stats.failed || queueStatus?.failed || 0,
         successRate: stats.successRatePercent || stats.successRate || 0,
         avgTime: stats.avgScrapingTimeSeconds || stats.avgTime || null
@@ -869,9 +859,9 @@ function updateStatsDebounced(stats, queueStatus = null) {
         : '—';
     elements.phaseCounts[3].textContent = state.stats.total > 0 ? 'Ready' : '—';
 
-    // Queue count & transition CTA
-    elements.queueCount.textContent = state.stats.queue;
-    elements.extractTransition.style.display = state.stats.queue > 0 ? 'block' : 'none';
+    // Extract CTA: businesses with a website not yet processed, not the running job queue
+    elements.queueCount.textContent = state.stats.pending;
+    elements.extractTransition.style.display = state.stats.pending > 0 ? 'block' : 'none';
 
     // Phase 2 stats
     elements.successRate.textContent = `${state.stats.successRate}%`;
