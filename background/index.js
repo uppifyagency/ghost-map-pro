@@ -1305,7 +1305,7 @@ async function handleMessage(message, sender) {
 
             case 'factory_reset':
                 // Complete factory reset - wipes DB, storage, everything
-                return await factoryReset();
+                return await factoryReset(payload.resetSource);
 
 
             case 'get_queue_status':
@@ -2578,7 +2578,7 @@ function categorizeFailures(businesses) {
  * Factory Reset - Complete wipe of all data
  * Returns the extension to fresh install state
  */
-async function factoryReset() {
+async function factoryReset(resetSource) {
     logger.info('🔴 FACTORY RESET INITIATED');
 
     try {
@@ -2703,12 +2703,13 @@ async function factoryReset() {
         // 4-8) ran regardless, so only the business DB is in question.
         const dataCleared = clearedBusinesses || dbDeleteResult.ok;
 
+        broadcastMessage({
+            action: 'reset_complete',
+            payload: { timestamp: Date.now(), partial: !dataCleared, resetSource }
+        });
+
         if (!dataCleared) {
             logger.error('[RESET] ⚠️ INCOMPLETE: business database could not be confirmed cleared (clear failed AND delete failed/blocked)');
-            broadcastMessage({
-                action: 'reset_complete',
-                payload: { timestamp: Date.now(), partial: true }
-            });
             return {
                 status: 'partial',
                 message: 'Reset incomplete: the database could not be confirmed cleared — it may be open in another Ghost Map tab. Close other tabs and retry.',
@@ -2717,12 +2718,6 @@ async function factoryReset() {
         }
 
         logger.info('✅ FACTORY RESET COMPLETE - Extension is now fresh!');
-
-        // Broadcast reset complete
-        broadcastMessage({
-            action: 'reset_complete',
-            payload: { timestamp: Date.now() }
-        });
 
         return {
             status: 'success',

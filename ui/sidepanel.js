@@ -898,7 +898,9 @@ function openAreaSearch() {
 // ============================================
 // STATS & DATA
 // ============================================
+let resetVersion = 0;
 async function loadStats() {
+    const version = resetVersion;
     try {
         // B9-2 FIX (2026-05-10): wrap with sendMessageWithTimeout so a
         // hung SW can't freeze the sidepanel UI for Chrome's internal
@@ -909,7 +911,7 @@ async function loadStats() {
             sendMessageWithTimeout({ action: 'get_queue_status' })
         ]);
 
-        if (stats) {
+        if (stats && version === resetVersion) {
             updateStats(stats, queueStatus);
         }
     } catch (error) {
@@ -1092,10 +1094,12 @@ function showContextualTip() {
 }
 
 function animateCounter(element, from, to) {
+    const version = resetVersion;
     const duration = 500;
     const start = performance.now();
 
     const update = (now) => {
+        if (version !== resetVersion) return;
         const progress = Math.min((now - start) / duration, 1);
         const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic
         element.textContent = Math.round(from + (to - from) * eased);
@@ -1263,17 +1267,31 @@ function confirmReset() {
     }
 }
 
+// The initiating panel uses the reply, even if its own broadcast arrives later.
+const resetSource = crypto.randomUUID();
+
 async function resetAll() {
     showLoading('Resetting all data...');
     try {
-        // Forensic #19 (2026-06-11): capture the result. Pre-fix this ignored
-        // the response entirely and ALWAYS showed "All data has been reset",
-        // even when the SW reported the DB could not be cleared (open in
-        // another tab). Honor a 'partial' status with a real warning.
-        const resetResponse = await sendMessageWithTimeout({ action: 'factory_reset' });
+        const resetResponse = await sendMessageWithTimeout({ action: 'factory_reset', payload: { resetSource } });
+        applyResetResult(resetResponse);
+    } catch (error) {
+        console.error('[GhostMap] Reset failed:', error);
+        showToast('Reset failed', 'error');
+    } finally {
+        hideLoading();
+    }
+}
 
-        // Reset state
-        state.stats = { total: 0, withEmail: 0, withWebsite: 0, withPhone: 0, queue: 0, failed: 0, successRate: 0, avgTime: null };
+function applyResetResult(resetResponse) {
+    if (resetResponse?.status === 'partial') {
+        showToast(resetResponse.message || 'Reset incomplete — close other Ghost Map tabs and retry', 'error');
+    } else if (resetResponse?.status !== 'success') {
+        showToast('Reset failed — data deletion was not confirmed', 'error');
+    } else {
+        // Discard pre-reset reads, scheduled renders and animation frames.
+        resetVersion++;
+        clearTimeout(updateStatsTimeout);
         state.previousTotal = 0;
         state.activities = [];
         state.isExtractingEmails = false;
@@ -1286,9 +1304,7 @@ async function resetAll() {
 
         // Update UI
         elements.heroNumber.textContent = '0';
-        elements.emailCount.textContent = '0';
-        elements.websiteCount.textContent = '0';
-        if (elements.phoneCount) elements.phoneCount.textContent = '0';
+        updateStatsDebounced({});
 
         // FIX: Reset email progress bar UI to 0%
         elements.emailProgressBar.style.width = '0%';
@@ -1333,21 +1349,7 @@ async function resetAll() {
         // Clear activities
         renderActivities();
 
-        // Forensic #19: honor the SW's honest status. 'partial' = storage was
-        // cleared but the business DB could not be confirmed wiped (likely open
-        // in another Maps tab) — tell the user instead of claiming success.
-        if (resetResponse?.status === 'partial') {
-            showToast(resetResponse.message || 'Reset incomplete — close other Ghost Map tabs and retry', 'error');
-        } else if (resetResponse?.status === 'error') {
-            showToast('Reset failed — see logs', 'error');
-        } else {
-            showToast('All data has been reset', 'success');
-        }
-    } catch (error) {
-        console.error('[GhostMap] Reset failed:', error);
-        showToast('Reset failed', 'error');
-    } finally {
-        hideLoading();
+        showToast('All data has been reset', 'success');
     }
 }
 
@@ -1371,6 +1373,7 @@ function addActivity(activity) {
 
 function renderActivities() {
     if (state.activities.length === 0) {
+        elements.activityList.replaceChildren(elements.activityEmpty);
         elements.activityEmpty.style.display = 'flex';
         return;
     }
@@ -1823,8 +1826,12 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             break;
 
         case 'reset_complete':
-            showToast('✓ Factory reset complete', 'success');
-            loadStats();
+            if (message.payload?.resetSource === resetSource) break;
+            if (message.payload?.partial === true) {
+                applyResetResult({ status: 'partial' });
+            } else if (message.payload?.partial === false) {
+                applyResetResult({ status: 'success' });
+            }
             break;
 
         case 'website_extraction_progress':
