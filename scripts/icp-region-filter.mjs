@@ -34,7 +34,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { accessSync, constants, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+    accessSync, chmodSync, constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
+    rmSync, statSync, writeFileSync
+} from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -243,9 +246,13 @@ function planOutputs(cfg, byProvince) {
     }
 
     const registry = path.join(dir, '.icp-region-filter.json');
+    const registryStat = dirStat && check(registry, byProvince.size > 0);
     let owned = {};
-    if (dirStat && check(registry, byProvince.size > 0)) {
-        const record = JSON.parse(readFileSync(registry, 'utf8'));
+    let registryId;
+    if (registryStat) {
+        const data = readFileSync(registry);
+        registryId = fingerprint(registryStat, data);
+        const record = JSON.parse(data.toString('utf8'));
         owned = record?.icpRegionFilter;
         if (!owned || typeof owned !== 'object' || Array.isArray(owned) || Object.keys(record).length !== 1 ||
             !Object.keys(owned).every(code => BY_CODE.has(code))) {
@@ -260,12 +267,62 @@ function planOutputs(cfg, byProvince) {
             if (stat) stale.push(file);
             continue;
         }
-        if (stat && (!owned[code] || owned[code] !== fingerprint(stat, readFileSync(file)))) {
+        const previous = stat && fingerprint(stat, readFileSync(file));
+        const accepted = Array.isArray(owned[code]) ? owned[code] : [owned[code]];
+        if (stat && !accepted.includes(previous)) {
             throw new Error(`unrecognized or edited split: ${file}. Use a new --split-dir.`);
         }
-        active.push({ code, file, rows: bucket.rows });
+        active.push({ code, file, rows: bucket.rows, previous });
     }
-    return { active, stale, registry, owned };
+    return { active, stale, registry, registryId, owned };
+}
+
+function publish(temp, file, previous) {
+    const stat = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || stat.nlink !== 1n)) throw new Error(`unsafe destination: ${file}`);
+    const current = stat && fingerprint(stat, readFileSync(file));
+    if (current !== previous) {
+        throw new Error(`destination changed during export: ${file}`);
+    }
+    if (stat) chmodSync(temp, Number(stat.mode & 0o777n));
+    renameSync(temp, file);
+}
+
+function writeOutputs(cfg, header, kept, excluded, { registry, registryId, owned, active }) {
+    if (registry) mkdirSync(path.dirname(registry), { recursive: true });
+    const dir = active.length ? mkdtempSync(path.join(path.dirname(registry), '.icp-stage-')) : null;
+    try {
+        const pending = { ...owned };
+        for (const { code, file, rows, previous } of active) {
+            const temp = path.join(dir, path.basename(file));
+            const csv = toCsv(header, rows);
+            writeFileSync(temp, csv, { flag: 'wx' });
+            owned[code] = fingerprint(statSync(temp, { bigint: true }), csv);
+            pending[code] = previous ? [previous, owned[code]] : owned[code];
+        }
+        writeFileSync(cfg.out, toCsv(header, kept), 'utf8');
+        writeFileSync(cfg.excluded, toCsv([...header, 'Exclusion Reason'], excluded), 'utf8');
+        if (!active.length) return;
+
+        function saveRegistry(entries) {
+            const temp = path.join(dir, path.basename(registry));
+            const data = JSON.stringify({ icpRegionFilter: entries }) + '\n';
+            writeFileSync(temp, data, { flag: 'wx' });
+            const nextId = fingerprint(statSync(temp, { bigint: true }), data);
+            publish(temp, registry, registryId);
+            registryId = nextId;
+        }
+
+        // A crash between renames leaves some old files and some new ones.
+        // Record both exact identities before replacing the first split.
+        saveRegistry(pending);
+        for (const { file, previous } of active) {
+            publish(path.join(dir, path.basename(file)), file, previous);
+        }
+        if (active.some(split => split.previous)) saveRegistry(owned);
+    } finally {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+    }
 }
 
 async function main() {
@@ -277,10 +334,8 @@ async function main() {
         keepUnresolved: !!cfg.keepUnresolved
     });
 
-    const { active, stale, registry, owned } = planOutputs(cfg, byProvince);
-    if (registry) mkdirSync(path.dirname(registry), { recursive: true });
-    writeFileSync(cfg.out, toCsv(header, kept), 'utf8');
-    writeFileSync(cfg.excluded, toCsv([...header, 'Exclusion Reason'], excluded), 'utf8');
+    const plan = planOutputs(cfg, byProvince);
+    writeOutputs(cfg, header, kept, excluded, plan);
 
     console.log(`\nin region   ${kept.length}  →  ${cfg.out}`);
     console.log(`excluded    ${excluded.length}  →  ${cfg.excluded}`);
@@ -302,15 +357,11 @@ async function main() {
         console.log(`   ${String(n).padStart(5)}  ${source}`);
     }
 
-    for (const { code, file, rows } of active) {
-        const csv = toCsv(header, rows);
-        writeFileSync(file, csv, 'utf8');
-        owned[code] = fingerprint(statSync(file, { bigint: true }), csv);
+    for (const { file, rows } of plan.active) {
         console.log(`   wrote ${String(rows.length).padStart(5)}  ${file}`);
     }
-    if (active.length) writeFileSync(registry, JSON.stringify({ icpRegionFilter: owned }) + '\n');
-    for (const file of stale) console.error(`WARNING: stale split, left untouched. Do not use ${file}`);
-    return stale.length ? 3 : 0;
+    for (const file of plan.stale) console.error(`WARNING: stale split, left untouched. Do not use ${file}`);
+    return plan.stale.length ? 3 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
