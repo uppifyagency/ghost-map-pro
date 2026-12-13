@@ -107,6 +107,11 @@ const REVIEWS_IDX = 10; // ...,Reviews
     check('(3) absent reviews → empty Reviews cell', cells[REVIEWS_IDX] === '', `got ${JSON.stringify(cells[REVIEWS_IDX])}`);
 }
 
+for (const reviews of [0, 17]) {
+    const row = generateCSV([{ title: 'Count', reviews }]).split('\n')[1];
+    check(`BH33 numeric reviews=${reviews} survives export`, splitCsvRow(row)[REVIEWS_IDX] === String(reviews));
+}
+
 // ── (4) FORMULA-INJECTION: a "=cmd" string must be neutralised (F8 defense-in-depth) ──
 {
     const rows = generateCSV([{

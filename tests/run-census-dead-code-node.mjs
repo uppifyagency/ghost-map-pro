@@ -46,9 +46,11 @@ ok('tests/index.html no longer imports sidepanel.test.js (browser module graph s
     !indexHtml.includes('sidepanel.test.js'));
 
 const sidepanel = read('ui/sidepanel.js');
-ok('NON-REGRESSION: resetAll still resets website extraction state inline (M7-MISS7 behavior kept)',
-    sidepanel.includes('state.isExtractingWebsites = false')
-    && sidepanel.includes('state.websiteProgress = { current: 0, total: 0, percent: 0 }'));
+// The native reset test in website-batch-e2e.mjs checks both buttons and the next start.
+ok('NON-REGRESSION: a confirmed reset clears the website run through its renderer',
+    /function applyResetResult\([^)]*\) \{[\s\S]*?resetVersion\+\+;[\s\S]*?renderWebsiteRun\(\{\}\);/.test(sidepanel)
+    && sidepanel.includes('state.isExtractingWebsites = !!run.isRunning')
+    && sidepanel.includes('const { current = 0, total = 0 } = run'));
 
 // ═══════════════════════════════════════════════════════════════════════
 // §5.2 — parseXssiJson in content/gmb/detail-fetcher.js (zero call sites;
@@ -113,7 +115,7 @@ ok("NON-REGRESSION: website-extractor still sends action: 'website_extraction_pr
     websiteExtractor.includes("action: 'website_extraction_progress'"));
 
 // ═══════════════════════════════════════════════════════════════════════
-// §5.5 — the 13 SW handlers WITHOUT a UI sender are KEPT (deliberate
+// §5.5 — the 12 SW handlers WITHOUT a UI sender are KEPT (deliberate
 // API/console surface; update_config freshly fixed by M10/R2). Pin their
 // existence so a future dead-code pass can't silently drop them before the
 // pending product decision, and pin the @deprecated/@api-surface annotations.
@@ -122,16 +124,19 @@ console.log('\n=== §5.5: no-UI-sender SW handlers KEPT (product decision pendin
 const KEPT_HANDLERS = [
     'update_config', 'export_urls', 'get_failed_jobs', 'retry_failed_jobs',
     'get_failed_businesses_count', 'stop_website_extraction',
-    'get_website_extraction_status', 'get_businesses_without_website',
-    'get_performance_stats',                                   // the 9 @deprecated (2026-05-07)
+    'get_businesses_without_website',
+    'get_performance_stats',                                   // the 8 @deprecated (2026-05-07)
     'drain_save_dead_letter', 'api_get_key', 'api_regenerate_key',
     'get_all_businesses',                                      // the 4 annotated by this census
 ];
 for (const h of KEPT_HANDLERS) {
     ok(`background/index.js still handles case '${h}'`, bgIndex.includes(`case '${h}'`));
 }
+ok('website extraction status is now used to restore the panel',
+    sidepanel.includes("action: 'get_website_extraction_status'")
+    && bgIndex.includes("case 'get_website_extraction_status'"));
 const deprecatedCount = (bgIndex.match(/@deprecated 2026-05-07/g) || []).length;
-ok(`the 9 audit @deprecated annotations survive (got ${deprecatedCount})`, deprecatedCount >= 9);
+ok(`the 8 audit @deprecated annotations survive (got ${deprecatedCount})`, deprecatedCount >= 8);
 const censusAnnotations = (bgIndex.match(/@api-surface \(census 2026-08-19\)|@deprecated 2026-08-19 \(census\)/g) || []).length;
 ok(`the 4 census annotations present (got ${censusAnnotations})`, censusAnnotations >= 4);
 

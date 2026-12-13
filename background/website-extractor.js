@@ -34,398 +34,292 @@ const WEBSITE_EXTRACTION_CONFIG = {
 // STATE MANAGEMENT — MV3 SW EVICTION-SAFE (B5-1 fix)
 // =====================================================
 //
-// The previous `let websiteExtractionState = {…}` was top-level mutable state
-// lost on SW eviction (HANDOFF_ULTRAREVIEW_BLOCKS.md B5-1 P0). Symptom: a
-// long-running website-extraction batch could be silently killed mid-flight
-// when Chrome evicted the SW (~30s idle); workers + local `queue` array died
-// with the function call, but UI still displayed "Running 30/100" because the
-// last broadcast was pre-eviction.
-//
-// Fix: persist {isRunning, isPaused, shouldStop} via chrome.storage.session
-// (eviction-safe, ephemeral). At module load, top-level await restores state;
-// if isRunning was true at eviction time, respawn extractMissingWebsites() —
-// safe because getBusinessesWithoutWebsite() is idempotent and the DB IS the
-// queue (no need to persist the queue array separately).
-
-// SW-EVICTION-SAFE: frozen literal, no mutable state.
+// The worker owns one batch. Keep the original keys separate so a checkpoint
+// writes only the counters, cursor and at most three in-flight indices.
 const STATE_DEFAULTS = Object.freeze({
-    isRunning: false,
-    isPaused: false,
-    shouldStop: false
+    runId: null, isRunning: false, isPaused: false, outcome: null,
+    total: 0, processed: 0, found: 0, errors: 0, blocked: 0
 });
+const websiteExtractionStateAPI = createSessionState('website_extraction.state', STATE_DEFAULTS);
+const batchKeys = createSessionState('website_extraction.keys', []);
 
-// SW-EVICTION-SAFE: thin handle around chrome.storage.session — no in-memory mutable fields.
-const websiteExtractionStateAPI = createSessionState(
-    'website_extraction.state',
-    { ...STATE_DEFAULTS }
-);
+// SW-EVICTION-SAFE: restored before handling any command. The live batch
+// also reserves the pool until its final write settles, including on error.
+let batch = null;
+// SW-EVICTION-SAFE: waiting workers are recreated from isPaused on wake.
+let resumeGate;
+let resumeWrite;
+let resetsInProgress = 0;
 
-// In-memory mirror updated via chrome.storage.onChanged listener so the hot
-// worker loop can do sync reads instead of `await api.get()` per iteration
-// (100 storage reads per 100-business batch ≈ 10 ms — non-fatal but avoidable).
-// The mirror is always behind the storage truth by at most one onChanged tick;
-// the worker tolerates that (a missed shouldStop=true delays exit by ≤ 1 iter).
-// At eviction the mirror dies with the module; on wake the top-level await
-// in _restoreAndMaybeRespawn re-syncs it from storage before any consumer reads.
-// SW-EVICTION-SAFE: stale-tolerant cache in front of chrome.storage.session.
-let _stateCache = { ...STATE_DEFAULTS };
-
-function _installStateMirror() {
-    if (typeof chrome === 'undefined' || !chrome?.storage?.onChanged) return;
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName !== 'session') return;
-        const change = changes['website_extraction.state'];
-        if (!change) return;
-        if (change.newValue && typeof change.newValue === 'object') {
-            _stateCache = {
-                isRunning: !!change.newValue.isRunning,
-                isPaused: !!change.newValue.isPaused,
-                shouldStop: !!change.newValue.shouldStop
-            };
-        } else {
-            _stateCache = { ...STATE_DEFAULTS };
+// Invalidate before clearing the archive. A lookup can outlive the reset and
+// even find a new business under the same key. Only the current batch may write.
+export async function withWebsiteExtractionReset(reset) {
+    resetsInProgress++;
+    try {
+        await restore();
+        const run = batch;
+        if (run) {
+            run.shouldStop = true;
+            releasePause(run);
+            batch = null;
+            chrome.runtime.sendMessage({
+                action: 'website_extraction_reset', payload: { runId: run.runId }
+            }).catch(() => {});
         }
-    });
-}
-_installStateMirror();
-
-/**
- * Pause website extraction
- */
-export async function pauseWebsiteExtraction() {
-    const s = await websiteExtractionStateAPI.get();
-    if (s.isRunning) {
-        await websiteExtractionStateAPI.patch({ isPaused: true });
-        _stateCache.isPaused = true;
-        logger.info('[WEBSITE EXTRACTOR] Paused by user');
-        chrome.runtime.sendMessage({
-            action: 'website_extraction_paused'
-        }).catch(() => { });
-        return { status: 'paused' };
+        // Both clears queue behind any writes already submitted by the old batch.
+        await Promise.all([websiteExtractionStateAPI.clear(), batchKeys.clear()]);
+        return await reset();
+    } finally {
+        resetsInProgress--;
     }
-    return { status: 'not_running' };
 }
 
-/**
- * Resume website extraction
- */
+function statusOf(run) {
+    const { runId, isRunning, isPaused, outcome, total, processed, found, errors, blocked } = run;
+    const current = processed + errors + blocked;
+    return { runId, isRunning, isPaused, outcome, total, processed, found, errors, blocked,
+        current, remaining: total - current };
+}
+
+async function checkpoint(run) {
+    // Lookups already in flight can finish during Resume. Snapshot the pause
+    // flag only after the write succeeds or fails, never while it is pending.
+    if (resumeWrite) await resumeWrite.catch(() => {});
+    if (batch !== run) return;
+    // createSessionState serializes writes. Snapshot before joining its queue.
+    return websiteExtractionStateAPI.set({ ...run, pending: [...run.pending], failures: [...run.failures] });
+}
+
+export async function getWebsiteExtractionStatus() {
+    await restore();
+    return statusOf({ ...STATE_DEFAULTS, ...await websiteExtractionStateAPI.get() });
+}
+
+export async function pauseWebsiteExtraction(runId) {
+    await restore();
+    const run = batch;
+    if (!run?.isRunning || run.shouldStop) return { status: 'not_running' };
+    if (runId !== undefined && runId !== run.runId) return { status: 'run_mismatch' };
+    run.isPaused = true;
+    try {
+        await checkpoint(run);
+    } catch (error) {
+        releasePause(run);
+        throw error;
+    }
+    if (batch !== run) return { status: 'not_running' };
+    chrome.runtime.sendMessage({ action: 'website_extraction_paused', payload: statusOf(run) }).catch(() => {});
+    return { status: 'paused' };
+}
+
 export async function resumeWebsiteExtraction() {
-    const s = await websiteExtractionStateAPI.get();
-    if (s.isPaused) {
-        await websiteExtractionStateAPI.patch({ isPaused: false });
-        _stateCache.isPaused = false;
-        logger.info('[WEBSITE EXTRACTOR] Resumed by user');
-        chrome.runtime.sendMessage({
-            action: 'website_extraction_resumed'
-        }).catch(() => { });
-        return { status: 'resumed' };
+    await restore();
+    const run = batch;
+    if (!run?.isPaused) return { status: 'not_paused' };
+    if (!resumeWrite) resumeWrite = websiteExtractionStateAPI.patch({ isPaused: false });
+    try {
+        await resumeWrite;
+    } finally {
+        resumeWrite = null;
     }
-    return { status: 'not_paused' };
+    if (batch !== run || run.shouldStop) return { status: 'not_running' };
+    if (!run.isPaused) return { status: 'resumed' };
+    releasePause(run);
+    chrome.runtime.sendMessage({ action: 'website_extraction_resumed', payload: statusOf(run) }).catch(() => {});
+    return { status: 'resumed' };
 }
 
-/**
- * Stop website extraction completely
- */
 export async function stopWebsiteExtraction() {
-    await websiteExtractionStateAPI.patch({ shouldStop: true, isPaused: false });
-    _stateCache.shouldStop = true;
-    _stateCache.isPaused = false;
-    logger.info('[WEBSITE EXTRACTOR] Stopped by user');
+    await restore();
+    if (batch?.isRunning) {
+        batch.shouldStop = true;
+        releasePause(batch);
+        await checkpoint(batch);
+    }
     return { status: 'stopped' };
 }
 
-/**
- * Get website extraction status (UI poll)
- */
-export async function getWebsiteExtractionStatus() {
-    const s = await websiteExtractionStateAPI.get();
-    return {
-        isRunning: !!s.isRunning,
-        isPaused: !!s.isPaused
-    };
+function releasePause(run) {
+    if (batch !== run) return;
+    run.isPaused = false;
+    resumeGate?.resolve();
+    resumeGate = null;
 }
 
-// =====================================================
-// MAIN FUNCTION: Extract websites for businesses missing them
-// =====================================================
+async function waitForResume(run) {
+    while (run.isPaused && !run.shouldStop) {
+        resumeGate ??= Promise.withResolvers();
+        await resumeGate.promise;
+    }
+}
 
-// IDX-01 FIX (2026-06-10): single-flight guard, owned BY the function (moved
-// up from the respawn block — two owners of one lock is zero owners). Module
-// variable = same-SW-lifetime scope, which is exactly right: a concurrent
-// second call can only arrive within the same lifetime (UI retry after the
-// 25s channel timeout — the IDX-01 scenario); across eviction the variable
-// is fresh-false so the recovery respawn re-enters cleanly.
-let _runLoopActive = false;
-
-/**
- * Extract websites from Google Maps for businesses that don't have one.
- * @param {object} [dependencies] Optional Node-test overrides for the DB and extractor boundaries.
- * @param {Function} [dependencies.getBusinessesWithoutWebsite]
- * @param {Function} [dependencies.updateBusinessMerge]
- * @param {Function} [dependencies.extractWebsiteFromGMB]
- * @returns {Promise<{processed: number, found: number, errors: number, blocked: number}>}
- */
+/** The direct reply retains the original stats shape. Status and events also
+ * identify the batch, including if the caller's message channel times out. */
 export async function extractMissingWebsites(dependencies = {}) {
-    // IDX-01: synchronous check-and-set BEFORE any await — an async state
-    // read here would be theater (the UI retry lands in the same tick).
-    // Pre-fix a second start ALSO reset shouldStop=false on the live run,
-    // cancelling an in-flight user Stop; the guard closes that too.
-    if (_runLoopActive) {
-        logger.warn('[WEBSITE EXTRACTOR] extraction already running — second start rejected (IDX-01)');
+    await restore();
+    if (resetsInProgress) return { status: 'reset' };
+    if (batch) {
         return { status: 'already_running', processed: 0, found: 0, errors: 0, blocked: 0 };
     }
-    _runLoopActive = true;
+    const runId = dependencies?.runId;
+    batch = {
+        ...STATE_DEFAULTS,
+        runId: typeof runId === 'string' && runId ? runId : crypto.randomUUID(),
+        pending: [], failures: [], cursor: 0
+    };
+    return runBatch(batch, dependencies || {});
+}
 
-    logger.info('[WEBSITE EXTRACTOR] Starting extraction for businesses without websites...');
+async function finishBatch(run, outcome) {
+    run.isRunning = false;
+    run.isPaused = false;
+    run.outcome = outcome;
+    const payload = statusOf(run);
+    await websiteExtractionStateAPI.set(payload);
+    if (batch !== run) return;
+    chrome.runtime.sendMessage({ action: 'website_extraction_finished', payload }).catch(() => {});
+}
 
-    const stats = { processed: 0, found: 0, errors: 0, blocked: 0 };
-    // Keep the worker loop testable without opening IndexedDB. Production
-    // callers pass no overrides and use the imported implementations.
-    const overrides = dependencies && typeof dependencies === 'object' ? dependencies : {};
-    const getMissingWebsites = typeof overrides.getBusinessesWithoutWebsite === 'function'
-        ? overrides.getBusinessesWithoutWebsite
-        : getBusinessesWithoutWebsite;
-    const mergeBusiness = typeof overrides.updateBusinessMerge === 'function'
-        ? overrides.updateBusinessMerge
-        : updateExistingBusiness;
-    const extractWebsite = typeof overrides.extractWebsiteFromGMB === 'function'
-        ? overrides.extractWebsiteFromGMB
-        : extractWebsiteFromGMB;
-
-    // Reset state — eviction-safe via chrome.storage.session.
-    // _stateCache is the sync mirror used in the hot worker loop; storage
-    // is the truth and is updated atomically here.
-    await websiteExtractionStateAPI.set({
-        isRunning: true,
-        isPaused: false,
-        shouldStop: false
-    });
-    _stateCache = { isRunning: true, isPaused: false, shouldStop: false };
-
+async function runBatch(run, dependencies = {}) {
     try {
-        // Get businesses without website (idempotent; survives eviction-respawn)
-        const businesses = await getMissingWebsites();
-
-        if (!businesses || businesses.length === 0) {
-            logger.info('[WEBSITE EXTRACTOR] No businesses without website found');
-            await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
-            _stateCache = { ...STATE_DEFAULTS };
-            return stats;
+        if (!run.isRunning) {
+            run.isRunning = true;
+            await checkpoint(run);
         }
-
-        logger.info(`[WEBSITE EXTRACTOR] Found ${businesses.length} businesses without website`);
-
-        // Broadcast initial progress
-        chrome.runtime.sendMessage({
-            action: 'website_extraction_progress',
-            payload: {
-                current: 0,
-                total: businesses.length,
-                currentItem: 'Starting extraction...'
-            }
-        }).catch(() => { });
-
-        // Process in parallel using worker pool (FLAW-008)
-        const queue = [...businesses]; // Create queue
-        const total = businesses.length;
-        let completed = 0;
-
-        // B5-5 fix: shared circuit-breaker counter across workers. JS is
-        // single-threaded so async cooperative concurrency makes this counter
-        // safely shared via closure capture. On 5 consecutive failures (e.g.,
-        // Maps rate-limit, login wall, sustained CAPTCHA), we abort the batch
-        // by writing shouldStop=true to storage AND _stateCache, broadcast a
-        // progress message explaining the abort, and let the workers drain.
-        //
-        // BG-11 FIX (2026-05-10): pre-fix this used a SINGLE shared closure
-        // variable `let consecutiveFailures = 0`, written by both the success
-        // (=0) and failure (++) paths across N concurrent workers. A success
-        // in one worker would reset the counter to 0, erasing the alarm
-        // signal from N simultaneous failures in other workers. Net effect:
-        // when Maps started rate-limiting, the breaker rarely tripped.
-        //
-        // Now per-worker counters via Map<workerId, count>. Reset on success
-        // only for the same worker; abort fires when ANY worker accumulates
-        // MAX_CONSECUTIVE_FAILURES consecutive errors itself. Real-world
-        // rate-limit affects all workers ~simultaneously, so the per-worker
-        // counters all rise together and the breaker still trips quickly —
-        // but transient hiccups in a single worker don't get masked by
-        // unrelated successes elsewhere.
-        const MAX_CONSECUTIVE_FAILURES = 5;
-        const workerFailures = new Map();
-
-        const worker = async (workerId) => {
-            while (queue.length > 0) {
-                // Check for stop signal — sync read from in-memory mirror
-                // updated by chrome.storage.onChanged listener.
-                if (_stateCache.shouldStop) break;
-
-                // Check for pause - wait until resumed
-                while (_stateCache.isPaused && !_stateCache.shouldStop) {
-                    await sleep(500);
-                }
-
-                if (_stateCache.shouldStop) break;
-
-                const business = queue.shift();
-                if (!business) break;
-
-                try {
-                    completed++;
-                    const index = total - queue.length - 1; // Approx index
-
-                    logger.info(`[WEBSITE EXTRACTOR] Worker ${workerId} processing: ${business.title} (${completed}/${total})`);
-
-                    // Broadcast progress
-                    chrome.runtime.sendMessage({
-                        action: 'website_extraction_progress',
-                        payload: {
-                            current: completed,
-                            total: total,
-                            currentItem: `${business.title} (Worker ${workerId})`
-                        }
-                    }).catch(() => { });
-
-                    const website = await extractWebsite(business.googleMapsUrl);
-
-                    if (website) {
-                        const saved = await mergeBusiness(business.googleMapsUrl, current =>
-                            current.website?.trim() ? null : { website });
-                        if (saved) {
-                            stats.found++;
-                            logger.info(`[WEBSITE EXTRACTOR] ✓ Found website: ${website}`);
-                        }
-                    } else {
-                        logger.info(`[WEBSITE EXTRACTOR] ✗ No website found`);
-                    }
-                    // B5-5 + BG-11: success (or graceful no-website) resets THIS
-                    // worker's failure streak only. Other workers' streaks are
-                    // unaffected — preserves the alarm signal across workers.
-                    workerFailures.set(workerId, 0);
-
-                    stats.processed++;
-
-                    // Delay between extractions (per worker)
-                    await sleep(WEBSITE_EXTRACTION_CONFIG.delayBetween);
-
-                } catch (error) {
-                    if (error?.code === GOOGLE_BLOCKED_ERROR_CODE) {
-                        stats.blocked++;
-                        logger.warn(`[WEBSITE EXTRACTOR] Google blocked extraction for ${business.title}`);
-                    } else {
-                        logger.error(`[WEBSITE EXTRACTOR] Error processing ${business.title}:`, error.message);
-                        stats.errors++;
-                    }
-
-                    // B5-5 + BG-11: increment THIS worker's streak counter and
-                    // abort batch if MAX_CONSECUTIVE_FAILURES hit on this worker.
-                    // Per-worker isolation: a success in another worker no
-                    // longer erases this worker's alarm signal.
-                    const cnt = (workerFailures.get(workerId) || 0) + 1;
-                    workerFailures.set(workerId, cnt);
-                    if (cnt >= MAX_CONSECUTIVE_FAILURES) {
-                        logger.error(
-                            `[WEBSITE EXTRACTOR] ${MAX_CONSECUTIVE_FAILURES} consecutive failures on Worker ${workerId} — aborting batch`
-                        );
-                        await websiteExtractionStateAPI.patch({ shouldStop: true });
-                        _stateCache.shouldStop = true;
-                        chrome.runtime.sendMessage({
-                            action: 'website_extraction_progress',
-                            payload: {
-                                current: completed,
-                                total: total,
-                                currentItem: `⚠️ Aborted: ${MAX_CONSECUTIVE_FAILURES} consecutive failures on Worker ${workerId} (Maps rate-limit / login / CAPTCHA)`
-                            }
-                        }).catch(() => { });
-                        break;
-                    }
-                }
-            }
-        };
-
-        // Start workers
-        const workers = [];
-        const concurrency = WEBSITE_EXTRACTION_CONFIG.concurrency || 1;
-        logger.info(`[WEBSITE EXTRACTOR] Starting ${concurrency} concurrent workers`);
-
-        for (let i = 0; i < concurrency; i++) {
-            workers.push(worker(i + 1));
-        }
-
-        await Promise.all(workers);
-
-        // Broadcast completion
-        chrome.runtime.sendMessage({
-            action: 'website_extraction_finished',
-            payload: stats
-        }).catch(() => { });
-
-        logger.info(`[WEBSITE EXTRACTOR] Complete! Processed: ${stats.processed}, Found: ${stats.found}, Blocked: ${stats.blocked}, Errors: ${stats.errors}`);
-        return stats;
-
+        if (run.isPaused) await waitForResume(run);
+        if (!run.shouldStop) await processBusinesses(run, dependencies);
+        if (run.isPaused) await waitForResume(run);
+        if (batch !== run) return { status: 'reset' };
+        const { processed, found, errors, blocked } = run;
+        const incomplete = errors || blocked || statusOf(run).remaining;
+        const outcome = run.shouldStop && !run.aborted ? 'stopped'
+            : incomplete ? 'partial' : run.total ? 'completed' : 'empty';
+        await finishBatch(run, outcome);
+        return { processed, found, errors, blocked };
     } catch (error) {
-        logger.error('[WEBSITE EXTRACTOR] Fatal error:', error);
+        if (batch !== run) return { status: 'reset' };
+        await finishBatch(run, 'error');
         throw error;
     } finally {
-        // IDX-01: release the single-flight guard FIRST (synchronous) so a
-        // failure in the storage reset below can never wedge the lock.
-        _runLoopActive = false;
-        // Always reset running state — both storage (truth) AND mirror.
-        await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
-        _stateCache = { ...STATE_DEFAULTS };
-    }
-}
-
-// =====================================================
-// MV3 ECVICTION RECOVERY: top-level await respawn
-// =====================================================
-//
-// At module load (after SW wake), restore state from storage and re-attach
-// the extraction loop if it was running at eviction time. The DB IS the
-// queue: getBusinessesWithoutWebsite() re-derives the work set; we don't
-// persist the queue array.
-//
-// IDX-01 (2026-06-10): the `_runLoopActive` single-flight guard moved INTO
-// extractMissingWebsites itself (declared above it) — it now protects BOTH
-// the respawn below and direct user-message calls. The respawn just calls
-// the function; the guard inside rejects a duplicate in the same wake cycle.
-async function _restoreAndMaybeRespawn() {
-    try {
-        const restored = await websiteExtractionStateAPI.get();
-        _stateCache = {
-            isRunning: !!restored.isRunning,
-            isPaused: !!restored.isPaused,
-            shouldStop: !!restored.shouldStop
-        };
-        if (!restored.isRunning) return;
-        // shouldStop=true means user pressed Stop pre-eviction; honor it.
-        if (restored.shouldStop) {
-            logger.info('[WEBSITE EXTRACTOR] Restore: shouldStop=true, clearing state without respawn');
-            await websiteExtractionStateAPI.set({ ...STATE_DEFAULTS });
-            _stateCache = { ...STATE_DEFAULTS };
-            return;
+        if (batch === run) {
+            batch = null;
+            // A terminal checkpoint never needs its key list again.
+            if (run.total) batchKeys.set([]).catch(err => logger.warn('[WEBSITE EXTRACTOR] Key cleanup failed:', err));
         }
-        logger.info('[WEBSITE EXTRACTOR] Eviction recovery: respawning extractMissingWebsites');
-        // Defer to next microtask so module init can finish before re-entry.
-        // IDX-01: no flag management here — the single-flight guard lives
-        // inside extractMissingWebsites (caller-managed locking was the bug).
-        queueMicrotask(() => {
-            extractMissingWebsites()
-                .catch(err => logger.error('[WEBSITE EXTRACTOR] Re-attached run crashed:', err));
-        });
-    } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logger.warn('[WEBSITE EXTRACTOR] State restore failed:', msg);
     }
 }
 
-// 2026-05-15 REVERT (top-level-await ban): Chrome MV3 stable rejects SW
-// modules with top-level `await` ("Top-level await is disallowed in
-// service workers" — Status code: 3). Fire-and-forget: respawn dispatch
-// is already queued via queueMicrotask inside _restoreAndMaybeRespawn,
-// so module init no longer needs to block on restore.
-_restoreAndMaybeRespawn()
-    .catch(err => logger.warn('[WEBSITE EXTRACTOR] restore failed:', err?.message || err));
+async function processBusinesses(run, {
+    getBusinessesWithoutWebsite: getMissingWebsites = getBusinessesWithoutWebsite,
+    updateBusinessMerge: mergeBusiness = updateExistingBusiness,
+    extractWebsiteFromGMB: extractWebsite = extractWebsiteFromGMB
+}) {
+    const businesses = await getMissingWebsites();
+    if (batch !== run) return;
+    let keys;
+    if (run.total) {
+        keys = await batchKeys.get();
+        if (keys.length !== run.total) throw new Error('Missing website batch keys');
+    } else {
+        keys = businesses.map(b => b.googleMapsUrl);
+        if (!keys.length) return;
+        await batchKeys.set(keys);
+        run.total = keys.length;
+        await checkpoint(run);
+    }
+    if (batch !== run) return;
+    const byKey = new Map(businesses.map(b => [b.googleMapsUrl, b]));
+    const retry = [...run.pending];
+    const progress = currentItem => {
+        chrome.runtime.sendMessage({
+            action: 'website_extraction_progress',
+            payload: { ...statusOf(run), currentItem }
+        }).catch(() => {});
+    };
+    progress('Extracting websites...');
+
+    // When multiple lookups settle together, save their results in one
+    // checkpoint. Serializing each worker separately skews the breaker.
+    let saving;
+    const saveProgress = () => {
+        saving ??= Promise.resolve().then(() => {
+            saving = null;
+            return checkpoint(run);
+        });
+        return saving;
+    };
+    const worker = async workerId => {
+        while (!run.shouldStop) {
+            if (run.isPaused) {
+                await waitForResume(run);
+                continue;
+            }
+            if (!retry.length && run.cursor >= keys.length) return;
+            const index = retry.shift() ?? run.cursor++;
+            const business = byKey.get(keys[index]);
+            // A key removed or filled while asleep is no longer eligible.
+            if (!business) continue;
+            if (!run.pending.includes(index)) run.pending.push(index);
+            let currentItem = business.title;
+            try {
+                const website = await extractWebsite(business.googleMapsUrl);
+                if (batch !== run) return;
+                if (website) {
+                    const saved = await mergeBusiness(business.googleMapsUrl, current =>
+                        batch !== run || current.website?.trim() ? null : { website });
+                    if (saved) run.found++;
+                }
+                run.processed++;
+                run.failures[workerId] = 0;
+            } catch (error) {
+                if (error?.code === GOOGLE_BLOCKED_ERROR_CODE) run.blocked++;
+                else run.errors++;
+                // Keep the breaker per worker. Success elsewhere cannot mask a block.
+                run.failures[workerId] = (run.failures[workerId] || 0) + 1;
+                if (!run.shouldStop && run.failures[workerId] >= 5) {
+                    run.aborted = run.shouldStop = true;
+                    releasePause(run);
+                    currentItem = `Aborted: 5 consecutive failures on Worker ${workerId + 1}`;
+                }
+            }
+            if (batch !== run) return;
+            run.pending.splice(run.pending.indexOf(index), 1);
+            progress(currentItem);
+            try {
+                await saveProgress();
+            } catch (error) {
+                run.shouldStop = true;
+                releasePause(run);
+                throw error;
+            }
+            if (!run.failures[workerId] && !run.shouldStop && run.cursor < keys.length) {
+                await sleep(WEBSITE_EXTRACTION_CONFIG.delayBetween);
+            }
+        }
+    };
+    // Never release the reservation while another worker can still write.
+    const workers = Array.from({ length: WEBSITE_EXTRACTION_CONFIG.concurrency }, (_, i) => worker(i));
+    const failed = (await Promise.allSettled(workers)).find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+}
+
+// MV3 disallows top-level await. Share the restore promise with all commands.
+// A waking paused batch waits before even reading the database.
+// SW-EVICTION-SAFE: retry a failed session read on the next command.
+let restoration;
+function restore() {
+    restoration ??= websiteExtractionStateAPI.get().then(saved => {
+        if (!saved.isRunning || resetsInProgress) return;
+        batch = { ...STATE_DEFAULTS, cursor: 0, pending: [], failures: [], ...saved };
+        batch.runId ||= crypto.randomUUID();
+        runBatch(batch).catch(err => logger.error('[WEBSITE EXTRACTOR] Recovery failed:', err));
+    }).catch(error => {
+        restoration = null;
+        throw error;
+    });
+    return restoration;
+}
+restore().catch(err => logger.warn('[WEBSITE EXTRACTOR] State restore failed:', err));
 
 // =====================================================
 // EXTRACT WEBSITE FROM SINGLE GMB PAGE
