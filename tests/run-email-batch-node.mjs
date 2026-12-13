@@ -1,0 +1,212 @@
+// BH08/09/17, R8. Real producer, queue and worker callbacks, controlled I/O.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
+import { decideStartAction } from '../background/emailStartDecision.js';
+import { getCanonicalDbKey } from '../lib/urlNormalizer.js';
+import { buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js';
+
+const noop = () => {};
+const store = { get: async () => ({}), set: noop, remove: noop };
+globalThis.chrome = {
+    storage: { local: store, session: store },
+    runtime: { id: 'fixture', getManifest: () => ({ version: 'test' }), sendMessage: async () => {} },
+    alarms: { create: noop, clear: noop, onAlarm: { addListener: noop } }
+};
+const { JobQueue } = await import('../background/jobQueue.js');
+const read = file => readFileSync(new URL('../background/' + file, import.meta.url), 'utf8');
+const src = read('index.js');
+const producer = src.slice(src.indexOf('let _emailStartInFlight'), src.indexOf('async function scrapeEmailForBusiness('));
+const callbacks = src.match(/function setupQueueCallbacks\(\)[\s\S]*?\n}/)[0];
+const filter = read('email-scraper-v2.js').match(/function isValidScrapableUrl\(url\)[\s\S]*?\n}/)[0];
+const row = i => ({ googleMapsUrl: 'import://' + i, website: 'https://site' + i + '.example' });
+const skip = { ...row('skip'), website: 'https://sub.x.com' };
+
+function fixture(t, rows, { run = () => ({ emails: [] }), save = noop } = {}) {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
+    const q = new JobQueue({ testMode: true });
+    t.after(() => q.shutdown());
+    const events = [], calls = [];
+    q.registerJobType('email_scrape', ({ canonicalUrl }) => async () => {
+        calls.push(canonicalUrl);
+        return run(canonicalUrl);
+    });
+    let heartbeat = false;
+    const deps = {
+        jobQueue: q, decideStartAction, getCanonicalDbKey, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
+        logger: { debug: noop, info: noop, warn: noop, error: noop },
+        getBusinessesForEmailScraping: async () => rows,
+        updateBusinessMerge: save, updateExistingBusiness: save, setupOffscreenDocument: noop,
+        startKeepAlive: noop, stopKeepAlive: noop, _schedulePersistEmailProgress: noop,
+        _startPhase2Heartbeat: () => { heartbeat = true; }, _stopPhase2Heartbeat: () => { heartbeat = false; },
+        performanceMonitor: { recordJob: noop, recordError: noop },
+        getStatistics: () => ({ recordRetrySuccess: noop }), _currentBusinessNamesDisplay: () => '',
+        broadcastMessage: m => events.push(m)
+    };
+    const api = Function(...Object.keys(deps), `
+        let totalEmailJobs = 0, completedEmailJobs = 0, currentBusinessName;
+        ${filter}
+        ${callbacks}
+        ${producer}
+        setupQueueCallbacks();
+        return { start: startEmailScraping, stop: stopEmailScraping };
+    `)(...Object.values(deps));
+    async function advance(ms = 500) {
+        await flush();
+        for (let elapsed = 0; elapsed < ms; elapsed += 100) {
+            t.mock.timers.tick(100);
+            await flush();
+        }
+    }
+    const ends = () => events.filter(m => m.action === 'email_scraping_finished').map(m => m.payload);
+    return { ...api, q, calls, advance, ends, heartbeat: () => heartbeat };
+}
+
+test('count addresses separately from completed jobs and retain the physical key', async t => {
+    const key = 'https://www.google.com/maps/place/Legacy?cid=0xab:0x1';
+    const f = fixture(t, [{ googleMapsUrl: key, website: 'https://box.com.example' }], {
+        run: () => ({ emails: ['one@site.it', 'two@site.it'] })
+    });
+    const start = await f.start();
+    await f.advance();
+    assert.deepEqual(f.calls, [key]);
+    assert.equal(f.ends().length, 1);
+    const [end] = f.ends();
+    assert.ok(start.batchId && start.batchId === end.batchId);
+    assert.deepEqual([end.processed, end.total, end.found, end.failed], [1, 1, 2, 0]);
+    assert.equal(f.heartbeat(), false);
+});
+
+test('Stop between blocks parks admission, Resume executes the eleventh job once', async t => {
+    const rows = Array.from({ length: 11 }, (_, i) => row(i));
+    const f = fixture(t, rows);
+    await f.start();
+    // The timer for yieldToMainThread has not fired yet.
+    await flush();
+    assert.equal(f.q.getStatus().pending + f.calls.length, 10);
+    f.stop();
+    await f.advance();
+    assert.equal(f.ends().length, 0);
+    assert.equal(f.q.getStatus().pending + f.calls.length, 10);
+    await f.q.resume();
+    await f.advance(1500);
+    assert.deepEqual(f.calls.sort(), rows.map(r => r.googleMapsUrl).sort());
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total, p.remaining]), [[11, 11, 0]]);
+});
+
+test('the last skip commit owns completion even after the queue drains', async t => {
+    const gate = Promise.withResolvers();
+    const f = fixture(t, [row(1), skip], { save: () => gate.promise });
+    await f.start();
+    await f.advance();
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
+    assert.equal(f.ends().length, 0);
+    const second = await f.start();
+    gate.resolve(skip.googleMapsUrl);
+    await f.advance();
+    assert.equal(second.status, 'already_running');
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total]), [[1, 1]]);
+    assert.equal(f.heartbeat(), false);
+});
+
+test('only exclusions produce no_targets after recording skips without a fallback', async t => {
+    const writes = [];
+    const f = fixture(t, [skip, { ...row(2), website: 'https://x.com' }], {
+        save: async (key, patch, fallback) => {
+            writes.push([key, typeof patch === 'function' ? patch({ website: key === skip.googleMapsUrl ? skip.website : 'https://x.com' }) : patch, fallback]);
+            return key;
+        }
+    });
+    const start = await f.start();
+    await f.advance();
+    assert.equal(start.status, 'no_targets');
+    assert.equal(writes.length, 2);
+    assert.ok(writes.every(([, patch, fallback]) => patch.emailScraped && !fallback));
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(f.ends().map(p => [p.status, p.total]), [['no_targets', 0]]);
+    assert.equal(f.heartbeat(), false);
+});
+
+test('a live retry blocks another Start and cannot finish while paused', async t => {
+    let n = 0;
+    const f = fixture(t, [row(1)], { run() {
+        if (!n++) throw Object.assign(new Error('transient'), { retryAfterMs: 1000 });
+        return { emails: [] };
+    } });
+    await f.start();
+    await f.advance(200);
+    assert.equal(f.q.getStatus().backoff, 1);
+    assert.equal(f.ends().length, 0);
+    const second = await f.start();
+    f.stop();
+    await f.advance(1200);
+    assert.equal(second.status, 'already_running');
+    assert.equal(f.q.getStatus().pending, 1);
+    assert.equal(f.ends().length, 0);
+    await f.q.resume();
+    await f.advance();
+    assert.equal(n, 2);
+    assert.deepEqual(f.ends().map(p => [p.processed, p.failed]), [[1, 0]]);
+});
+
+test('the last active attempt settles while paused, then Resume closes an empty queue', async t => {
+    const gate = Promise.withResolvers();
+    const f = fixture(t, [row(1)], { run: () => gate.promise });
+    await f.start();
+    await flush();
+    f.stop();
+    await f.advance();
+    gate.resolve({ emails: [] });
+    await f.advance();
+    assert.equal(f.ends().length, 0);
+    await f.q.resume();
+    await f.advance();
+    assert.equal(f.ends().length, 1);
+});
+
+test('permanent failures count once and do not leak into the next batch', async t => {
+    const rows = [row(1)];
+    const f = fixture(t, rows, { run(key) {
+        if (key === row(1).googleMapsUrl) throw new Error('permanent');
+        return { emails: [] };
+    } });
+    await f.start();
+    await f.advance(1500);
+    assert.equal(f.q.getStatus().stats.failed, 1);
+    rows[0] = row(2);
+    await f.start();
+    await f.advance();
+    assert.deepEqual(f.ends().map(p => [p.processed, p.total, p.failed]), [[1, 1, 1], [1, 1, 0]]);
+    assert.notEqual(f.ends()[0].batchId, f.ends()[1].batchId);
+});
+
+test('Stop while the retry is being saved never publishes a success in backoff', async t => {
+    const gate = Promise.withResolvers();
+    const save = store.set;
+    t.after(() => { store.set = save; });
+    store.set = async data => {
+        const ledger = data['ghost_map_job_queue.active_jobs'];
+        if (Object.values(ledger?.entries || {}).some(job => job.retries === 1)) await gate.promise;
+    };
+    let n = 0;
+    const f = fixture(t, [row(3)], { run() {
+        if (!n++) throw Object.assign(new Error('transient'), { retryAfterMs: 1000 });
+        return { emails: [] };
+    } });
+    await f.start();
+    await flush();
+    f.stop();
+    await f.advance();
+    const before = f.q.getStatus();
+    gate.resolve();
+    await flush();
+    assert.equal(before.active, 1);
+    assert.equal(f.q.getStatus().backoff, 1);
+    assert.equal(f.ends().length, 0);
+    await f.q.resume();
+    await f.advance(500);
+    assert.equal(f.ends().length, 0);
+    await f.advance(1000);
+    assert.deepEqual(f.ends().map(p => [p.processed, p.failed]), [[1, 0]]);
+});
