@@ -35,7 +35,7 @@ const boot = section('const _restoredJobCount =', "logger.info('JobQueue persist
 const row = i => ({ googleMapsUrl: 'import://legacy:0x' + i, website: 'https://site' + i + '.example' });
 const excluded = { ...row(99), website: 'https://x.com' };
 
-function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip = key => key } = {}) {
+function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip = key => key, dispatchDelay = 0 } = {}) {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
     chrome.storage.local = area();
     chrome.storage.session = area();
@@ -49,6 +49,7 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
     }
     function create() {
         const jobQueue = new JobQueue({ testMode: true });
+        jobQueue._nextDispatchAt = Date.now() + dispatchDelay;
         t.after(() => jobQueue.shutdown());
         const deps = {
             jobQueue, createSessionState, decideStartAction, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
@@ -134,10 +135,14 @@ for (const cold of [false, true]) {
     });
 }
 
-test('backoff survives loss of session storage and retries only once', async t => {
-    let n = 0;
-    const f = fixture(t, [row(1)], { run() {
-        if (!n++) throw Object.assign(new Error('retry'), { retryAfterMs: 60000 });
+test('a cold restart honors the retry deadline without blocking another site', async t => {
+    const rows = [row(1)];
+    const attempts = [];
+    const f = fixture(t, rows, { run(r) {
+        attempts.push([r.googleMapsUrl, Date.now()]);
+        if (attempts.length === 1) {
+            throw Object.assign(new Error(CIRCUIT_OPEN_ERROR), { circuitOpen: true, retryAfterMs: 60000 });
+        }
         return { emails: [] };
     } });
     const old = f.create();
@@ -145,12 +150,57 @@ test('backoff survives loss of session storage and retries only once', async t =
     await old.start();
     await f.advance();
     assert.equal(old.status().backoff, 1);
+    old.stop();
+    rows.push(row(2));
+    old.q.addTypedJob('email_scrape', { canonicalUrl: row(2).googleMapsUrl, url: row(2).website });
     await old.q.saveQueue();
-    await f.restart(old, true);
-    await f.advance();
-    assert.equal(n, 2);
-    assert.deepEqual(f.ends.map(e => [e.total, e.processed]), [[1, 1]]);
+    const next = await f.restart(old, true);
+    await f.advance(59400);
+    assert.deepEqual(f.calls, [row(1).googleMapsUrl, row(2).googleMapsUrl]);
+    assert.equal(next.status().backoff, 1);
+    assert.equal(f.ends.length, 0);
+    await f.advance(600);
+    assert.deepEqual(attempts[2], [row(1).googleMapsUrl, attempts[0][1] + 60000]);
+    assert.equal(attempts.length, 3);
+    assert.deepEqual(f.ends.map(e => [e.total, e.processed]), [[2, 2]]);
 });
+
+for (const clear of [false, true]) {
+    test('501 paused jobs survive two restarts with a 500-job snapshot limit, clear=' + clear, async t => {
+        const rows = Array.from({ length: 501 }, (_, i) => row(i));
+        const f = fixture(t, rows, { dispatchDelay: 60000 });
+        let worker = f.create();
+        await worker.boot();
+        await worker.start();
+        await f.advance(5400);
+        for (const cold of [true, false]) {
+            worker.stop();
+            await flush();
+            assert.equal(worker.status().producerClosed, true);
+            assert.equal(worker.status().pending, 501);
+            await worker.q.saveQueue();
+            const saved = (await chrome.storage.local.get(snapshot))[snapshot];
+            assert.equal(saved.jobs.length, 500);
+            worker = await f.restart(worker, cold);
+            await f.advance();
+            assert.equal(worker.status().total, 501);
+            assert.equal(worker.status().remaining, 501);
+        }
+        assert.equal(f.calls.length, 0);
+        if (clear) {
+            assert.equal((await worker.clear()).status, 'cleared');
+            worker = await f.restart(worker, true);
+            await f.advance(61000);
+            assert.equal(worker.status().pending, 0);
+            assert.deepEqual(f.calls, []);
+            assert.deepEqual(f.ends, []);
+        } else {
+            await f.advance(600000);
+            assert.deepEqual(f.calls.sort(), rows.map(r => r.googleMapsUrl).sort());
+            assert.deepEqual(f.ends.map(e => [e.total, e.processed, e.found]), [[501, 501, 501]]);
+        }
+    });
+}
 
 for (const command of ['clear', 'reset']) {
     test('BH07: ' + command + ' waits for a pending snapshot and invalidates suspended admission', async t => {
