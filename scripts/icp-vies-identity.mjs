@@ -51,9 +51,10 @@
  *   node scripts/icp-vies-identity.mjs --in export.csv --out identity.csv
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+import { loadCache } from './icp-jsonl-cache.mjs';
 import { parseCsv, toCsv } from './icp-geo-enrich.mjs';
 import { unwrapCell } from './icp-site-signals.mjs';
 
@@ -246,19 +247,6 @@ export async function fetchIdentity(piva, { timeoutMs = 15000, retries = 2, fetc
     return { piva, error: 'retries exhausted' };
 }
 
-function loadCache(cachePath) {
-    const byPiva = new Map();
-    if (!existsSync(cachePath)) return byPiva;
-    for (const line of readFileSync(cachePath, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-            const entry = JSON.parse(line);
-            if (entry?.piva) byPiva.set(entry.piva, entry);
-        } catch { /* a half-written last line is expected after a kill */ }
-    }
-    return byPiva;
-}
-
 export const IDENTITY_COLUMNS = ['VIES Verdict', 'VIES Legal Name', 'VIES Legal Form', 'VIES HQ Province', 'VIES Reason'];
 
 async function main() {
@@ -271,7 +259,7 @@ async function main() {
     const distinct = [...new Set(rowPiva.filter(Boolean))];
     console.log(`rows ${rows.length}, rows with a usable VAT ${rowPiva.filter(Boolean).length}, distinct VAT numbers ${distinct.length}`);
 
-    const cache = loadCache(options.cache);
+    const { cache, append } = loadCache(options.cache, entry => entry?.piva);
     const queue = distinct.filter(p => !cache.has(p));
     const targets = options.limit ? queue.slice(0, options.limit) : queue;
     console.log(`cached ${cache.size}, to check ${targets.length}, concurrency ${options.concurrency}`);
@@ -283,7 +271,7 @@ async function main() {
             if (!piva) return;
             const entry = await fetchIdentity(piva, { timeoutMs: options.timeoutMs, retries: options.retries });
             entry.checkedAt = new Date().toISOString().slice(0, 10);
-            appendFileSync(options.cache, `${JSON.stringify(entry)}\n`);
+            append(entry);
             cache.set(piva, entry);
             done += 1;
             if (done % 25 === 0) console.log(`  checked ${done}`);

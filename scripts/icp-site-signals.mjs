@@ -47,9 +47,10 @@
  *   node scripts/icp-site-signals.mjs --in export.csv --sample 40 --seed 7
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+import { loadCache } from './icp-jsonl-cache.mjs';
 import { parseCsv, toCsv } from './icp-geo-enrich.mjs';
 
 const USAGE = `Usage: node scripts/icp-site-signals.mjs --in <csv> [options]
@@ -389,19 +390,6 @@ export function stratifiedSample(entries, size, seed) {
     return picked;
 }
 
-function loadCache(cachePath) {
-    const byHost = new Map();
-    if (!existsSync(cachePath)) return byHost;
-    for (const line of readFileSync(cachePath, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-            const entry = JSON.parse(line);
-            if (entry?.host) byHost.set(entry.host, entry);
-        } catch { /* a half-written last line is expected after a kill */ }
-    }
-    return byHost;
-}
-
 export const SIGNAL_COLUMNS = ['Site Class', 'Page Class', 'Site Status', ...SIGNAL_RULES.map(r => `Sig ${r.key}`)];
 
 async function main() {
@@ -429,7 +417,7 @@ async function main() {
     }
     console.log(`distinct own domains ${classByHost.size}`);
 
-    const cache = loadCache(options.cache);
+    const { cache, append } = loadCache(options.cache, entry => entry?.host);
     /**
      * A domain that timed out once was cached as a failure and never asked
      * again, so a one-minute network blip became a permanent verdict on a real
@@ -461,7 +449,7 @@ async function main() {
                 signals: pageClass === 'measured' ? extractSignals(result.html) : null,
                 fetchedAt: new Date().toISOString().slice(0, 10)
             };
-            appendFileSync(options.cache, `${JSON.stringify(record)}\n`);
+            append(record);
             cache.set(entry.host, record);
             done += 1;
             if (done % 25 === 0) console.log(`  fetched ${done}`);
