@@ -1568,7 +1568,7 @@ async function handleMessage(message, sender) {
  * Reuses handleBusinessBatch() for actual saving - zero new DB code
  * 
  * @param {string[]} urls - Array of website URLs
- * @returns {Object} { success, saved, duplicates, errors }
+ * @returns {Object} { success, saved, duplicates, errors, quotaFailures }
  */
 async function handleUrlImport(urls) {
     if (!urls || !Array.isArray(urls) || urls.length === 0) {
@@ -1630,10 +1630,11 @@ async function handleUrlImport(urls) {
     logger.info(`[IO7] Import complete: ${result.saved} saved, ${result.duplicates} duplicates, ${result.errors} errors`);
 
     return {
-        success: true,
+        success: result.errors === 0,
         saved: result.saved,
         duplicates: result.duplicates,
-        errors: result.errors
+        errors: result.errors,
+        quotaFailures: result.quotaFailures
     };
 }
 

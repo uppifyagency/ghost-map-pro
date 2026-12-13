@@ -1582,15 +1582,16 @@ function handleBackgroundMessage(message, sender, sendResponse) {
         // Live equivalents kept below: business_found, email_found,
         // scraping_progress, website_extraction_progress/finished.
         // Pinned by tests/run-census-dead-code-node.mjs.
-        case 'business_found':
-
+        case 'business_found': {
+            const website = message.payload?.website || message.business?.website || message.data?.website;
             addActivity({
-                name: message.business?.title || message.data?.title || 'New business',
-                status: message.business?.website || message.data?.website ? 'success' : 'warning',
-                detail: message.business?.website || message.data?.website ? '+website' : 'no website'
+                name: message.payload?.title || message.business?.title || message.data?.title || 'New business',
+                status: website ? 'success' : 'warning',
+                detail: website ? '+website' : 'no website'
             });
             loadStats();
             break;
+        }
 
         case 'email_found':
             // UI-03 FIX (2026-06-09): the SW broadcasts the address under
@@ -1821,7 +1822,7 @@ function setupImportHandlers() {
     const importSection = document.getElementById('importSection');
 
     // Guard: Skip if elements don't exist
-    if (!btnImportFile || !importFileInput) {
+    if (!btnImportFile || !importFileInput || !btnConfirmImport) {
         console.log('[IO7] Import elements not found, skipping setup');
         return;
     }
@@ -1851,6 +1852,8 @@ function setupImportHandlers() {
             // Show preview
             document.getElementById('importFileName').textContent = file.name;
             document.getElementById('importCountBadge').textContent = `${urls.length} URLs`;
+            btnConfirmImport.disabled = false;
+            btnConfirmImport.textContent = 'Add to Discovery';
             importPreview.classList.remove('hidden');
             importSection.classList.add('file-selected');
 
@@ -1863,29 +1866,38 @@ function setupImportHandlers() {
     });
 
     // Confirm import - send to background
-    btnConfirmImport?.addEventListener('click', async () => {
+    btnConfirmImport.addEventListener('click', async () => {
         if (pendingImportUrls.length === 0) return;
 
+        const urls = pendingImportUrls;
         btnConfirmImport.disabled = true;
         btnConfirmImport.innerHTML = '<div class="loading-spinner"></div>';
 
         try {
             const response = await sendMessageWithTimeout({
                 action: 'import_url_batch',
-                payload: { urls: pendingImportUrls }
+                payload: { urls }
             });
 
-            if (response?.success) {
-                const msg = `Added ${response.saved} businesses`;
+            if (response?.errors > 0) {
+                const { saved, duplicates, errors, quotaFailures } = response;
+                const status = saved || duplicates ? 'warning' : 'error';
+                const detail = `${saved} added, ${duplicates} duplicates, ${errors} failed`;
+                const reason = quotaFailures ? 'Storage full. Free space and retry.' : 'Retry the import.';
+                showToast(`${detail}. ${reason}`, status);
+                addActivity({ name: 'URL Import', status, detail });
+                if (saved) await loadStats();
+            } else if (response?.success) {
+                const msg = `Added ${response.saved} ${response.saved === 1 ? 'business' : 'businesses'}`;
                 const detail = response.duplicates > 0 ? ` (${response.duplicates} duplicates)` : '';
                 showToast(`✅ ${msg}${detail}`, 'success');
                 addActivity({
                     name: 'URL Import',
                     status: 'success',
-                    detail: `+${response.saved}`
+                    detail: `+${response.saved}${detail}`
                 });
 
-                // Reload stats to reflect new businesses
+                if (pendingImportUrls === urls) clearImportState();
                 await loadStats();
             } else {
                 showToast('Import failed: ' + (response?.error || 'Unknown error'), 'error');
@@ -1895,8 +1907,10 @@ function setupImportHandlers() {
             console.error('[IO7] Import failed:', error);
             showToast('Import failed: ' + error.message, 'error');
         } finally {
-            // Reset UI
-            clearImportState();
+            if (pendingImportUrls === urls) {
+                btnConfirmImport.disabled = false;
+                btnConfirmImport.textContent = 'Retry import';
+            }
         }
     });
 
@@ -1944,7 +1958,7 @@ function parseUrlFile(content, filename) {
 
         for (const part of parts) {
             // Skip headers
-            if (part.toLowerCase().includes('website') || part.toLowerCase().includes('url')) {
+            if (/^(website|url)$/i.test(part)) {
                 continue;
             }
 
@@ -1977,13 +1991,13 @@ function parseUrlFile(content, filename) {
         try {
             const parsed = new URL(url);
             const normalized = `${parsed.protocol}//${parsed.hostname}`;
-            const hostname = parsed.hostname.toLowerCase();
+            const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
 
             // Skip duplicates
             if (seen.has(normalized)) return;
 
             // Skip blocked domains
-            if (blockedDomains.some(b => hostname.includes(b))) return;
+            if (blockedDomains.some(b => hostname === b || hostname.endsWith('.' + b))) return;
 
             // Skip IPs and localhost
             if (hostname.match(/^(\d{1,3}\.){3}\d{1,3}$/) || hostname === 'localhost') return;
