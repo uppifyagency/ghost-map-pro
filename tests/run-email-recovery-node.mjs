@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { decideStartAction } from '../background/emailStartDecision.js';
 import { buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR } from '../lib/businessUpdates.js';
+import { validateMessageSender } from '../background/message-validator.js';
 import { createSessionState } from '../lib/swState.js';
 
 const noop = () => {};
@@ -27,6 +28,8 @@ const section = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, s
 const worker = [
     section("jobQueue.registerJobType('email_scrape'", '// BG-5 FIX'),
     section('function setupQueueCallbacks()', '/**'),
+    section('chrome.runtime.onMessage.addListener((message, sender, sendResponse)', '/**'),
+    src.match(/async function handleMessage\(message, sender\)[\s\S]*?\n}/)[0],
     section('let _emailStartInFlight', 'async function scrapeEmailForBusiness('),
     section('async function clearAllData()', '/**'),
     src.match(/async function factoryReset\(.*?\)[\s\S]*?\n}/)[0]
@@ -39,7 +42,11 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
     chrome.storage.local = area();
     chrome.storage.session = area();
-    const calls = [], ends = [], skips = [];
+    const calls = [], ends = [], skips = [], writes = [];
+    function save(input) {
+        writes.push(input);
+        return { status: 'saved', success: true, saved: 1 };
+    }
     async function advance(ms = 500) {
         await flush();
         for (let n = 0; n < ms; n += 100) {
@@ -51,7 +58,13 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
         const jobQueue = new JobQueue({ testMode: true });
         jobQueue._nextDispatchAt = Date.now() + dispatchDelay;
         t.after(() => jobQueue.shutdown());
+        let receive;
         const deps = {
+            chrome: { ...chrome, runtime: { ...chrome.runtime, onMessage: { addListener: fn => { receive = fn; } } } },
+            send: (action, payload) => new Promise(resolve => receive({ action, payload }, { id: 'fixture' }, resolve)),
+            validateMessageSender, _initialized: true, withWebsiteExtractionReset: reset => reset(),
+            businessFoundTelemetry: { recordReceived: noop, recordWrite: noop },
+            handleBusinessFound: save, handleBusinessBatch: save, handleUrlImport: save,
             jobQueue, createSessionState, decideStartAction, buildInvalidUrlSkipUpdate, CIRCUIT_OPEN_ERROR,
             logger: { debug: noop, info: noop, warn: noop, error: noop },
             getBusiness: async key => rows.find(r => r.googleMapsUrl === key),
@@ -71,7 +84,7 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
             let currentBusinessName;
             ${worker}
             return {
-                q: jobQueue, boot: async () => { ${boot} }, start: startEmailScraping, stop: stopEmailScraping,
+                send, q: jobQueue, boot: async () => { ${boot} }, start: startEmailScraping, stop: stopEmailScraping,
                 clear: clearAllData, reset: factoryReset, status: getEmailQueueStatus
             };
         `)(...Object.values(deps));
@@ -86,7 +99,7 @@ function fixture(t, rows, { run = () => ({ emails: ['one@example.it'] }), skip =
         await next.boot();
         return next;
     }
-    return { create, restart, calls, ends, skips, advance };
+    return { create, restart, calls, ends, skips, writes, advance };
 }
 
 test('R9: old local snapshot ignores unrelated progress and exposes 1 remaining before the first result', async t => {
@@ -293,3 +306,32 @@ test('clear drains the active ledger and prevents a retry after reimport', async
     assert.deepEqual(f.calls, [row(1).googleMapsUrl]);
     assert.equal(early, false);
 });
+
+for (const action of ['clear_data', 'factory_reset']) {
+    test(action + ' rejects writes and another reset even after the channel times out', async t => {
+        const gate = Promise.withResolvers();
+        const f = fixture(t, [row(1)], { run: () => gate.promise });
+        const worker = f.create();
+        await worker.boot();
+        await worker.start();
+        await flush();
+        assert.equal(worker.status().active, 1);
+        const first = worker.send(action);
+        await f.advance(25000);
+        const writes = [
+            ['business_found', row(2)],
+            ['save_business_batch', { businesses: [row(3)] }],
+            ['import_url_batch', { urls: [row(4).website] }]
+        ];
+        const concurrent = [...writes, ['clear_data'], ['factory_reset']].map(args => worker.send(...args));
+        await flush();
+        gate.resolve({ emails: [] });
+        await f.advance();
+        assert.equal((await first).status, 'timeout');
+        const responses = await Promise.all(concurrent);
+        assert.deepEqual(responses.map(r => r.status), Array(5).fill('rejected'));
+        assert.deepEqual(f.writes, []);
+        for (const args of writes) assert.equal((await worker.send(...args)).status, 'saved');
+        assert.equal(f.writes.length, 3);
+    });
+}
