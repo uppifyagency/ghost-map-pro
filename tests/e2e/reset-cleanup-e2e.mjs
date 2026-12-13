@@ -279,7 +279,7 @@ test('native reset accepts a late broadcast after the 15 s reply timeout', async
     assert.equal((await send(page, 'get_stats')).total, 0);
     assert.deepEqual(await panel.evaluate(() => window.requests), ['success']);
     assert.deepEqual(pending.notices, ['other']);
-    assert.deepEqual(result.notices.filter(type => type !== 'other'), ['success']);
+    assert.deepEqual(result.notices, ['success']);
     assert.equal(result.empty, true);
     assert.deepEqual((await screen(page)).notices, ['success']);
 });

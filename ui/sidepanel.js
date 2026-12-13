@@ -1267,23 +1267,38 @@ function confirmReset() {
     }
 }
 
-// The initiating panel uses the reply, even if its own broadcast arrives later.
-const resetSource = crypto.randomUUID();
+// Each ID holds the cleanup for its progress indicator, then null once either channel confirms it.
+const resetRequests = new Map();
 
 async function resetAll() {
+    const resetSource = crypto.randomUUID();
+    resetRequests.set(resetSource, hideLoading);
     showLoading('Resetting all data...');
     try {
         const resetResponse = await sendMessageWithTimeout({ action: 'factory_reset', payload: { resetSource } });
-        applyResetResult(resetResponse);
+        applyResetResult(resetResponse, resetSource);
     } catch (error) {
-        console.error('[GhostMap] Reset failed:', error);
-        showToast('Reset failed', 'error');
-    } finally {
+        if (resetRequests.get(resetSource) === null) return;
         hideLoading();
+        if (error?.message?.startsWith('MESSAGE_TIMEOUT')) {
+            const notice = showToast('Reset response delayed. Waiting for confirmation.', 'info');
+            resetRequests.set(resetSource, () => notice.remove());
+        } else {
+            resetRequests.delete(resetSource);
+            console.error('[GhostMap] Reset failed:', error);
+            showToast('Reset failed', 'error');
+        }
     }
 }
 
-function applyResetResult(resetResponse) {
+function applyResetResult(resetResponse, resetSource) {
+    if (resetSource) {
+        const dismissProgress = resetRequests.get(resetSource);
+        if (dismissProgress === null) return;
+        dismissProgress?.();
+        resetRequests.set(resetSource, null);
+    }
+
     if (resetResponse?.status === 'partial') {
         showToast(resetResponse.message || 'Reset incomplete — close other Ghost Map tabs and retry', 'error');
     } else if (resetResponse?.status !== 'success') {
@@ -1611,6 +1626,7 @@ function showToast(message, type = 'info') {
         toast.classList.add('removing');
         setTimeout(() => toast.remove(), 200);
     }, 3000);
+    return toast;
 }
 
 // ============================================
@@ -1825,14 +1841,13 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             loadStats();
             break;
 
-        case 'reset_complete':
-            if (message.payload?.resetSource === resetSource) break;
-            if (message.payload?.partial === true) {
-                applyResetResult({ status: 'partial' });
-            } else if (message.payload?.partial === false) {
-                applyResetResult({ status: 'success' });
+        case 'reset_complete': {
+            const { partial, resetSource } = message.payload || {};
+            if (typeof partial === 'boolean') {
+                applyResetResult({ status: partial ? 'partial' : 'success' }, resetSource);
             }
             break;
+        }
 
         case 'website_extraction_progress':
             // FIX: Handle nested payload structure
