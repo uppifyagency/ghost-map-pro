@@ -72,19 +72,24 @@ const USAGE = `Usage: node scripts/icp-vies-identity.mjs --in <csv> [options]
 
 const ENDPOINT = 'https://ec.europa.eu/taxation_customs/vies/rest-api/ms/IT/vat';
 
+function withAbbreviation(full, short) {
+    const word = String.raw`[\p{L}\p{M}\p{N}_]`;
+    return new RegExp(`${full.source}|(?<!${word})(?:${short.source})(?!${word})`, 'iu');
+}
+
 /**
  * Ordered: the spelled-out forms must win before any abbreviation, and the
  * sole-trader tell must come last so it can never be a fallback.
  */
 export const LEGAL_FORMS = [
-    { form: 'SRLS', re: /SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA ?SEMPLIFICATA|S\.? ?R\.? ?L\.? ?S\b/i },
-    { form: 'SRL', re: /SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA|S\.? ?R\.? ?L\b/i },
-    { form: 'SPA', re: /SOCIET[AÀ]'? ?PER ?AZIONI|S\.? ?P\.? ?A\b/i },
-    { form: 'SNC', re: /SOCIET[AÀ]'? ?IN ?NOME ?COLLETTIVO|S\.? ?N\.? ?C\b/i },
-    { form: 'SAS', re: /SOCIET[AÀ]'? ?IN ?ACCOMANDITA ?SEMPLICE|S\.? ?A\.? ?S\b/i },
+    { form: 'SRLS', re: withAbbreviation(/SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA ?SEMPLIFICATA/, /S\.? ?R\.? ?L\.? ?S/) },
+    { form: 'SRL', re: withAbbreviation(/SOCIET[AÀ]'? ?A ?RESPONSABILIT[AÀ]'? ?LIMITATA/, /S\.? ?R\.? ?L/) },
+    { form: 'SPA', re: withAbbreviation(/SOCIET[AÀ]'? ?PER ?AZIONI/, /S\.? ?P\.? ?A/) },
+    { form: 'SNC', re: withAbbreviation(/SOCIET[AÀ]'? ?IN ?NOME ?COLLETTIVO/, /S\.? ?N\.? ?C/) },
+    { form: 'SAS', re: withAbbreviation(/SOCIET[AÀ]'? ?IN ?ACCOMANDITA ?SEMPLICE/, /S\.? ?A\.? ?S/) },
     // `L'ARIOSTO S.C.R.L.` was landing in the sole-trader bucket, i.e. in an
     // Anti-ICP reject, because the cooperative abbreviations were missing.
-    { form: 'COOP', re: /COOPERATIV|SOC\.? ?COOP|CONSORZIO|S\.? ?C\.? ?R\.? ?L\b|S\.? ?C\.? ?A\.? ?R\.? ?L\b/i },
+    { form: 'COOP', re: withAbbreviation(/COOPERATIV|CONSORZIO/, /SOC\.? ?COOP|S\.? ?C\.? ?R\.? ?L|S\.? ?C\.? ?A\.? ?R\.? ?L/) },
     { form: 'FOREIGN', re: /\bB\.? ?V\b|\bGMBH\b|\bS\.? ?A\.? ?R\.? ?L\b|\bLTD\b|\bLIMITED\b|\bINC\b|\bPLC\b|\bAG\b$/i },
     { form: 'ASSOC', re: /ASSOCIAZIONE|\bA\.? ?S\.? ?D\b|\bS\.? ?S\.? ?D\b|FONDAZIONE|\bENTE\b/i }
 ];
@@ -256,11 +261,18 @@ async function main() {
     if (pivaAt < 0) throw new Error(`${options.in} has no Partita IVA column`);
 
     const rowPiva = rows.map(row => normalizePiva(row[pivaAt]));
-    const distinct = [...new Set(rowPiva.filter(Boolean))];
-    console.log(`rows ${rows.length}, rows with a usable VAT ${rowPiva.filter(Boolean).length}, distinct VAT numbers ${distinct.length}`);
+    const distinct = new Set(rowPiva.filter(Boolean));
+    console.log(`rows ${rows.length}, rows with a usable VAT ${rowPiva.filter(Boolean).length}, distinct VAT numbers ${distinct.size}`);
 
-    const { cache, append } = loadCache(options.cache, entry => entry?.piva);
-    const queue = distinct.filter(p => !cache.has(p));
+    // JSONL order distinguishes attempts even when checkedAt is the same day.
+    const retries = new Set();
+    const { cache, append } = loadCache(options.cache, entry => {
+        const piva = entry?.piva;
+        retries.delete(piva);
+        if (entry?.error && distinct.has(piva)) retries.add(piva);
+        return piva;
+    });
+    const queue = [...distinct].filter(p => !cache.has(p)).concat([...retries]);
     const targets = options.limit ? queue.slice(0, options.limit) : queue;
     console.log(`cached ${cache.size}, to check ${targets.length}, concurrency ${options.concurrency}`);
 
