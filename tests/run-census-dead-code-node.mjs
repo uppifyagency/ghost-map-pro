@@ -46,9 +46,11 @@ ok('tests/index.html no longer imports sidepanel.test.js (browser module graph s
     !indexHtml.includes('sidepanel.test.js'));
 
 const sidepanel = read('ui/sidepanel.js');
-ok('NON-REGRESSION: resetAll still resets website extraction state inline (M7-MISS7 behavior kept)',
-    sidepanel.includes('state.isExtractingWebsites = false')
-    && sidepanel.includes('state.websiteProgress = { current: 0, total: 0, percent: 0 }'));
+// The native reset test in website-batch-e2e.mjs checks both buttons and the next start.
+ok('NON-REGRESSION: a confirmed reset clears the website run through its renderer',
+    /function applyResetResult\([^)]*\) \{[\s\S]*?resetVersion\+\+;[\s\S]*?renderWebsiteRun\(\{\}\);/.test(sidepanel)
+    && sidepanel.includes('state.isExtractingWebsites = !!run.isRunning')
+    && sidepanel.includes('const { current = 0, total = 0 } = run'));
 
 // ═══════════════════════════════════════════════════════════════════════
 // §5.2 — parseXssiJson in content/gmb/detail-fetcher.js (zero call sites;

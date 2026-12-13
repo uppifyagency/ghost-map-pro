@@ -577,7 +577,7 @@ function updateMonitoringUI(isActive) {
 // ============================================
 const websiteButtonLabel = elements.extractWebsitesBtn.innerHTML;
 let websiteRevision = 0;
-let lastWebsiteSummary = null;
+let lastClosedWebsiteRun = null;
 
 function renderWebsiteRun(run) {
     websiteRevision++;
@@ -599,9 +599,9 @@ function renderWebsiteRun(run) {
 }
 
 function finishWebsiteRun(run) {
-    if (!run.outcome || run.runId === lastWebsiteSummary) return;
+    if (!run.outcome || run.runId === lastClosedWebsiteRun) return;
     if (state.websiteRunId && state.websiteRunId !== run.runId) return;
-    lastWebsiteSummary = run.runId;
+    lastClosedWebsiteRun = run.runId;
     renderWebsiteRun(run);
     const success = run.outcome === 'completed' || run.outcome === 'empty';
     const type = success ? 'success' : run.outcome === 'error' ? 'error' : 'warning';
@@ -640,6 +640,10 @@ async function startWebsiteExtraction() {
         action: 'extract_missing_websites', payload: { runId }
     }).catch(() => null);
     if (state.websiteRunId !== runId) return;
+    if (response?.status === 'reset') {
+        renderWebsiteRun({});
+        return;
+    }
     // Neither a channel timeout nor the legacy counters prove success.
     let fallback = 'Could not confirm website extraction status';
     if (response?.status === 'already_running') {
@@ -1279,10 +1283,7 @@ function applyResetResult(resetResponse, resetSource) {
         state.isExtractingEmails = false;
         state.emailProgress = { current: 0, total: 0, percent: 0 };
 
-        // FIX: Reset website extraction state (M7-MISS7)
-        state.isExtractingWebsites = false;
-        state.isWebsiteExtractionPaused = false;
-        state.websiteProgress = { current: 0, total: 0, percent: 0 };
+        renderWebsiteRun({});
 
         // Update UI
         elements.heroNumber.textContent = '0';
@@ -1296,23 +1297,6 @@ function applyResetResult(resetResponse, resetSource) {
         elements.emailProgressLabel.textContent = 'Ready to extract';
         elements.emailCurrentItem.style.display = 'none';
         updateEmailExtractionUI(false);
-
-        // FIX: Reset website progress bar UI (M7-MISS7)
-        if (elements.websiteProgressSection) {
-            elements.websiteProgressSection.style.display = 'none';
-        }
-        if (elements.websiteProgressBar) {
-            elements.websiteProgressBar.style.width = '0%';
-        }
-        if (elements.websiteProgressPercent) {
-            elements.websiteProgressPercent.textContent = '0%';
-        }
-        if (elements.websiteProgressStats) {
-            elements.websiteProgressStats.textContent = '0 / 0';
-        }
-        if (elements.websiteProgressMessage) {
-            elements.websiteProgressMessage.textContent = '';
-        }
 
         // FIX: Clear website badge (M7-MISS7)
         if (elements.missingWebsiteBadge) {
@@ -1816,11 +1800,16 @@ function handleBackgroundMessage(message, sender, sendResponse) {
             break;
         }
 
+        case 'website_extraction_reset':
+            lastClosedWebsiteRun = message.payload.runId;
+            if (!state.websiteRunId || state.websiteRunId === lastClosedWebsiteRun) renderWebsiteRun({});
+            break;
+
         case 'website_extraction_progress':
         case 'website_extraction_paused':
         case 'website_extraction_resumed': {
             const run = message.payload || message;
-            if (run.isRunning && run.runId !== lastWebsiteSummary) renderWebsiteRun(run);
+            if (run.isRunning && run.runId !== lastClosedWebsiteRun) renderWebsiteRun(run);
             break;
         }
 

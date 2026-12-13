@@ -48,6 +48,31 @@ const batchKeys = createSessionState('website_extraction.keys', []);
 let batch = null;
 // SW-EVICTION-SAFE: waiting workers are recreated from isPaused on wake.
 let resumeGate;
+let resumeWrite;
+let resetsInProgress = 0;
+
+// Invalidate before clearing the archive. A lookup can outlive the reset and
+// even find a new business under the same key. Only the current batch may write.
+export async function withWebsiteExtractionReset(reset) {
+    resetsInProgress++;
+    try {
+        await restore();
+        const run = batch;
+        if (run) {
+            run.shouldStop = true;
+            releasePause(run);
+            batch = null;
+            chrome.runtime.sendMessage({
+                action: 'website_extraction_reset', payload: { runId: run.runId }
+            }).catch(() => {});
+        }
+        // Both clears queue behind any writes already submitted by the old batch.
+        await Promise.all([websiteExtractionStateAPI.clear(), batchKeys.clear()]);
+        return await reset();
+    } finally {
+        resetsInProgress--;
+    }
+}
 
 function statusOf(run) {
     const { runId, isRunning, isPaused, outcome, total, processed, found, errors, blocked } = run;
@@ -56,7 +81,11 @@ function statusOf(run) {
         current, remaining: total - current };
 }
 
-function checkpoint(run) {
+async function checkpoint(run) {
+    // Lookups already in flight can finish during Resume. Snapshot the pause
+    // flag only after the write succeeds or fails, never while it is pending.
+    if (resumeWrite) await resumeWrite.catch(() => {});
+    if (batch !== run) return;
     // createSessionState serializes writes. Snapshot before joining its queue.
     return websiteExtractionStateAPI.set({ ...run, pending: [...run.pending], failures: [...run.failures] });
 }
@@ -77,6 +106,7 @@ export async function pauseWebsiteExtraction() {
         releasePause(run);
         throw error;
     }
+    if (batch !== run) return { status: 'not_running' };
     chrome.runtime.sendMessage({ action: 'website_extraction_paused', payload: statusOf(run) }).catch(() => {});
     return { status: 'paused' };
 }
@@ -85,8 +115,15 @@ export async function resumeWebsiteExtraction() {
     await restore();
     const run = batch;
     if (!run?.isPaused) return { status: 'not_paused' };
+    if (!resumeWrite) resumeWrite = websiteExtractionStateAPI.patch({ isPaused: false });
+    try {
+        await resumeWrite;
+    } finally {
+        resumeWrite = null;
+    }
+    if (batch !== run || run.shouldStop) return { status: 'not_running' };
+    if (!run.isPaused) return { status: 'resumed' };
     releasePause(run);
-    await checkpoint(run);
     chrome.runtime.sendMessage({ action: 'website_extraction_resumed', payload: statusOf(run) }).catch(() => {});
     return { status: 'resumed' };
 }
@@ -102,6 +139,7 @@ export async function stopWebsiteExtraction() {
 }
 
 function releasePause(run) {
+    if (batch !== run) return;
     run.isPaused = false;
     resumeGate?.resolve();
     resumeGate = null;
@@ -118,6 +156,7 @@ async function waitForResume(run) {
  * identify the batch, including if the caller's message channel times out. */
 export async function extractMissingWebsites(dependencies = {}) {
     await restore();
+    if (resetsInProgress) return { status: 'reset' };
     if (batch) {
         return { status: 'already_running', processed: 0, found: 0, errors: 0, blocked: 0 };
     }
@@ -136,6 +175,7 @@ async function finishBatch(run, outcome) {
     run.outcome = outcome;
     const payload = statusOf(run);
     await websiteExtractionStateAPI.set(payload);
+    if (batch !== run) return;
     chrome.runtime.sendMessage({ action: 'website_extraction_finished', payload }).catch(() => {});
 }
 
@@ -148,6 +188,7 @@ async function runBatch(run, dependencies = {}) {
         if (run.isPaused) await waitForResume(run);
         if (!run.shouldStop) await processBusinesses(run, dependencies);
         if (run.isPaused) await waitForResume(run);
+        if (batch !== run) return { status: 'reset' };
         const { processed, found, errors, blocked } = run;
         const incomplete = errors || blocked || statusOf(run).remaining;
         const outcome = run.shouldStop && !run.aborted ? 'stopped'
@@ -155,12 +196,15 @@ async function runBatch(run, dependencies = {}) {
         await finishBatch(run, outcome);
         return { processed, found, errors, blocked };
     } catch (error) {
+        if (batch !== run) return { status: 'reset' };
         await finishBatch(run, 'error');
         throw error;
     } finally {
-        batch = null;
-        // A terminal checkpoint never needs its key list again.
-        if (run.total) batchKeys.set([]).catch(err => logger.warn('[WEBSITE EXTRACTOR] Key cleanup failed:', err));
+        if (batch === run) {
+            batch = null;
+            // A terminal checkpoint never needs its key list again.
+            if (run.total) batchKeys.set([]).catch(err => logger.warn('[WEBSITE EXTRACTOR] Key cleanup failed:', err));
+        }
     }
 }
 
@@ -170,6 +214,7 @@ async function processBusinesses(run, {
     extractWebsiteFromGMB: extractWebsite = extractWebsiteFromGMB
 }) {
     const businesses = await getMissingWebsites();
+    if (batch !== run) return;
     let keys;
     if (run.total) {
         keys = await batchKeys.get();
@@ -181,6 +226,7 @@ async function processBusinesses(run, {
         run.total = keys.length;
         await checkpoint(run);
     }
+    if (batch !== run) return;
     const byKey = new Map(businesses.map(b => [b.googleMapsUrl, b]));
     const retry = [...run.pending];
     const progress = currentItem => {
@@ -216,9 +262,10 @@ async function processBusinesses(run, {
             let currentItem = business.title;
             try {
                 const website = await extractWebsite(business.googleMapsUrl);
+                if (batch !== run) return;
                 if (website) {
                     const saved = await mergeBusiness(business.googleMapsUrl, current =>
-                        current.website?.trim() ? null : { website });
+                        batch !== run || current.website?.trim() ? null : { website });
                     if (saved) run.found++;
                 }
                 run.processed++;
@@ -234,6 +281,7 @@ async function processBusinesses(run, {
                     currentItem = `Aborted: 5 consecutive failures on Worker ${workerId + 1}`;
                 }
             }
+            if (batch !== run) return;
             run.pending.splice(run.pending.indexOf(index), 1);
             progress(currentItem);
             try {
@@ -260,7 +308,7 @@ async function processBusinesses(run, {
 let restoration;
 function restore() {
     restoration ??= websiteExtractionStateAPI.get().then(saved => {
-        if (!saved.isRunning) return;
+        if (!saved.isRunning || resetsInProgress) return;
         batch = { ...STATE_DEFAULTS, cursor: 0, pending: [], failures: [], ...saved };
         batch.runId ||= crypto.randomUUID();
         runBatch(batch).catch(err => logger.error('[WEBSITE EXTRACTOR] Recovery failed:', err));

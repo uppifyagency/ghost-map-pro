@@ -187,3 +187,39 @@ test('Resume dispatches nothing until the session write commits', async () => {
     assert.equal(pending, 3);
     assert.equal(attempts, 4);
 });
+
+test('a late database callback cannot write to a new row or release a newer batch', async () => {
+    const mod = await wake();
+    const commit = Promise.withResolvers();
+    let patch;
+    const old = mod.extractMissingWebsites({
+        runId: 'old', getBusinessesWithoutWebsite: async () => rows(1),
+        extractWebsiteFromGMB: async () => 'https://stale.example',
+        updateBusinessMerge: async (key, update) => {
+            await commit.promise;
+            patch = update({ googleMapsUrl: key });
+            return !!patch;
+        }
+    });
+    await tick();
+    const fresh = Promise.withResolvers();
+    const options = {
+        runId: 'fresh', getBusinessesWithoutWebsite: async () => rows(1),
+        extractWebsiteFromGMB: () => fresh.promise
+    };
+    await mod.withWebsiteExtractionReset(async () => {
+        assert.equal((await mod.extractMissingWebsites(options)).status, 'reset');
+    });
+    const next = mod.extractMissingWebsites(options);
+    await tick();
+    commit.resolve();
+    await old;
+    assert.equal(patch, null);
+    assert.deepEqual(events('finished'), []);
+    const current = await mod.getWebsiteExtractionStatus();
+    assert.deepEqual([current.runId, current.isRunning, current.current], ['fresh', true, 0]);
+    assert.equal((await mod.extractMissingWebsites()).status, 'already_running');
+    fresh.resolve(null);
+    await next;
+    assert.deepEqual(events('finished').map(m => m.runId), ['fresh']);
+});

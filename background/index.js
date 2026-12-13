@@ -81,7 +81,8 @@ import {
     pauseWebsiteExtraction,
     resumeWebsiteExtraction,
     stopWebsiteExtraction,
-    getWebsiteExtractionStatus
+    getWebsiteExtractionStatus,
+    withWebsiteExtractionReset
 } from './website-extractor.js';
 import {
     ExportAPI,
@@ -1262,7 +1263,7 @@ async function handleMessage(message, sender) {
                 return { status: 'updated', applied: true };
 
             case 'clear_data':
-                return await clearAllData();
+                return await withWebsiteExtractionReset(clearAllData);
 
             case 'delete_business':
                 // BROKEN CODE FIX: Handler for storage-modal delete functionality
@@ -1305,7 +1306,7 @@ async function handleMessage(message, sender) {
 
             case 'factory_reset':
                 // Complete factory reset - wipes DB, storage, everything
-                return await factoryReset(payload.resetSource);
+                return await withWebsiteExtractionReset(() => factoryReset(payload.resetSource));
 
 
             case 'get_queue_status':
